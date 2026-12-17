@@ -1,0 +1,147 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func testStore(t *testing.T) *Store {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS cadelora CASCADE`); err != nil {
+		t.Fatalf("drop schema: %v", err)
+	}
+	files, err := filepath.Glob(filepath.Join("..", "..", "..", "migrations", "*.sql"))
+	if err != nil {
+		t.Fatalf("migrations glob: %v", err)
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		sql, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("apply %s: %v", f, err)
+		}
+	}
+	return &Store{Pool: pool}
+}
+
+func seedOrgAndQueue(t *testing.T, s *Store) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	orgID, queueID := uuid.NewString(), uuid.NewString()
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.orgs (org_id, name, slug) VALUES ($1::uuid, 'Acme', $2)`, orgID, "acme-"+orgID[:8]); err != nil {
+		t.Fatalf("seed org: %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.queues (queue_id, org_id, name) VALUES ($1::uuid, $2::uuid, 'payments')`, queueID, orgID); err != nil {
+		t.Fatalf("seed queue: %v", err)
+	}
+	return orgID, queueID
+}
+
+func TestFencedRunLifecycle(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+
+	job, err := s.AdmitJob(ctx, orgID, queueID, "send_invoice", []byte(`{"invoice":"inv_1"}`), "idem-1")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	if job.Status != "ready" {
+		t.Fatalf("job status = %q, want ready", job.Status)
+	}
+	replay, err := s.AdmitJob(ctx, orgID, queueID, "send_invoice", []byte(`{"invoice":"inv_1"}`), "idem-1")
+	if err != nil {
+		t.Fatalf("idempotent admit: %v", err)
+	}
+	if replay.ID != job.ID {
+		t.Fatalf("idempotent admit created a new job: %s != %s", replay.ID, job.ID)
+	}
+
+	a, err := s.ClaimWork(ctx, queueID, "worker-1", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if a.JobID != job.ID || a.AttemptNo != 1 || a.FencingToken <= 0 {
+		t.Fatalf("unexpected assignment: %+v", a)
+	}
+	if _, err := s.ClaimWork(ctx, queueID, "worker-2", time.Minute); !errors.Is(err, ErrNoWork) {
+		t.Fatalf("second claim err = %v, want ErrNoWork", err)
+	}
+
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken+999); !errors.Is(err, ErrStaleFence) {
+		t.Fatalf("stale start err = %v, want ErrStaleFence", err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	expires, err := s.Heartbeat(ctx, a.AttemptID, a.FencingToken, 2*time.Minute)
+	if err != nil {
+		t.Fatalf("heartbeat: %v", err)
+	}
+	if !expires.After(time.Now()) {
+		t.Fatalf("lease did not extend: %v", expires)
+	}
+
+	if _, err := s.CompleteAttempt(ctx, a.AttemptID, a.FencingToken+999, true, "", ""); !errors.Is(err, ErrStaleFence) {
+		t.Fatalf("stale complete err = %v, want ErrStaleFence", err)
+	}
+	done, err := s.CompleteAttempt(ctx, a.AttemptID, a.FencingToken, true, "", "")
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if done.Status != "succeeded" {
+		t.Fatalf("job status = %q, want succeeded", done.Status)
+	}
+}
+
+func TestFailedAttemptRetriesUntilDead(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+
+	job, err := s.AdmitJob(ctx, orgID, queueID, "send_invoice", nil, "idem-retry")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	for attempt := 1; attempt <= job.MaxAttempts; attempt++ {
+		a, err := s.ClaimWork(ctx, queueID, "worker-1", time.Minute)
+		if err != nil {
+			t.Fatalf("claim attempt %d: %v", attempt, err)
+		}
+		if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+			t.Fatalf("start attempt %d: %v", attempt, err)
+		}
+		updated, err := s.CompleteAttempt(ctx, a.AttemptID, a.FencingToken, false, "provider_error", "boom")
+		if err != nil {
+			t.Fatalf("complete attempt %d: %v", attempt, err)
+		}
+		if attempt < job.MaxAttempts && updated.Status != "retry_wait" {
+			t.Fatalf("attempt %d job status = %q, want retry_wait", attempt, updated.Status)
+		}
+		if attempt == job.MaxAttempts && updated.Status != "failed" {
+			t.Fatalf("final job status = %q, want failed", updated.Status)
+		}
+	}
+}
