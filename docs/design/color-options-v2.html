@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cadelora — Color Options v2 (derived from live competitor CSS)</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { font-family: ui-sans-serif, -apple-system, "Segoe UI", sans-serif; background:#DDDBD6; padding:20px; display:grid; gap:26px; }
+  header.opt { border-radius:12px; padding:16px 20px; background:#fff; border:1px solid #D2CFC8; }
+  header.opt h1 { font-size:16px; }
+  header.opt p { font-size:12px; color:#6B675F; margin-top:4px; max-width:940px; }
+  header.opt code { font-family:ui-monospace, Menlo, monospace; font-size:11px; background:#F0EEE9; padding:1px 5px; border-radius:4px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:1100px){ .pair{grid-template-columns:1fr;} }
+  .theme { border-radius:12px; overflow:hidden; border:1px solid #C6C2BB; }
+  .chrome { padding:12px 16px 6px; display:flex; align-items:baseline; justify-content:space-between; }
+  .chrome strong { font-size:12.5px; letter-spacing:.02em; }
+  .chrome span { font-size:10.5px; }
+  .inner { padding:16px; display:grid; gap:12px; }
+  .frame { display:grid; grid-template-columns:158px 1fr; border:1px solid var(--hairline); border-radius:8px; overflow:hidden; background:var(--card); min-height:430px; }
+  .rail { background:var(--sunken); border-right:1px solid var(--hairline); padding:10px 8px; display:grid; gap:2px; align-content:start; font-size:11.5px; }
+  .rail .brand { font-weight:700; font-size:12px; margin-bottom:8px; }
+  .rail a { display:flex; justify-content:space-between; padding:4px 8px; border-radius:5px; color:inherit; text-decoration:none; opacity:.8; }
+  .rail a.on { background:var(--card); opacity:1; font-weight:600; box-shadow:inset 0 0 0 1px var(--hairline); }
+  .rail a i { font-style:normal; font-variant-numeric:tabular-nums; opacity:.6; }
+  .main { padding:12px 14px; display:grid; gap:10px; align-content:start; font-size:12px; }
+  .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+  .kpi div { border:1px solid var(--hairline); border-radius:6px; padding:7px 9px; background:var(--card); }
+  .kpi b { display:block; font-size:14px; font-variant-numeric:tabular-nums; }
+  .kpi span { font-size:9.5px; opacity:.55; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--hairline); border-radius:8px; overflow:hidden; }
+  th { text-align:left; font-size:9px; text-transform:uppercase; letter-spacing:.06em; opacity:.55; font-weight:600; padding:6px 9px; background:var(--sunken); border-bottom:1px solid var(--hairline); }
+  td { padding:7px 9px; border-bottom:1px solid var(--hairline); font-size:11.5px; }
+  tr:last-child td { border-bottom:none; }
+  .mono { font-family:ui-monospace, "JetBrains Mono", Menlo, monospace; font-size:10.5px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:600; white-space:nowrap; }
+  .rowfail { background:var(--failtint); }
+  .btns { display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+  .btn { border-radius:6px; padding:6px 12px; font-size:11.5px; font-weight:600; cursor:pointer; border:1px solid transparent; }
+  .btn-primary { background:var(--btn); color:var(--onbtn); }
+  .btn-ghost { background:transparent; color:inherit; border-color:var(--borderstrong); }
+  .btn-danger { background:transparent; color:var(--failtext); border-color:var(--failtext); }
+  .link { color:var(--link); text-decoration:underline; text-underline-offset:2px; }
+  .meter { border:1px solid var(--hairline); border-radius:7px; padding:9px 11px; background:var(--card); }
+  .bar { position:relative; height:7px; border-radius:99px; background:var(--sunken); margin-top:7px; }
+  .fill { position:absolute; inset:0 auto 0 0; width:78%; border-radius:99px; background:var(--accentfill); }
+  .tick { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink3); opacity:.7; }
+  .meter small { font-size:9.5px; opacity:.6; }
+
+  /* ===== OPTION 1 — Navy Terminal (Hatchet-derived, dark-first) ===== */
+  .o1d { --page:#0A1029; --card:#0E1633; --sunken:#070B1E; --ink:#F3F6FB; --ink2:#B8D9FF; --ink3:#8FA9C9;
+        --hairline:#2A3650; --borderstrong:#3D4C6E; --btn:#3392FF; --onbtn:#0A1029; --accentfill:#C8E04A;
+        --link:#3392FF; --failtext:#FF8C6B; --failtint:rgba(224,74,48,.10); }
+  .o1d .chip-success { background:#0C1E1A; color:#59FDA0; border:1px solid rgba(89,253,160,.28); }
+  .o1d .chip-failed { background:#2E130E; color:#FF8C7A; border:1px solid rgba(255,140,122,.28); }
+  .o1d .chip-retry { background:#26200C; color:#F7DA10; border:1px solid rgba(247,218,16,.28); }
+  .o1d .chip-running { background:#1A1F0C; color:#C8E04A; border:1px solid rgba(200,224,74,.35); }
+  .o1d .chip-queued { background:#141B36; color:#8FA9C9; border:1px solid rgba(143,169,201,.25); }
+  .o1d .chip-unknown { background:#1B1B26; color:#A8A0B8; border:1px dashed rgba(168,160,184,.4); }
+  .o1d .chip-cancelled { background:#141B36; color:#6E7FA0; border:1px solid rgba(110,127,160,.3); }
+  .o1l { --page:#F4F6FB; --card:#FFFFFF; --sunken:#EAEEF6; --ink:#0A1029; --ink2:#3D4C6E; --ink3:#5E6E8C;
+        --hairline:#DEE4F0; --borderstrong:#B9C4DA; --btn:#0A1029; --onbtn:#F3F6FB; --accentfill:#0A1029;
+        --link:#2957C9; --failtext:#C03A22; --failtint:rgba(192,58,34,.05); }
+  .o1l .chip-success { background:#E9F8F1; color:#0E7A46; border:1px solid rgba(14,122,70,.28); }
+  .o1l .chip-failed { background:#FDEFEC; color:#C03A22; border:1px solid rgba(192,58,34,.28); }
+  .o1l .chip-retry { background:#FBF5DC; color:#8A6B08; border:1px solid rgba(138,107,8,.28); }
+  .o1l .chip-running { background:#E7F0FE; color:#2957C9; border:1px solid rgba(41,87,201,.3); }
+  .o1l .chip-queued { background:#EAEEF6; color:#3D4C6E; border:1px solid rgba(61,76,110,.25); }
+  .o1l .chip-unknown { background:#EDEDF6; color:#575176; border:1px dashed rgba(87,81,118,.4); }
+  .o1l .chip-cancelled { background:#EAEEF6; color:#5E6E8C; border:1px solid rgba(94,110,140,.3); }
+
+  /* ===== OPTION 2 — Indigo Field (Temporal-derived, light-first) ===== */
+  .o2l { --page:#FAFAF9; --card:#FFFFFF; --sunken:#F4F4F2; --ink:#141414; --ink2:#4B5563; --ink3:#6B7280;
+        --hairline:#E7E6E2; --borderstrong:#CFCEC9; --btn:#444CE7; --onbtn:#FFFFFF; --accentfill:#444CE7;
+        --link:#4338CA; --failtext:#B93232; --failtint:rgba(185,50,50,.05); }
+  .o2l .chip-success { background:#F0FDF4; color:#047857; border:1px solid rgba(4,120,87,.28); }
+  .o2l .chip-failed { background:#FEF2F2; color:#B93232; border:1px solid rgba(185,50,50,.28); }
+  .o2l .chip-retry { background:#FDF4E5; color:#96520A; border:1px solid rgba(150,82,10,.28); }
+  .o2l .chip-running { background:#EEF2FF; color:#4338CA; border:1px solid rgba(67,56,202,.3); }
+  .o2l .chip-queued { background:#F4F4F2; color:#4B5563; border:1px solid rgba(75,85,99,.25); }
+  .o2l .chip-unknown { background:#EFEDF6; color:#5E5878; border:1px dashed rgba(94,88,120,.4); }
+  .o2l .chip-cancelled { background:#F4F4F2; color:#6B7280; border:1px solid rgba(107,114,128,.3); }
+  .o2d { --page:#141414; --card:#1F1F1E; --sunken:#131312; --ink:#F8FAFC; --ink2:#B9BDBF; --ink3:#8A8D8F;
+        --hairline:#2C2C2B; --borderstrong:#3E3E3C; --btn:#444CE7; --onbtn:#FFFFFF; --accentfill:#444CE7;
+        --link:#A5A9F5; --failtext:#FF8C7A; --failtint:rgba(255,107,107,.08); }
+  .o2d .chip-success { background:#0E2318; color:#4ADE80; border:1px solid rgba(74,222,128,.28); }
+  .o2d .chip-failed { background:#2E130E; color:#FF8C7A; border:1px solid rgba(255,140,122,.28); }
+  .o2d .chip-retry { background:#26200C; color:#F7DA10; border:1px solid rgba(247,218,16,.28); }
+  .o2d .chip-running { background:#191933; color:#A5A9F5; border:1px solid rgba(165,169,245,.32); }
+  .o2d .chip-queued { background:#232322; color:#9EA1A3; border:1px solid rgba(158,161,163,.25); }
+  .o2d .chip-unknown { background:#232227; color:#A8A0B8; border:1px dashed rgba(168,160,184,.4); }
+  .o2d .chip-cancelled { background:#232322; color:#8A8D8F; border:1px solid rgba(138,141,143,.3); }
+
+  /* ===== OPTION 3 — Steel Span (Trigger.dev-derived, dark-first) ===== */
+  .o3d { --page:#161A1C; --card:#22282C; --sunken:#101314; --ink:#EBF3F6; --ink2:#AEBBC5; --ink3:#7A8A96;
+        --hairline:#222A30; --borderstrong:#39444C; --btn:#C2D0E0; --onbtn:#161A1C; --accentfill:#C2D0E0;
+        --link:#7DD3FC; --failtext:#F0938C; --failtint:rgba(232,113,140,.08); }
+  .o3d .chip-success { background:#12241C; color:#6EE7A0; border:1px solid rgba(110,231,160,.28); }
+  .o3d .chip-failed { background:#2E1A18; color:#F0938C; border:1px solid rgba(240,147,140,.28); }
+  .o3d .chip-retry { background:#28200F; color:#E8C06A; border:1px solid rgba(232,192,106,.28); }
+  .o3d .chip-running { background:#12242E; color:#7DD3FC; border:1px solid rgba(125,211,252,.32); }
+  .o3d .chip-queued { background:#1E2429; color:#93A3AE; border:1px solid rgba(147,163,174,.25); }
+  .o3d .chip-unknown { background:#232229; color:#A8A0B8; border:1px dashed rgba(168,160,184,.4); }
+  .o3d .chip-cancelled { background:#1E2429; color:#7A8A96; border:1px solid rgba(122,138,150,.3); }
+  .o3l { --page:#F2F5F7; --card:#FFFFFF; --sunken:#E8EDF0; --ink:#161A1C; --ink2:#4E5A64; --ink3:#7A8A96;
+        --hairline:#E2E8ED; --borderstrong:#BFC9D1; --btn:#161A1C; --onbtn:#EBF3F6; --accentfill:#161A1C;
+        --link:#0369A1; --failtext:#C03A2E; --failtint:rgba(192,58,46,.05); }
+  .o3l .chip-success { background:#EAF5EC; color:#256B37; border:1px solid rgba(37,107,55,.28); }
+  .o3l .chip-failed { background:#FDF2F2; color:#B93232; border:1px solid rgba(185,50,50,.28); }
+  .o3l .chip-retry { background:#FDF4E5; color:#96520A; border:1px solid rgba(150,82,10,.28); }
+  .o3l .chip-running { background:#E0F2FE; color:#0369A1; border:1px solid rgba(3,105,161,.3); }
+  .o3l .chip-queued { background:#E8EDF0; color:#4E5A64; border:1px solid rgba(78,90,100,.25); }
+  .o3l .chip-unknown { background:#EFEDF6; color:#5E5878; border:1px dashed rgba(94,88,120,.4); }
+  .o3l .chip-cancelled { background:#E8EDF0; color:#7A8A96; border:1px solid rgba(122,138,150,.3); }
+</style>
+</head>
+<body>
+
+<header class="opt">
+  <h1>Cadelora color options v2 — derived 1:1 from the live CSS of the top-3 companies that do what we do</h1>
+  <p>Every token below is taken from (or directly tonal to) the <b>extracted live CSS</b> of <code>hatchet.run</code>, <code>temporal.io</code>, <code>trigger.dev</code> (see <code>research/92-extracted-site-colors.md</code>). Two contrast fixes were required vs the raw competitor values: Hatchet-style bright-blue buttons use <b>navy text, not white</b> (white on #3392FF = 3.1:1 fails; navy = 5.98:1), and Temporal's indigo link is brightened on dark surfaces (#A5A9F5, 8.4:1). All pairs WCAG AA (4.5:1+) verified.</p>
+</header>
+
+<!-- ===== OPTION 1 ===== -->
+<div class="pair">
+  <section class="theme o1d">
+    <div class="chrome" style="color:var(--ink)"><strong>1 · Navy Terminal — dark-first</strong><span style="color:var(--ink3)">Hatchet live tokens: navy #0A1029 · ice text · blue #3392FF · lime pointer #C8E04A · red #E04A30</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="theme o1l">
+    <div class="chrome" style="color:var(--ink)"><strong>1 · Navy Terminal — light companion "Fog"</strong><span style="color:var(--ink3)">same hue family, navy on porcelain-fog; lime stays a dark-mode pointer</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ===== OPTION 2 ===== -->
+<div class="pair">
+  <section class="theme o2l">
+    <div class="chrome" style="color:var(--ink)"><strong>2 · Indigo Field — light-first</strong><span style="color:var(--ink3)">Temporal live tokens: neutral #141414 ink · indigo #444CE7 · lavender #CACBF9</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="theme o2d">
+    <div class="chrome" style="color:var(--ink)"><strong>2 · Indigo Field — dark</strong><span style="color:var(--ink3)">#141414 neutral dark · lavender links #A5A9F5 · mint #1FF1A5 family (Temporal's own accents)</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ===== OPTION 3 ===== -->
+<div class="pair">
+  <section class="theme o3d">
+    <div class="chrome" style="color:var(--ink)"><strong>3 · Steel Span — dark-first</strong><span style="color:var(--ink3)">Trigger.dev live tokens: slate-teal #161A1C · pale-steel button #C2D0E0 (dark text!) · sky accent</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="theme o3l">
+    <div class="chrome" style="color:var(--ink)"><strong>3 · Steel Span — light companion "Mist"</strong><span style="color:var(--ink3)">cool mist gray · ink primary · ocean links #0369A1</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running">● Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+</body>
+</html>

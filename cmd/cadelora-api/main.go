@@ -1,0 +1,35 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/cadelora/cadelora/internal/config"
+	"github.com/cadelora/cadelora/internal/httpapi"
+	"github.com/cadelora/cadelora/internal/store/postgres"
+)
+
+func main() {
+	cfg := config.Load()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	store, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil { log.Fatalf("database: %v", err) }
+	defer store.Close()
+
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(cfg, store).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		log.Printf("cadelora-api listening on %s", cfg.HTTPAddr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { log.Fatal(err) }
+	}()
+	<-ctx.Done()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdown)
+}

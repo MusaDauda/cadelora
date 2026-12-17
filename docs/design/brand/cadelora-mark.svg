@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <!-- Cadelora mark: an open ring (C) with a trigger node in the gap -->
+  <path d="M37 15.5A16 16 0 1 0 37 32.5" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="37" cy="24" r="3.4" fill="currentColor"/>
+</svg>

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cadelora — Ledger & Switchroom color system preview</title>
+<style>
+  :root {
+    --bg-page:#F7F6F3; --bg-card:#FFFFFF; --bg-sunken:#F0EEEB;
+    --ink:#211D18; --ink-2:#544F48; --ink-3:#746F68;
+    --hairline:#E4E1DE; --border-strong:#CFCBC6;
+    --pine:#22725F; --pine-text:#005E4B; --pine-fill:#22725F;
+    --chips-success-bg:#E5F5E7; --chips-success-text:#206133;
+    --chips-failed-bg:#FFEBE8; --chips-failed-text:#A3231E;
+    --chips-retry-bg:#FBEFD6; --chips-retry-text:#785300;
+    --chips-running-bg:#DBF6ED; --chips-running-text:#035E4D;
+    --chips-queued-bg:#F0ECE7; --chips-queued-text:#524C44;
+    --chips-unknown-bg:#EFEDF6; --chips-unknown-text:#554E63;
+    --chips-cancelled-bg:#F1EEEA; --chips-cancelled-text:#67625C;
+  }
+  .dark {
+    --bg-page:#141210; --bg-card:#1E1B18; --bg-sunken:#0E0C0A;
+    --ink:#E8E6E2; --ink-2:#B8B5B0; --ink-3:#8F8B86;
+    --hairline:#34312D; --border-strong:#4B4742;
+    --pine:#71CAAF; --pine-text:#71CAAF; --pine-fill:#71CAAF;
+    --chips-success-bg:#1C2B1F; --chips-success-text:#81CA8C;
+    --chips-failed-bg:#3C201D; --chips-failed-text:#FA8880;
+    --chips-retry-bg:#332710; --chips-retry-text:#E3B25A;
+    --chips-running-bg:#0D2D25; --chips-running-text:#71CAAF;
+    --chips-queued-bg:#2A2621; --chips-queued-text:#AFAAA3;
+    --chips-unknown-bg:#27252D; --chips-unknown-text:#A8A0B8;
+    --chips-cancelled-bg:#272320; --chips-cancelled-text:#908B86;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { font-family: ui-sans-serif, -apple-system, "Segoe UI", sans-serif; background:#DDDAD5; padding:24px; display:grid; gap:24px; grid-template-columns:1fr 1fr; }
+  h1 { grid-column:1/-1; font-size:15px; font-weight:600; color:#3B372F; letter-spacing:.01em; }
+  .theme { border-radius:12px; overflow:hidden; border:1px solid #C9C5BF; }
+  .chrome { padding:18px 20px 8px; display:flex; align-items:baseline; justify-content:space-between; }
+  .chrome strong { font-size:13px; letter-spacing:.02em; }
+  .chrome span { font-size:11px; color:var(--ink-3); }
+  .inner { background:var(--bg-page); color:var(--ink); padding:20px; display:grid; gap:16px; min-height:640px; }
+  /* sidebar + main mock */
+  .frame { display:grid; grid-template-columns:170px 1fr; border:1px solid var(--hairline); border-radius:8px; overflow:hidden; background:var(--bg-card); min-height:520px; }
+  .rail { background:var(--bg-sunken); border-right:1px solid var(--hairline); padding:12px 10px; display:grid; gap:2px; align-content:start; font-size:12px; color:var(--ink-2); }
+  .rail .brand { font-weight:700; color:var(--ink); font-size:12.5px; margin-bottom:10px; letter-spacing:.02em; }
+  .rail a { display:flex; justify-content:space-between; padding:5px 8px; border-radius:6px; }
+  .rail a.on { background:var(--bg-card); color:var(--ink); box-shadow:inset 0 0 0 1px var(--hairline); font-weight:600; }
+  .rail a i { font-style:normal; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+  .main { padding:14px 16px; display:grid; gap:12px; align-content:start; font-size:12.5px; }
+  .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .kpi div { border:1px solid var(--hairline); border-radius:7px; padding:8px 10px; background:var(--bg-card); }
+  .kpi b { display:block; font-size:15px; font-variant-numeric:tabular-nums; }
+  .kpi span { font-size:10.5px; color:var(--ink-3); }
+  table { width:100%; border-collapse:collapse; background:var(--bg-card); border:1px solid var(--hairline); border-radius:8px; overflow:hidden; }
+  th { text-align:left; font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-3); font-weight:600; padding:7px 10px; background:var(--bg-sunken); border-bottom:1px solid var(--hairline); }
+  td { padding:8px 10px; border-bottom:1px solid var(--hairline); font-size:12px; color:var(--ink-2); }
+  tr:last-child td { border-bottom:none; }
+  td.id, .mono { font-family:ui-monospace, "JetBrains Mono", Menlo, monospace; font-size:11.5px; color:var(--ink); }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .chip svg { width:10px; height:10px; }
+  .c-success { background:var(--chips-success-bg); color:var(--chips-success-text); }
+  .c-failed { background:var(--chips-failed-bg); color:var(--chips-failed-text); }
+  .c-retry { background:var(--chips-retry-bg); color:var(--chips-retry-text); }
+  .c-running { background:var(--chips-running-bg); color:var(--chips-running-text); }
+  .c-queued { background:var(--chips-queued-bg); color:var(--chips-queued-text); }
+  .c-unknown { background:var(--chips-unknown-bg); color:var(--chips-unknown-text); border:1px dashed var(--border-strong); }
+  .c-cancelled { background:var(--chips-cancelled-bg); color:var(--chips-cancelled-text); }
+  .rowfail { background:color-mix(in srgb, var(--chips-failed-bg) 35%, transparent); }
+  /* buttons */
+  .btns { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { border-radius:7px; padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid transparent; }
+  .btn-primary { background:var(--ink); color:var(--bg-page); }
+  .btn-accent { background:var(--pine-fill); color:var(--bg-page); }
+  .btn-ghost { background:transparent; color:var(--ink); border-color:var(--border-strong); }
+  .btn-danger { background:transparent; color:var(--chips-failed-text); border-color:var(--chips-failed-text); }
+  a.link { color:var(--pine-text); text-decoration:underline; text-underline-offset:2px; }
+  .meter { border:1px solid var(--hairline); border-radius:8px; padding:10px 12px; background:var(--bg-card); }
+  .bar { position:relative; height:8px; border-radius:99px; background:var(--bg-sunken); margin-top:8px; }
+  .fill { position:absolute; inset:0 auto 0 0; width:78%; border-radius:99px; background:var(--pine); }
+  .tick { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink-3); opacity:.7; }
+  .meter small { color:var(--ink-3); font-size:10.5px; }
+  .ramp { display:flex; border-radius:6px; overflow:hidden; border:1px solid var(--hairline); }
+  .ramp i { flex:1; height:26px; }
+  .swatches { display:grid; grid-template-columns:repeat(8,1fr); gap:6px; }
+  .sw { height:34px; border-radius:6px; border:1px solid var(--hairline); position:relative; }
+  .sw em { position:absolute; left:4px; bottom:-14px; font-style:normal; font-size:8.5px; color:var(--ink-3); white-space:nowrap; }
+  .note { font-size:10.5px; color:var(--ink-3); }
+</style>
+</head>
+<body>
+<h1>Cadelora color system — "Ledger" (light, left) &amp; "Switchroom" (dark, right) — all text pairs WCAG AA verified · design/COLOR-SYSTEM.md</h1>
+
+<!-- LIGHT -->
+<section class="theme">
+  <div class="chrome"><strong>Ledger — light</strong><span>warm paper · ink primary · pine accent</span></div>
+  <div class="inner">
+    <div class="frame">
+      <aside class="rail">
+        <div class="brand">taskbrae</div>
+        <a class="on"><span>Jobs</span><i>128</i></a>
+        <a><span>Dead letters</span><i>12</i></a>
+        <a><span>Queues</span><i>6</i></a>
+        <a><span>Workers</span><i>14</i></a>
+        <a><span>Schedules</span><i>9</i></a>
+        <a><span>Batches</span><i>2</i></a>
+        <a><span>Billing</span></a>
+        <a><span>Audit</span></a>
+      </aside>
+      <div class="main">
+        <div class="kpi">
+          <div><b>1,284</b><span>Runs · 24h</span></div>
+          <div><b>37</b><span>Failed · 24h</span></div>
+          <div><b>2.9%</b><span>Failure rate</span></div>
+          <div><b>41s</b><span>p95 duration</span></div>
+        </div>
+        <table>
+          <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+          <tbody>
+            <tr><td><span class="chip c-running">● Running</span></td><td class="id">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+            <tr><td><span class="chip c-success">✓ Succeeded</span></td><td class="id">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+            <tr><td><span class="chip c-retry">↻ Retry in 40s</span></td><td class="id">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+            <tr class="rowfail"><td><span class="chip c-failed">✕ Failed</span></td><td class="id">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+            <tr><td><span class="chip c-unknown">? Unknown</span></td><td class="id">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+            <tr><td><span class="chip c-queued">◔ Queued</span></td><td class="id">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+            <tr><td><span class="chip c-cancelled">− Cancelled</span></td><td class="id">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+          </tbody>
+        </table>
+        <div class="btns">
+          <button class="btn btn-primary">Admit job</button>
+          <button class="btn btn-ghost">Cancel run</button>
+          <button class="btn btn-danger">Redrive 12</button>
+          <a class="link" href="#">View audit trail</a>
+          <button class="btn btn-ghost" style="padding:7px 10px;">⌘K</button>
+        </div>
+        <div class="meter">
+          <small><b style="color:var(--ink)">Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · at this rate you reach the cap in ~6h</small>
+          <div class="bar"><div class="fill"></div>
+            <div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="note">Sequential ramp (teal)</div>
+          <div class="ramp" style="margin-top:4px">
+            <i style="background:#DBEDE7"></i><i style="background:#BCD4CD"></i><i style="background:#8AADA3"></i><i style="background:#5E8B7E"></i><i style="background:#286456"></i>
+          </div>
+        </div>
+        <div class="swatches">
+          <div class="sw" style="background:#F7F6F3"><em>page</em></div>
+          <div class="sw" style="background:#FFFFFF"><em>card</em></div>
+          <div class="sw" style="background:#F0EEEB"><em>sunken</em></div>
+          <div class="sw" style="background:#211D18"><em>ink</em></div>
+          <div class="sw" style="background:#22725F"><em>pine</em></div>
+          <div class="sw" style="background:#2B6C38"><em>moss</em></div>
+          <div class="sw" style="background:#B12822"><em>oxide</em></div>
+          <div class="sw" style="background:#906200"><em>amber</em></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DARK -->
+<section class="theme">
+  <div class="chrome"><strong>Switchroom — dark</strong><span>warm charcoal · light primary · pine accent</span></div>
+  <div class="inner dark">
+    <div class="frame">
+      <aside class="rail">
+        <div class="brand">taskbrae</div>
+        <a class="on"><span>Jobs</span><i>128</i></a>
+        <a><span>Dead letters</span><i>12</i></a>
+        <a><span>Queues</span><i>6</i></a>
+        <a><span>Workers</span><i>14</i></a>
+        <a><span>Schedules</span><i>9</i></a>
+        <a><span>Batches</span><i>2</i></a>
+        <a><span>Billing</span></a>
+        <a><span>Audit</span></a>
+      </aside>
+      <div class="main">
+        <div class="kpi">
+          <div><b>1,284</b><span>Runs · 24h</span></div>
+          <div><b>37</b><span>Failed · 24h</span></div>
+          <div><b>2.9%</b><span>Failure rate</span></div>
+          <div><b>41s</b><span>p95 duration</span></div>
+        </div>
+        <table>
+          <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+          <tbody>
+            <tr><td><span class="chip c-running">● Running</span></td><td class="id">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+            <tr><td><span class="chip c-success">✓ Succeeded</span></td><td class="id">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+            <tr><td><span class="chip c-retry">↻ Retry in 40s</span></td><td class="id">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+            <tr class="rowfail"><td><span class="chip c-failed">✕ Failed</span></td><td class="id">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+            <tr><td><span class="chip c-unknown">? Unknown</span></td><td class="id">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+            <tr><td><span class="chip c-queued">◔ Queued</span></td><td class="id">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+            <tr><td><span class="chip c-cancelled">− Cancelled</span></td><td class="id">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+          </tbody>
+        </table>
+        <div class="btns">
+          <button class="btn btn-primary" style="background:var(--ink)">Admit job</button>
+          <button class="btn btn-accent">Retry with latest</button>
+          <button class="btn btn-ghost">Cancel run</button>
+          <a class="link" href="#">View audit trail</a>
+          <button class="btn btn-ghost" style="padding:7px 10px;">⌘K</button>
+        </div>
+        <div class="meter">
+          <small><b style="color:var(--ink)">Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · at this rate you reach the cap in ~6h</small>
+          <div class="bar"><div class="fill"></div>
+            <div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="note">Sequential ramp (teal, dark)</div>
+          <div class="ramp" style="margin-top:4px">
+            <i style="background:#286456"></i><i style="background:#5E8B7E"></i><i style="background:#8AADA3"></i><i style="background:#BCD4CD"></i><i style="background:#DBEDE7"></i>
+          </div>
+        </div>
+        <div class="swatches">
+          <div class="sw" style="background:#141210"><em>page</em></div>
+          <div class="sw" style="background:#1E1B18"><em>card</em></div>
+          <div class="sw" style="background:#0E0C0A"><em>sunken</em></div>
+          <div class="sw" style="background:#E8E6E2"><em>text</em></div>
+          <div class="sw" style="background:#71CAAF"><em>pine</em></div>
+          <div class="sw" style="background:#81CA8C"><em>moss</em></div>
+          <div class="sw" style="background:#ED756E"><em>oxide</em></div>
+          <div class="sw" style="background:#E3B25A"><em>amber</em></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</body>
+</html>

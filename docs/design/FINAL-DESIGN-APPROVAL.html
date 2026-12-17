@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cadelora — FINAL DESIGN APPROVAL — "Current"</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  :root {
+    --dur-hover:120ms; --dur-micro:150ms; --dur-control:200ms; --dur-overlay:280ms; --dur-page:420ms;
+    --ease-standard:cubic-bezier(.4,0,.2,1); --ease-out:cubic-bezier(0,0,.2,1);
+    --ease-in:cubic-bezier(.4,0,1,1); --ease-out-expo:cubic-bezier(.16,1,.3,1);
+  }
+  body { font-family:ui-sans-serif,-apple-system,"Segoe UI",sans-serif; background:#E4E8EC; padding:20px; display:grid; gap:22px; }
+  header.hero { border-radius:12px; padding:18px 22px; background:#fff; border:1px solid #CDD6DD; }
+  header.hero h1 { font-size:17px; color:#0D1B2A; }
+  header.hero p { font-size:12px; color:#3F4F60; margin-top:5px; max-width:960px; }
+  header.hero .tag { display:inline-block; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#0B5FA8; background:#E3F0FA; border:1px solid rgba(11,110,197,.25); padding:2px 8px; border-radius:99px; margin-bottom:6px; }
+  h2.sec { font-size:14px; color:#0D1B2A; margin-top:6px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:1150px){ .pair{grid-template-columns:1fr;} }
+  .theme { border-radius:12px; overflow:hidden; border:1px solid #C4CDD5; }
+  .chrome { padding:12px 16px 6px; display:flex; align-items:baseline; justify-content:space-between; }
+  .chrome strong { font-size:12.5px; letter-spacing:.02em; }
+  .chrome span { font-size:10.5px; opacity:.7; }
+  .inner { padding:16px; display:grid; gap:12px; }
+  .frame { display:grid; grid-template-columns:150px 1fr; border:1px solid var(--hairline); border-radius:8px; overflow:hidden; background:var(--card); }
+  .rail { background:var(--sunken); border-right:1px solid var(--hairline); padding:10px 8px; display:grid; gap:2px; align-content:start; font-size:11.5px; }
+  .rail .brand { font-weight:700; font-size:12px; margin-bottom:8px; letter-spacing:.01em; }
+  .rail a { display:flex; justify-content:space-between; padding:4px 8px; border-radius:5px; color:inherit; text-decoration:none; opacity:.8; transition:background-color var(--dur-hover) var(--ease-standard), color var(--dur-hover) var(--ease-standard); }
+  .rail a:hover { background:color-mix(in srgb, var(--blue) 7%, transparent); opacity:1; }
+  .rail a.on { background:var(--card); opacity:1; font-weight:600; box-shadow:inset 0 0 0 1px var(--hairline); color:var(--blue-text); }
+  .rail a i { font-style:normal; font-variant-numeric:tabular-nums; opacity:.6; }
+  .main { padding:12px 14px; display:grid; gap:10px; align-content:start; font-size:12px; }
+  .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+  .kpi div { border:1px solid var(--hairline); border-radius:6px; padding:7px 9px; background:var(--card); }
+  .kpi b { display:block; font-size:14px; font-variant-numeric:tabular-nums; }
+  .kpi span { font-size:9.5px; opacity:.55; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--hairline); border-radius:8px; overflow:hidden; }
+  th { text-align:left; font-size:9px; text-transform:uppercase; letter-spacing:.06em; opacity:.55; font-weight:600; padding:6px 9px; background:var(--sunken); border-bottom:1px solid var(--hairline); }
+  td { padding:7px 9px; border-bottom:1px solid var(--hairline); font-size:11.5px; }
+  tr:last-child td { border-bottom:none; }
+  tbody tr { transition:background-color var(--dur-hover) var(--ease-standard); }
+  tbody tr:hover { background:color-mix(in srgb, var(--blue) 4%, transparent); }
+  .mono { font-family:ui-monospace,"JetBrains Mono",Menlo,monospace; font-size:10.5px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:600; white-space:nowrap;
+          transition:background-color var(--dur-control) var(--ease-standard), color var(--dur-control) var(--ease-standard); }
+  .chip-success { background:color-mix(in srgb,var(--st-success) 11%,var(--card)); color:var(--st-success); border:1px solid color-mix(in srgb,var(--st-success) 30%,transparent); }
+  .chip-failed { background:color-mix(in srgb,var(--st-failed) 11%,var(--card)); color:var(--st-failed); border:1px solid color-mix(in srgb,var(--st-failed) 30%,transparent); }
+  .chip-retry { background:color-mix(in srgb,var(--st-retry) 11%,var(--card)); color:var(--st-retry); border:1px solid color-mix(in srgb,var(--st-retry) 30%,transparent); }
+  .chip-running { background:color-mix(in srgb,var(--st-running) 11%,var(--card)); color:var(--st-running); border:1px solid color-mix(in srgb,var(--st-running) 30%,transparent); border:1px solid color-mix(in srgb,var(--st-running) 30%,transparent); }
+  .chip-unknown { background:color-mix(in srgb,var(--st-unknown) 11%,var(--card)); color:var(--st-unknown); border:1px dashed color-mix(in srgb,var(--st-unknown) 40%,transparent); }
+  .chip-queued { background:color-mix(in srgb,var(--st-cancelled) 10%,var(--card)); color:var(--st-cancelled); border:1px solid color-mix(in srgb,var(--st-cancelled) 25%,transparent); }
+  .chip-cancelled { background:color-mix(in srgb,var(--st-cancelled) 10%,var(--card)); color:var(--st-cancelled); border:1px solid color-mix(in srgb,var(--st-cancelled) 28%,transparent); }
+  .rowfail { background:var(--failtint); }
+  .btns { display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+  .btn { border-radius:6px; padding:6px 12px; font-size:11.5px; font-weight:600; cursor:pointer; border:1px solid transparent;
+         transition:background-color var(--dur-micro) var(--ease-standard), border-color var(--dur-micro) var(--ease-standard), color var(--dur-micro) var(--ease-standard), transform 90ms var(--ease-out); }
+  .btn:active { transform:translateY(1px); }
+  .btn-primary { background:var(--blue); color:var(--blue-on); }
+  .btn-primary:hover { background:color-mix(in srgb, var(--blue) 88%, #000); }
+  .btn-ghost { background:transparent; color:inherit; border-color:var(--borderstrong); }
+  .btn-ghost:hover { background:color-mix(in srgb, var(--blue) 6%, transparent); }
+  .btn-danger { background:transparent; color:var(--failtext); border-color:var(--failtext); }
+  .btn-danger:hover { background:color-mix(in srgb, var(--failtext) 8%, transparent); }
+  .link { color:var(--blue-text); text-decoration:underline; text-underline-offset:2px; }
+  .meter { border:1px solid var(--hairline); border-radius:7px; padding:9px 11px; background:var(--card); }
+  .bar { position:relative; height:7px; border-radius:99px; background:var(--sunken); margin-top:7px; }
+  .fill { position:absolute; inset:0 auto 0 0; width:78%; border-radius:99px; background:var(--blue); }
+  .tick { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink3); opacity:.7; }
+  .meter small { font-size:9.5px; opacity:.6; }
+  .light { --page:#F8FAFB; --card:#FFFFFF; --sunken:#EEF3F6; --ink:#0D1B2A; --ink2:#3F4F60; --ink3:#566676;
+    --hairline:rgba(13,27,42,.08); --borderstrong:rgba(13,27,42,.16); --blue:#0B6EC5; --blue-text:#0B5FA8; --blue-on:#FFFFFF;
+    --st-success:#1F7840; --st-failed:#B3261E; --st-retry:#8A5A00; --st-running:#0C6B74; --st-unknown:#5E5878; --st-cancelled:#526272;
+    --failtext:#B3261E; --failtint:rgba(179,38,30,.05); }
+  .dark { --page:#0A1118; --card:#101923; --sunken:#060B10; --ink:#E6EDF3; --ink2:#A8B8C8; --ink3:#7E90A3;
+    --hairline:rgba(255,255,255,.08); --borderstrong:rgba(255,255,255,.16); --blue:#58A9F5; --blue-text:#58A9F5; --blue-on:#0A1118;
+    --st-success:#5FCB9B; --st-failed:#F08A82; --st-retry:#E3B25A; --st-running:#3ECFC0; --st-unknown:#A8A0B8; --st-cancelled:#8A9BAC;
+    --failtext:#F08A82; --failtint:rgba(240,138,130,.07); }
+
+  /* ====== MOTION LAB ====== */
+  .lab { border-radius:12px; border:1px solid #C4CDD5; background:#F8FAFB; padding:16px; display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
+  .demo { background:#fff; border:1px solid #DCE4EA; border-radius:9px; padding:12px; display:grid; gap:8px; align-content:start; min-height:150px; position:relative; overflow:hidden; }
+  .demo h4 { font-size:11px; color:#0D1B2A; letter-spacing:.01em; }
+  .demo code { font-family:ui-monospace,Menlo,monospace; font-size:9.5px; color:#566676; }
+  .demo .stage { position:relative; min-height:52px; display:grid; place-items:center; }
+  .d-btn { border:none; border-radius:6px; padding:7px 12px; font-size:11.5px; font-weight:600; cursor:pointer; background:#0B6EC5; color:#fff; transition:background-color 120ms cubic-bezier(.4,0,.2,1), transform 90ms cubic-bezier(0,0,.2,1); }
+  .d-btn:hover { background:#095A9F; }
+  .d-btn:active { transform:translateY(1px); }
+  .d-input { border:1px solid rgba(13,27,42,.16); border-radius:6px; padding:6px 9px; font-size:11.5px; outline:none; transition:border-color 150ms, box-shadow 150ms; }
+  .d-input:focus { border-color:#0B6EC5; box-shadow:0 0 0 3px rgba(11,110,197,.25); }
+  @keyframes slideInRight { from { transform:translateX(16px); opacity:0; } to { transform:none; opacity:1; } }
+  .toast { position:absolute; right:0; bottom:0; background:#0D1B2A; color:#E6EDF3; font-size:11px; padding:7px 11px 9px; border-radius:7px; display:flex; gap:8px; align-items:center; box-shadow:0 6px 18px rgba(13,27,42,.22); animation:slideInRight 220ms cubic-bezier(.16,1,.3,1) both; overflow:hidden; }
+  .toast .dot { width:7px; height:7px; border-radius:50%; background:#5FCB9B; }
+  .toast .count { position:absolute; left:0; bottom:0; height:2px; background:rgba(88,169,245,.7); animation:toastCount 5s linear forwards; }
+  @keyframes toastCount { from { width:100%; } to { width:0%; } }
+  .toast .x { opacity:.6; margin-left:4px; }
+  @keyframes shimmer { from { background-position:-200% 0; } to { background-position:200% 0; } }
+  .skel { width:100%; height:10px; border-radius:5px; background:linear-gradient(90deg,#E7EDF2 25%,#F5F8FA 50%,#E7EDF2 75%); background-size:200% 100%; animation:shimmer 1.6s linear infinite; }
+  @keyframes livePulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
+  .live-dot { width:8px; height:8px; border-radius:50%; background:#0C6B74; animation:livePulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 75%{transform:translateX(4px)} }
+  .shake-input { border:1px solid #B3261E; border-radius:6px; padding:6px 9px; font-size:11.5px; animation:shake 240ms ease both; }
+  .drawer-stage { position:relative; height:78px; width:100%; overflow:hidden; border:1px dashed #C9D2DA; border-radius:6px; background:#F2F6F9; }
+  @keyframes scrimIn { from { opacity:0; } to { opacity:1; } }
+  @keyframes drawerIn { from { transform:translateX(100%); } to { transform:none; } }
+  .scrim { position:absolute; inset:0; background:rgba(13,27,42,.35); animation:scrimIn 160ms ease both; }
+  .drawer-panel { position:absolute; top:0; right:0; bottom:0; width:58%; background:#fff; border-left:1px solid rgba(13,27,42,.12); box-shadow:-8px 0 18px rgba(13,27,42,.08); padding:8px; font-size:10px; color:#3F4F60; animation:drawerIn 280ms cubic-bezier(.16,1,.3,1) both; display:grid; align-content:space-between; }
+  .drawer-panel .foot { display:flex; gap:5px; justify-content:flex-end; }
+  .drawer-panel .foot span { background:#0B6EC5; color:#fff; border-radius:4px; padding:2px 8px; font-weight:600; }
+  .drawer-panel .foot span.ghost { background:transparent; color:#3F4F60; border:1px solid rgba(13,27,42,.16); }
+  .state-row { display:flex; gap:6px; align-items:center; font-size:10px; color:#3F4F60; }
+  .state-row i { font-style:normal; border-radius:4px; padding:3px 7px; border-radius:4px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <span class="tag">Final design — for approval</span>
+  <h1>Cadelora "Current" — PlanetScale-derived, made ours</h1>
+  <p>Lineage: PlanetScale live tokens (<code>#0B6EC5</code> scale blue, porcelain surfaces <code>#F8FAFB</code>/<code>#FFFFFF</code>, their 150ms <code>cubic-bezier(.4,0,.2,1)</code> default) + Cadelora's own ink <code>#0D1B2A</code>, "Deep Current" dark <code>#0A1118</code>, engine-teal running state <code>#0C6B74</code>/<code>#3ECFC0</code>, and our mauve <code>unknown</code>. All pairs WCAG AA verified. Motion tokens from 14-site CSS extraction (research/94) — try the live demos below.</p>
+</header>
+
+<h2 class="sec">1 · Palette in context — light "Porcelain" &amp; dark "Deep Current"</h2>
+<div class="pair">
+  <section class="theme light">
+    <div class="chrome" style="color:var(--ink);background:var(--page)"><strong>Porcelain — light</strong><span>page #F8FAFB · ink #0D1B2A · blue #0B6EC5 · running #0C6B74</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running"><span class="live-dot" style="background:var(--st-running)"></span> Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="theme dark">
+    <div class="chrome" style="color:var(--ink);background:var(--page)"><strong>Deep Current — dark</strong><span>page #0A1118 · ink #E6EDF3 · blue #58A9F5 · running #3ECFC0</span></div>
+    <div class="inner" style="background:var(--page);color:var(--ink)">
+      <div class="frame">
+        <aside class="rail"><div class="brand">taskbrae</div>
+          <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
+        </aside>
+        <div class="main">
+          <div class="kpi"><div><b>1,284</b><span>Runs · 24h</span></div><div><b>37</b><span>Failed</span></div><div><b>2.9%</b><span>Failure rate</span></div><div><b>41s</b><span>p95 duration</span></div></div>
+          <table>
+            <thead><tr><th>Status</th><th>Job</th><th>Queue</th><th>Attempts</th><th>Duration</th><th>Started</th></tr></thead>
+            <tbody>
+              <tr><td><span class="chip chip-running"><span class="live-dot" style="background:var(--st-running)"></span> Running</span></td><td class="mono">job_9f3k…c21a</td><td>payments</td><td>2/5</td><td>—</td><td>12s ago</td></tr>
+              <tr><td><span class="chip chip-success">✓ Succeeded</span></td><td class="mono">job_8d21…77be</td><td>emails</td><td>1/5</td><td>3.2s</td><td>2m ago</td></tr>
+              <tr><td><span class="chip chip-retry">↻ Retry in 40s</span></td><td class="mono">job_7a10…9e03</td><td>webhooks</td><td>3/5</td><td>—</td><td>5m ago</td></tr>
+              <tr class="rowfail"><td><span class="chip chip-failed">✕ Failed</span></td><td class="mono">job_66e2…1b4d</td><td>reports</td><td>5/5</td><td>18.4s</td><td>31m ago</td></tr>
+              <tr><td><span class="chip chip-unknown">? Unknown</span></td><td class="mono">job_51c8…40aa</td><td>exports</td><td>1/5</td><td>—</td><td>1h ago</td></tr>
+              <tr><td><span class="chip chip-queued">◔ Queued</span></td><td class="mono">job_44b0…d912</td><td>billing</td><td>0/5</td><td>—</td><td>2h ago</td></tr>
+              <tr><td><span class="chip chip-cancelled">− Cancelled</span></td><td class="mono">job_39a5…6c77</td><td>emails</td><td>2/5</td><td>1.1s</td><td>3h ago</td></tr>
+            </tbody>
+          </table>
+          <div class="btns"><button class="btn btn-primary">Admit job</button><button class="btn btn-ghost">Cancel run</button><button class="btn btn-danger">Redrive 12</button><a class="link" href="#">View audit trail</a></div>
+          <div class="meter"><small><b>Worker-minutes</b> · 7,812 of 10,000 used · resets Feb 1 · cap in ~6h at this rate</small><div class="bar"><div class="fill"></div><div class="tick" style="left:70%"></div><div class="tick" style="left:85%"></div><div class="tick" style="left:95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<h2 class="sec">2 · Motion lab — live micro-interaction demos (from research/94)</h2>
+<div class="lab">
+  <div class="demo"><h4>Hover &amp; press — 120ms / 90ms</h4><div class="stage"><button class="d-btn">Admit job</button></div><code>transition: 120ms cubic-bezier(.4,0,.2,1); :active translateY(1px)</code></div>
+  <div class="demo"><h4>Focus ring — 150ms</h4><div class="stage"><input class="d-input" placeholder="Focus me (Tab)" /></div><code>border-color + 3px blue 25% ring</code></div>
+  <div class="demo"><h4>Toast slide-in + countdown — 220ms expo / 5s bar</h4><div class="stage"><div class="toast"><span class="dot"></span> Webhook created · Copy signing secret <span class="x">×</span><span class="count"></span></div></div><code>Square pattern: bottom-center dark pill, countdown bar pauses on hover</code></div>
+  <div class="demo"><h4>Drawer slide-over + scrim — 280ms / 160ms</h4><div class="stage"><div class="drawer-stage"><div class="scrim"></div><div class="drawer-panel"><span>Attempt 3 · fence epoch 4</span><span class="foot"><span class="ghost">Cancel</span><span>Redrive</span></span></div></div></div><code>Maze/Klaviyo pattern: right panel, scrim 35%, sticky footer</code></div>
+  <div class="demo"><h4>Skeleton shimmer — 1.6s linear</h4><div class="stage" style="align-items:stretch; gap:6px; grid-template-rows:repeat(3,10px);"><div class="skel"></div><div class="skel" style="width:80%"></div><div class="skel" style="width:60%"></div></div><code>respects prefers-reduced-motion → static</code></div>
+  <div class="demo"><h4>Live pill pulse — 2s infinite</h4><div class="stage"><span style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:#0C6B74"><span class="live-dot"></span> Live · connected</span></div><code>opacity 1↔.35 · static text under reduced-motion</code></div>
+  <div class="demo"><h4>Validation shake — 240ms once</h4><div class="stage"><input class="shake-input" value="job_66e2…1b4d" /></div><code>translateX ±4px once + oxide border + message</code></div>
+  <div class="demo"><h4>Row hover — 120ms</h4><div class="stage" style="align-items:stretch;"><table style="font-size:11px"><tbody><tr><td>job_8d21…77be</td><td>3.2s</td></tr><tr><td>job_9f3k…c21a</td><td>—</td></tr></tbody></table></div><code>background: blue 4% · no movement</code></div>
+</div>
+
+</body>
+</html>

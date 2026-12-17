@@ -1,0 +1,326 @@
+
+===== linear.app
+  top: #000(19) #0009(3) #0003(3) #0000(3) #ffffff0f(2) #ffffff08(1) #fff0(1) #0006(1)
+
+===== vercel.com
+  --accent: #dd0031
+  --bg: #fff
+  --fg: #fff
+  --homepage-section-background: color-mix(in srgb,var(--ds-gray-100) 85%,var(--ds-amber-100))
+  --muted: #193921
+  --themed-hover-bg: #d27504
+  --geist-warning: #f5a623
+  --geist-error: #e00
+  --header-import-flow-background: #111c
+  --geist-success-lighter: #d3e5ff
+  --geist-success-light: #3291ff
+  --geist-success: #0070f3
+  --geist-success-dark: #0761d1
+  --geist-error-lighter: #f7d4d6
+  --geist-error-light: #f33
+  --geist-error-dark: #e60000
+  --geist-warning-lighter: #ffefcf
+  --geist-warning-light: #f7b955
+  --geist-warning-dark: #ab570a
+  --geist-violet-background: #291d3a
+  --geist-violet-background-secondary: #211830
+  --geist-violet-background-tertiary: #211830
+  top: #0000(309) #000(152) #fff(80) #0000000a(42) #00000029(23) #0000000f(21) #00000005(21) #0000001f(16) #0000001a(15) #00000014(14)
+
+===== temporal.io
+  --tw-prose-pre-bg: #243349
+  --tw-prose-invert-pre-bg: #00000080
+  --tw-prose-code-bg: #243349
+  --shiki-color-text: #f8fafc
+  --shiki-color-background: #243349
+  --shiki-token-link: #fed553
+  top: #0000(62) #141414(51) #fff(46) #f8fafc(32) #0000004d(28) #cacbf9(27) #444ce7(24) #b664ff(22) #ff6bff(20) #59fda0(19)
+
+===== inngest.com
+  --shiki-color-text: rgb(var(--color-carbon-50))
+  --shiki-color-background: rgb(var(--color-canvas-base))
+  --shiki-token-link: #4078f2
+  --tw-prose-code-bg: rgba(var(--color-background-canvas-muted))
+  top: #0000(152) #020202(35) #fff(26) #000(14) #0000001a(13) #f7da10(12) #ffffff1a(8) #ffffff0d(8) #c2a46a(8) #0000000d(7)
+
+===== trigger.dev
+  --cc-bg: #161a1c
+  --cc-primary-color: #ebf3f6
+  --cc-btn-primary-bg: #c2d0e0
+  --cc-btn-primary-color: #fff
+  --cc-btn-primary-hover-bg: #98a7b6
+  --cc-btn-primary-hover-color: #000
+  --cc-btn-secondary-bg: #242c31
+  --cc-btn-secondary-hover-bg: #353d43
+  --cc-btn-secondary-hover-border-color: #d4dae0
+  --cc-separator-border-color: #222a30
+  --cc-toggle-off-bg: #525f6b
+  --cc-toggle-on-knob-bg: #fff
+  --cc-toggle-readonly-bg: #343e45
+  --cc-toggle-readonly-knob-bg: #5f6b72
+  --cc-cookie-category-block-bg: #1e2428
+  --cc-cookie-category-block-border: #f0f4f7
+  --cc-cookie-category-block-hover-bg: #242c31
+  --cc-cookie-category-block-hover-border: #232a2f
+  --cc-cookie-category-expanded-block-hover-bg: #dee4e9
+  --cc-overlay-bg: #000000a6
+  --cc-footer-border-color: #060809
+  --cc-section-category-border: #1e2428
+  top: #fff(58) #0000(51) #0000001a(11) #272a2e(10) #5f6570(9) #878c99(7) #d7d9dd(6) #1a1b1f(6) oklch(21% .034 264.665)(6) #000(5)
+
+===== hatchet.run
+  --bg: hsl(var(--navy))
+  --fg: hsl(var(--cyan))
+  --bg-dark: hsl(var(--navy-dark))
+  --fg-dark: hsl(var(--cyan-dark))
+  --accent: hsl(var(--blue))
+  --accent-1: hsl(var(--magenta))
+  --accent-2: hsl(var(--yellow))
+  --accent-3: hsl(var(--green))
+  --fg-secondary: hsl(var(--cyan) / var(--opacity-8))
+  --fg-tertiary: hsl(var(--cyan) / var(--opacity-5))
+  --fg-border: hsl(var(--cyan) / var(--opacity-2))
+  --bg-secondary: hsl(var(--navy) / var(--opacity-8))
+  --bg-tertiary: hsl(var(--navy) / var(--opacity-5))
+  --bg-border: hsl(var(--navy) / var(--opacity-2))
+  --t-ink: #ffffff
+  top: #fff(53) #fff0(5) rgba(255,255,255,0)(5) rgba(0,0,0,0)(3) #c8e04a(3) #0a1029(2) #3392ff(2) #bc46dd(2) #000(2) #050916(1)
+
+===== planetscale.com
+  --text-postgres: #58a6e4
+  --text-mysql: #4ec4d4
+  top: #0000(54) #fff(9) #0b6ec5(5) #818181(4) #000(2) #ffe5e9(2) #341418(2) #d7fbdf(2) #0a2b13(2) #0000001a(2)
+
+===== railway.com
+  --foreground: hsl(0, 0%, 100%)
+  --background: hsl(250, 24%, 9%)
+  --agents-ink: #B3B3E6
+  --agents-accent: #A78BFE
+  --agents-link: #B9A3D8
+  --tw-prose-pre-bg: #1f2937
+  --tw-prose-invert-pre-bg: #00000080
+  --bg-oatmeal: #13111c
+  --train-border: #0003
+  --train-accent: #13044c
+  --train-accent-deep: #13044c
+  --ad-ink-2: #00000073
+  --ad-ink-3: #0000004d
+  --ad-ink-2-solid: #000
+  --ad-ink-3-solid: #000
+  --sb-bg: #13111c
+  --sb-text: #fff
+  --sb-accent: #b9a3d8
+  --sb-link: #a98fce
+  --sb-outline-text: #c0c0d0
+  --sb-accent-line: #7156aa
+  top: #0000(360) #ffffff1a(32) #000(29) #0000001a(26) #00000014(25) #fff(22) #0000000d(21) #fff0(20) #0000000a(19) #ffffff0d(17)
+
+===== render.com
+  --list-item-bg-color: #005e9e
+  --details-border-color: #fff
+  --details-bg-color-hover: #272727
+  --table-border-color: #4d4d4d
+  --color-tag-border: #ffffff29
+  --color-product-success: #45c98f
+  --color-product-error: #ff6b70
+  --color-code-bg: #141414
+  --color-code-text: #eee
+  --color-code-border: #303030
+  --color-code-muted: #aaa
+  --color-diagram-bg: #161526
+  --color-closing-bg: #111
+  --color-diagram-border: #332d5d
+  --color-promo-bg: #242434
+  --pele-bg: #000
+  --pele-fg: #fff
+  --pele-muted: #fff
+  --pele-surface: #0d0d0d
+  --pele-surface-alt: #141414
+  --switch-bg-color: #00c89b
+  --switch-border-color: #00c89b
+  top: #0000(100) #000(54) #fff(20) #fff0(13) #0d0d0d(10) #faf1a3(9) #7e64fb(8) #4d4d4d(7) #f0989e(7) #00000080(7)
+
+===== supabase.com
+  --color-brand-500: hsl(var(--brand-500))
+  --color-brand: hsl(var(--brand-default))
+  --tw-prose-invert-pre-bg: #00000080
+  --background: oklch(var(--surface) calc(var(--chroma) * .5) var(--surface-hue))
+  --foreground-contrast: oklch(var(--surface) calc(var(--chroma) * .55) var(--surface-hue))
+  --primary: oklch(.525 .12 var(--primary-hue))
+  --primary-bright: oklch(from var(--primary) max(l,.7) max(c,.15) h)
+  --primary-solid: oklch(.43627 .11 var(--primary-hue))
+  --primary-solid-foreground: oklch(.95 .00275 var(--primary-hue))
+  --muted: oklch(from var(--foreground) l c h/var(--muted-alpha))
+  --accent: oklch(from var(--foreground) l c h/var(--accent-alpha))
+  --warning: oklch(var(--warning-lightness) var(--expressive-chroma) var(--warning-hue))
+  --warning-foreground: oklch(from var(--warning) clamp(.12,calc((.62 - l) * 100),.99) calc(c * .08) h)
+  --destructive-foreground: oklch(from var(--destructive) clamp(.12,calc((.62 - l) * 100),.99) calc(c * .08) h)
+  --info: oklch(var(--info-lightness) var(--expressive-chroma) var(--info-hue))
+  --info-foreground: oklch(from var(--info) clamp(.12,calc((.62 - l) * 100),.99) calc(c * .08) h)
+  --border-destructive: oklch(from var(--destructive) l c h/30%)
+  --border-warning: oklch(from var(--warning) l c h/30%)
+  --border-info: oklch(from var(--info) l c h/30%)
+  --border-brand-default: oklch(from hsl(var(--brand-default)) l c h/30%)
+  --border-primary-bright: oklch(from var(--primary-bright) l c h/30%)
+  --border: oklch(from var(--foreground) l calc(c * .54) h/calc(2% + 20% * var(--contrast-border)))
+  top: #0000(134) #fff(54) #000(31) #0000001a(27) #0000000d(13) #1c1c1c(9) oklch(from var(--foreground)(8) #ffcda1(7) #00000080(7) #3ecf8e(7)
+
+===== neon.tech
+  --error-tooltip-bg: #18191b
+  --shiki-color-text: #fff
+  --shiki-foreground: #fff
+  --shiki-token-link: #52c9e0
+  --tw-prose-pre-bg: #1e2939
+  --tw-prose-invert-pre-bg: #00000080
+  --pele-bg: #18191b
+  --pele-fg: #e4e5e7
+  --pele-muted: #94979e
+  --pele-surface: #242628
+  --pele-surface-alt: #131415
+  --pele-border: #0c8
+  --pele-accent: #00e599
+  top: #fff(137) #0000(90) #000(61) #242628(54) #00e599(54) #303236(48) #494b50(47) #e4e5e7(35) #c9cbcf(35) #afb1b6(34)
+
+===== fly.io
+  --btn-border-color: #fff0
+  --btn-border-color-active: #ffffff2e
+  --btn-bg-color: #f86d60
+  --btn-bg-color-active: #7c3aed
+  --card-border-color: #10b9814d
+  --bg-from: #fde68abf
+  --bg-to: #fed7aabf
+  --code-bg: #b453091a
+  --link-hover: #7c3aed
+  --text: #b45309bf
+  --text-dark: #1e3a8ae6
+  --border-color: #f59e0b59
+  --otp-border: #fda4af
+  --otp-ink: #110e1a
+  --dev-tools-bg: #0f0a20
+  --dev-tools-surface: #ffffff0f
+  --dev-tools-surface-hover: #ffffff1c
+  --dev-tools-border: #ffffff17
+  --dev-tools-ink: #ece9f7
+  --dev-tools-muted: #9d95bb
+  --dev-tools-accent: #8b5cf6
+  --btn-text-color-active: #fff
+  top: #0000(175) #fff(90) #000(53) #0000001a(49) #7c3aed(43) #706781(22) #ffffff1a(18) #fff0(16) #e6e6e6(15) #0000000d(13)
+
+===== upstash.com
+  --color-bg: #09090b
+  --color-bg-mute: #ecfdf50f
+  --color-primary: #00bb7f
+  --color-primary-text: #00d294
+  --color-text: #ecfdf5
+  --color-text-mute: #9f9fa9
+  --color-pre-bg: #09090b
+  top: #0000(58) #0000001a(17) #ffffff0d(11) #fff(10) #0000000d(7) #ffffff1a(7) #fff0(6) #34d399(6) #000(4) #10b9811a(4)
+
+===== svix.com
+  --tw-prose-pre-bg: rgb(var(--c-surface-raised))
+  --tw-prose-invert-pre-bg: #00000080
+  top: #0000(29) #fff(6) #214283d9(5) #9ca3af(4) #a9b7c6(4) #d1d5db(3) #4b5563(3) #374151(3) #00000014(2) #00000040(2)
+
+===== hookdeck.com
+  --tan-bg: #141412
+  --bg-0: #191917
+  --bg-0-hover: #272725
+  --bg-1: #1d1d1b
+  --bg-2: #222220
+  --bg-3: #353533
+  --bg-contrast: #fff
+  --bg-contrast-2: #353533
+  --primary-blue-bg: #04c
+  --primary-blue-bg-hover: #3369d6
+  --blue-badge-bg: #001b52
+  --neutral-fg-1: #f5f5f5
+  --neutral-fg-2: #ccc
+  --neutral-fg-3: #7a7a7a
+  --disabled-fg: #525252
+  --on-hue-fg: #fff
+  --on-contrast-fg: #141412
+  --primary-fg: #668fe0
+  --primary-badge-fg: #99b4eb
+  --primary-badge-outline: #0036a3
+  --color-success: #99ccb3
+  --color-success-outline: #006633
+  top: rgba(0, 0, 0, 0.08)(42) #fff(17) #2d4156(17) rgba(0, 0, 0, 0.16)(15) rgba(0, 0, 0, 0.04)(11) rgba(0, 0, 0, 0.32)(7) #000(6) rgba(0, 0, 0, 0.12)(6) #e9edf2(6) #191917(5)
+
+===== lago.dev
+  --background: #06141a
+  --foreground: #f8fafc
+  --primary: #26c485
+  --accent: #82d173
+  --muted: #94a3b8
+  --border: rgba(38, 196, 133, .1)
+  --primary-glow: rgba(38, 196, 133, .3)
+  top: #06141a(1) #f8fafc(1) #26c485(1) #008b8b(1) #82d173(1) #004b63(1) #94a3b8(1) #ffffff0d(1) #26c4851a(1) rgba(6, 20, 26, .8)(1)
+
+===== www.dub.co
+  --color-fd-background: #0a0a0a
+  --color-fd-foreground: #f0f0f0
+  --color-fd-muted: #212121
+  --color-fd-muted-foreground: #9b9b9b
+  --color-fd-popover-foreground: #e0e0e0
+  --color-fd-card-foreground: #fafafa
+  --color-fd-border: #2e2e2e
+  --color-fd-primary: #fafafa
+  --color-fd-primary-foreground: #171717
+  --color-fd-secondary-foreground: #fafafa
+  --color-fd-accent: #212121
+  --color-fd-accent-foreground: #fafafa
+  --color-fd-info: #3080ff
+  --color-fd-warning: #f99c00
+  --color-fd-error: #fb2c36
+  --color-fd-success: #00c758
+  --color-grid-border: #e5e5e5
+  --tw-prose-pre-bg: #262626
+  --tw-prose-invert-pre-bg: #00000080
+  --accent-color: #ff3465aa
+  --border: #fff3
+  --fg: #fffa
+  top: #0000(357) #000(243) #0000001a(41) #fff(40) #171717(22) #00000014(19) #0003(18) #0000000f(17) #0000000d(15) #ffffff1a(12)
+
+===== clerk.com
+  --shiki-token-link: #007232
+  --bar-bg: color-mix(in oklab, var(--color-gray-950) 20%, transparent)
+  --hover-bg: color-mix(in srgb,var(--color-gray-850) 65%,var(--color-gray-950))
+  --input-border-color-focus: color-mix(in oklab, var(--color-black) 15%, transparent)
+  --input-border-color: color-mix(in oklab, var(--color-white) 12%, transparent)
+  --stage-accent: #5b62fc
+  --docs-chat-border: color-mix(in oklab, var(--color-white) 10%, transparent)
+  --docs-chat-danger-bg: color-mix(in oklab, var(--color-red-900) 22%, transparent)
+  --docs-chat-muted-bg: color-mix(in oklab, var(--color-white) 4%, transparent)
+  top: #0000(313) #000(143) #fff(96) #0000000f(75) #00000014(73) #0000001a(68) #ffffff1a(59) #ffffff0d(53) #0000000a(40) #0003(34)
+
+===== resend.com
+  --bg-overlay: #000000f2
+  --background: #000
+  --color-forge-ink: #535a5c
+  --color-forge-ink-muted: #d8eaf161
+  top: #0000(267) #fff(267) #000(249) #0000001a(63) #fff3(48) #ffffff0d(42) #fff0(39) #111(26) #ffffff1a(26) #0009(26)
+
+===== www.coderabbit.ai
+  --background-color-cui-subtle: oklch(var(--cui-border-tint) / .06)
+  --background-color-cui-accent-on: #fcfcfc
+  --text-color-cui-accent-on: #fcfcfc
+  --text-color-cui-danger-on: #fcfcfc
+  --text-color-cui-warn-on: #0b0b0b
+  --text-color-cui-success-on: #fcfcfc
+  --background-color-cui-inverse: #e1dddb
+  --background-color-cui-overlay: #0006
+  --cr-triage-card-background: #121014
+  --cr-color-luma-border: #bfcbda88
+  --CR-Testimonial-Hover-Bg: #111613
+  --cr-ketch-text: #fff
+  --cr-ketch-link: #ff570a
+  --cr-ketch-error-text: #ff6b6b
+  --cr-ketch-error-bg: #2a0f12
+  --discord-code-surface: #1e1f22
+  --discord-text-normal: #dbdee1
+  --discord-link: #00a8fc
+  --discord-text-muted: #b5bac1
+  --discord-active-surface: #404249
+  --discord-text-strong: #f2f3f5
+  --discord-text-dim: #80848e
+  top: #0000(126) #000(65) #fff(59) #ff570a(36) #0000001a(21) #efedf000(16) #19d59e(14) #12101400(14) #838bff(13) #ff7e37(12)
