@@ -255,7 +255,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
     search.
 - **Borrow for Cadelora**
   - `/jobs/:jobId` timeline should interleave **state changes and operator actions** (cancelled by X,
-    paused by QuotaGuard, worker lost, lease reaped) with execution events — the IFTTT feed is a
+    paused by RunBudget, worker lost, lease reaped) with execution events — the IFTTT feed is a
     consumer-simple version of this.
   - Treat "skipped" (filter/condition not met, quota-denied admission) as its own outcome, not a
     failure.
@@ -563,7 +563,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
   - Loop Mode on a node processes a list item-by-item (often in parallel) with a batch indicator on
     the node; per-iteration visibility in the run log.
 - **Notable UI patterns**
-  - **Credit cost and duration shown per node and per run** — strong precedent for showing QuotaGuard
+  - **Credit cost and duration shown per node and per run** — strong precedent for showing RunBudget
     cost on every attempt/step.
   - Error panel pairs a plain-language message with action buttons (view data / fix / report).
   - Per-iteration visibility for loops in the run log (see Workato's iteration navigator too).
@@ -610,7 +610,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
   - Agent-level task history rather than a single global run list — Cadelora could allow
     per-queue/per-schedule run scoping.
   - "Why work paused" surfaced on the usage page (credits exhaustion pauses work) — mirrors
-    QuotaGuard holds.
+    RunBudget holds.
 - **Borrow for Cadelora**
   - Paused-for-quota state should explain itself on both the job and `/billing` (cost cap reached,
     when the window resets, how to raise the cap).
@@ -802,7 +802,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
     "large run" navigation pattern found.
   - **Waterfall phase breakdown** (waiting vs dispatching vs running vs limited) — maps directly to
     Cadelora attempt lifecycle (admitted → leased → running → fenced), and the dashed "limited" line
-    maps to DRR/QuotaGuard waiting.
+    maps to DRR/RunBudget waiting.
   - **Primary action button changes with state** and disabled options explain why.
   - Keyboard shortcuts for failure cycling/search/follow; persisted user view preferences
     (grouping, default view, panel docking).
@@ -1450,7 +1450,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
 ### A. `/jobs` (run history list)
 - Columns: status (icon + text), Job ID (monospace, copyable), queue, tenant/share, worker (if
   leased), trigger (schedule / API / batch / redrive), attempt count (`2/5`), created (relative,
-  absolute in title), duration (em-dash until terminal), cost units/QuotaGuard spend, and a
+  absolute in title), duration (em-dash until terminal), cost units/RunBudget spend, and a
   **held/dead-letter marker** when relevant.
 - Status vocabulary: `queued` · `admitted` · `leased/running` · `cancelling` · `succeeded` ·
   `succeeded_with_warnings` (partial) · `failed` · `canceled` · `held (quota)` · `held (approval)` ·
@@ -1487,7 +1487,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
     expired / canceled), exit code/reason code, and a collapsible log section.
   - Waterfall bar per attempt (Buildkite-style): segments for queue wait (DRR), admission wait
     (quota), lease/dispatch, run, backoff before next attempt; dashed line for "limited" (DRR
-    throttled / QuotaGuard hold). Hover/focus shows durations; keyboard-navigable.
+    throttled / RunBudget hold). Hover/focus shows durations; keyboard-navigable.
   - Fence events are first-class: "attempt 2 fenced by attempt 3 at 10:42:07" with a link to attempt
     3; late writes from fenced attempts shown as annotations, not as errors.
   - Previous attempts stay visible and linked (GitLab/Buildkite); "hide superseded attempts" filter;
@@ -1499,7 +1499,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
   with match count + prev/next, copy raw, download, line permalinks, collapsible sections, level
   filter, show/hide timestamps, wrap toggle (persisted per user). Truncation/retention banner when
   applicable. Artifacts tab links to `/artifacts?job=…`.
-- **Annotations strip** at top for cross-cutting facts: "QuotaGuard cap reached at 10:40 — held 2 m
+- **Annotations strip** at top for cross-cutting facts: "RunBudget cap reached at 10:40 — held 2 m
   10 s", "Lease expired; worker w-17 marked lost", "Definition v4 differs from attempt 1 (v3)".
 - **Reason panels** (Zapier-style): on failure show `Error` (code + message + retryable?); on cancel
   show `Canceled at <step> by <actor> at <time>`; on hold show `Held because <quota/approval>, since,
@@ -1523,7 +1523,7 @@ views, retries, log viewers, flow builders, and batch/pipeline progress.
   (`5/5`), dead-lettered at, payload size, redrive count, last redrive outcome, selectable rows.
 - Row detail (slide-over or detail pane): full error chain across attempts, original input, target
   version, and a **redrive preview** ("dry run"): which version will run, whether input is the cached
-  original, which members/steps will re-execute, estimated cost against QuotaGuard cap.
+  original, which members/steps will re-execute, estimated cost against RunBudget cap.
 - **Typed-confirm redrive dialog** (the requirement): title names the exact object(s); summary of
   consequences (new attempt(s) on version X, cost estimate, whether original will remain in history);
   a text input requiring the operator to type the job ID or the word `REDRIVE` (or `REDRIVE 12` for

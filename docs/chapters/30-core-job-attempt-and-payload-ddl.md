@@ -4,12 +4,12 @@ Cadelora stores all durable job admissions, inline/artifact payloads, monotonic 
 
 ## 1. Schema Bootstrap and Migration Checksum Ledger
 
-Startup refuses to boot if any applied migration row in `tb.schema_migrations` has a SHA-256 checksum mismatch against the embedded binary migration set. No runtime binary (`tb_api`, `tb_scheduler`, `tb_billing`, `tb_audit_ro`) holds `CREATE`/`ALTER`/`DROP` privileges.
+Startup refuses to boot if any applied migration row in `cadelora.schema_migrations` has a SHA-256 checksum mismatch against the embedded binary migration set. No runtime binary (`cadelora_api`, `cadelora_scheduler`, `cadelora_billing`, `cadelora_audit_ro`) holds `CREATE`/`ALTER`/`DROP` privileges.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS tb;
 
-CREATE TABLE tb.schema_migrations (
+CREATE TABLE cadelora.schema_migrations (
   version          INT PRIMARY KEY,
   name             TEXT NOT NULL,
   checksum_sha256  CHAR(64) NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE tb.schema_migrations (
   applied_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.installation_control (
+CREATE TABLE cadelora.installation_control (
   singleton_id     SMALLINT PRIMARY KEY DEFAULT 1 CHECK (singleton_id = 1),
   control_epoch    UUID NOT NULL,
   rotated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -28,10 +28,10 @@ CREATE TABLE tb.installation_control (
 
 ## 2. Organizations, Tenants, Queues and Handler Versions
 
-`tb.orgs` represents the commercial billing organization (customer account), while `tb.tenants` represents isolated logical execution namespaces inside an org (or 1:1 in `Free`/`Pro` workspaces).
+`cadelora.orgs` represents the commercial billing organization (customer account), while `cadelora.tenants` represents isolated logical execution namespaces inside an org (or 1:1 in `Free`/`Pro` workspaces).
 
 ```sql
-CREATE TABLE tb.orgs (
+CREATE TABLE cadelora.orgs (
   org_id            UUID PRIMARY KEY,
   slug              TEXT UNIQUE NOT NULL CHECK (slug ~ '^[a-z0-9][a-z0-9-]{2,48}$'),
   display_name      TEXT NOT NULL,
@@ -45,9 +45,9 @@ CREATE TABLE tb.orgs (
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.tenants (
+CREATE TABLE cadelora.tenants (
   tenant_id         UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   tenant_key        TEXT NOT NULL,
   state             TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'held', 'archived')),
   hold_reason       TEXT NULL,
@@ -56,12 +56,12 @@ CREATE TABLE tb.tenants (
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (org_id, tenant_key)
 );
-CREATE INDEX idx_tb_tenants_org ON tb.tenants (org_id, state);
+CREATE INDEX idx_cadelora_tenants_org ON cadelora.tenants (org_id, state);
 
-CREATE TABLE tb.queues (
+CREATE TABLE cadelora.queues (
   queue_id          UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id         UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id         UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
   queue_name        TEXT NOT NULL,
   priority_weight   INT NOT NULL DEFAULT 10 CHECK (priority_weight BETWEEN 1 AND 1000),
   state             TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'paused', 'draining')),
@@ -70,9 +70,9 @@ CREATE TABLE tb.queues (
   UNIQUE (org_id, tenant_id, queue_name)
 );
 
-CREATE TABLE tb.handler_definitions (
+CREATE TABLE cadelora.handler_definitions (
   handler_id        UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   handler_name      TEXT NOT NULL,
   effect_policy     TEXT NOT NULL CHECK (effect_policy IN (
                       'idempotent_safe',
@@ -85,10 +85,10 @@ CREATE TABLE tb.handler_definitions (
   UNIQUE (org_id, handler_name)
 );
 
-CREATE TABLE tb.handler_versions (
+CREATE TABLE cadelora.handler_versions (
   handler_version_id UUID PRIMARY KEY,
-  org_id             UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  handler_id         UUID NOT NULL REFERENCES tb.handler_definitions(handler_id) ON DELETE CASCADE,
+  org_id             UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  handler_id         UUID NOT NULL REFERENCES cadelora.handler_definitions(handler_id) ON DELETE CASCADE,
   version_num        BIGINT NOT NULL CHECK (version_num >= 1),
   input_schema_id    UUID NULL,
   output_schema_id   UUID NULL,
@@ -100,15 +100,15 @@ CREATE TABLE tb.handler_versions (
 
 ## 3. Durable Jobs, Payloads and Command Idempotency Receipts
 
-Every admitted job splits immutable metadata (`tb.jobs`) from large bytes (`tb.job_payloads`, inline `<= 64 KiB` or `artifact_id` pointer to MinIO) so queue eligibility scans never load multi-kilobyte `BYTEA` blobs into hot PostgreSQL shared buffers.
+Every admitted job splits immutable metadata (`cadelora.jobs`) from large bytes (`cadelora.job_payloads`, inline `<= 64 KiB` or `artifact_id` pointer to MinIO) so queue eligibility scans never load multi-kilobyte `BYTEA` blobs into hot PostgreSQL shared buffers.
 
 ```sql
-CREATE TABLE tb.jobs (
+CREATE TABLE cadelora.jobs (
   job_id               UUID PRIMARY KEY,
-  org_id               UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id            UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  queue_id             UUID NOT NULL REFERENCES tb.queues(queue_id) ON DELETE RESTRICT,
-  handler_id           UUID NOT NULL REFERENCES tb.handler_definitions(handler_id) ON DELETE RESTRICT,
+  org_id               UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id            UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  queue_id             UUID NOT NULL REFERENCES cadelora.queues(queue_id) ON DELETE RESTRICT,
+  handler_id           UUID NOT NULL REFERENCES cadelora.handler_definitions(handler_id) ON DELETE RESTRICT,
   handler_version      BIGINT NOT NULL CHECK (handler_version >= 1),
   business_key         TEXT NOT NULL,
   idempotency_key      TEXT NOT NULL,
@@ -147,21 +147,21 @@ CREATE TABLE tb.jobs (
     DEFERRABLE INITIALLY IMMEDIATE
 );
 
-CREATE INDEX idx_tb_jobs_claim_eligible
-  ON tb.jobs (org_id, queue_id, next_eligible_at, admitted_at)
+CREATE INDEX idx_cadelora_jobs_claim_eligible
+  ON cadelora.jobs (org_id, queue_id, next_eligible_at, admitted_at)
   WHERE state = 'queued';
 
-CREATE INDEX idx_tb_jobs_scheduler_promote
-  ON tb.jobs (next_eligible_at)
+CREATE INDEX idx_cadelora_jobs_scheduler_promote
+  ON cadelora.jobs (next_eligible_at)
   WHERE state IN ('scheduled', 'retry_wait');
 
-CREATE INDEX idx_tb_jobs_dead_letters
-  ON tb.jobs (org_id, completed_at DESC)
+CREATE INDEX idx_cadelora_jobs_dead_letters
+  ON cadelora.jobs (org_id, completed_at DESC)
   WHERE state = 'dead_lettered';
 
-CREATE TABLE tb.job_payloads (
-  job_id               UUID PRIMARY KEY REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
-  org_id               UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+CREATE TABLE cadelora.job_payloads (
+  job_id               UUID PRIMARY KEY REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
+  org_id               UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   media_type           TEXT NOT NULL DEFAULT 'application/json',
   schema_id            TEXT NULL,
   schema_version       INT NULL,
@@ -173,9 +173,9 @@ CREATE TABLE tb.job_payloads (
   CHECK ((inline_bytes IS NOT NULL) OR (artifact_id IS NOT NULL) OR (payload_purged_at IS NOT NULL))
 );
 
-CREATE TABLE tb.command_receipts (
+CREATE TABLE cadelora.command_receipts (
   receipt_id           UUID PRIMARY KEY,
-  org_id               UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id               UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   tenant_id            UUID NULL,
   actor_id             UUID NOT NULL,
   action               TEXT NOT NULL,
@@ -193,16 +193,16 @@ CREATE TABLE tb.command_receipts (
 
 ## 4. Monotonic Attempt Leases, Results and Execution Events
 
-`tb.fencing_seq` generates strictly monotonic `BIGINT` fencing tokens across all attempts. Only the attempt whose `fencing_token` matches `tb.jobs.last_fencing_token` and whose `control_epoch` matches `tb.installation_control.control_epoch` can commit `tb.attempt_results`.
+`cadelora.fencing_seq` generates strictly monotonic `BIGINT` fencing tokens across all attempts. Only the attempt whose `fencing_token` matches `cadelora.jobs.last_fencing_token` and whose `control_epoch` matches `cadelora.installation_control.control_epoch` can commit `cadelora.attempt_results`.
 
 ```sql
-CREATE SEQUENCE tb.fencing_seq START 1 INCREMENT 1 NO CYCLE;
+CREATE SEQUENCE cadelora.fencing_seq START 1 INCREMENT 1 NO CYCLE;
 
-CREATE TABLE tb.attempts (
+CREATE TABLE cadelora.attempts (
   attempt_id          UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id           UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  job_id              UUID NOT NULL REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id           UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  job_id              UUID NOT NULL REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   attempt_number      INT NOT NULL CHECK (attempt_number >= 1),
   worker_instance_id  UUID NOT NULL,
   fencing_token       BIGINT NOT NULL UNIQUE,
@@ -227,14 +227,14 @@ CREATE TABLE tb.attempts (
   UNIQUE (job_id, attempt_number)
 );
 
-CREATE INDEX idx_tb_attempts_reaper
-  ON tb.attempts (lease_expires_at)
+CREATE INDEX idx_cadelora_attempts_reaper
+  ON cadelora.attempts (lease_expires_at)
   WHERE state IN ('claimed', 'running');
 
-CREATE TABLE tb.attempt_results (
-  attempt_id          UUID PRIMARY KEY REFERENCES tb.attempts(attempt_id) ON DELETE CASCADE,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  job_id              UUID NOT NULL REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+CREATE TABLE cadelora.attempt_results (
+  attempt_id          UUID PRIMARY KEY REFERENCES cadelora.attempts(attempt_id) ON DELETE CASCADE,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  job_id              UUID NOT NULL REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   outcome_kind        TEXT NOT NULL CHECK (outcome_kind IN (
                         'success_inline',
                         'success_artifact',
@@ -251,12 +251,12 @@ CREATE TABLE tb.attempt_results (
   recorded_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.execution_events (
+CREATE TABLE cadelora.execution_events (
   event_seq           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   event_id            UUID NOT NULL UNIQUE,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   tenant_id           UUID NOT NULL,
-  job_id              UUID NOT NULL REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+  job_id              UUID NOT NULL REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   attempt_id          UUID NULL,
   event_type          TEXT NOT NULL,
   actor_kind          TEXT NOT NULL CHECK (actor_kind IN ('client', 'worker', 'scheduler', 'operator', 'billing')),
@@ -264,14 +264,14 @@ CREATE TABLE tb.execution_events (
   occurred_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX idx_tb_exec_events_job
-  ON tb.execution_events (org_id, job_id, event_seq);
+CREATE INDEX idx_cadelora_exec_events_job
+  ON cadelora.execution_events (org_id, job_id, event_seq);
 ```
 
 ## 5. Retention, Business-Key Anchor and Partitioning Rationale
 
-- **Anchor Retention Beyond Inline Content:** Inline `job_payloads.inline_bytes` and `attempt_results.inline_output` expire according to `entitlement_quotas.retention_days` (`7d` Free, `30d` Pro, `90d` Team, `365d+` Enterprise) by setting `payload_purged_at = now()`, `inline_bytes = NULL`, while retaining the `tb.jobs` `business_key` and `idempotency_key` anchor across the configured deduplication horizon.
-- **Monotonic Stream Cursor:** `tb.execution_events.event_seq` uses `IDENTITY` sequences so `WatchJob` SSE and gRPC streams resume deterministically (`WHERE event_seq > $after_seq ORDER BY event_seq ASC LIMIT 100`) without timestamp collisions.
+- **Anchor Retention Beyond Inline Content:** Inline `job_payloads.inline_bytes` and `attempt_results.inline_output` expire according to `entitlement_quotas.retention_days` (`7d` Free, `30d` Pro, `90d` Team, `365d+` Enterprise) by setting `payload_purged_at = now()`, `inline_bytes = NULL`, while retaining the `cadelora.jobs` `business_key` and `idempotency_key` anchor across the configured deduplication horizon.
+- **Monotonic Stream Cursor:** `cadelora.execution_events.event_seq` uses `IDENTITY` sequences so `WatchJob` SSE and gRPC streams resume deterministically (`WHERE event_seq > $after_seq ORDER BY event_seq ASC LIMIT 100`) without timestamp collisions.
 - **Index Selectivity:** Partial indexes `WHERE state = 'queued'`, `WHERE state IN ('scheduled', 'retry_wait')`, and `WHERE state IN ('claimed', 'running')` keep index working-set size proportional only to active backlog rather than millions of historical `succeeded` jobs.
 
 ## 6. Repository Query Contracts (`internal/store/postgres/jobs_repo.go`)
@@ -304,7 +304,7 @@ func FetchJobForUpdate(ctx context.Context, tx pgx.Tx, orgID, jobID uuid.UUID) (
 	const q = `
 		SELECT job_id, org_id, tenant_id, queue_id, state, effect_status,
 		       attempt_count, last_fencing_token, version, admitted_at
-		FROM tb.jobs
+		FROM cadelora.jobs
 		WHERE org_id = $1 AND job_id = $2
 		FOR UPDATE`
 	var row JobRow
@@ -319,15 +319,15 @@ func PurgeExpiredInlinePayloads(ctx context.Context, tx pgx.Tx, orgID uuid.UUID,
 	const q = `
 		WITH target AS (
 			SELECT j.job_id
-			FROM tb.jobs j
-			JOIN tb.job_payloads jp ON jp.job_id = j.job_id
+			FROM cadelora.jobs j
+			JOIN cadelora.job_payloads jp ON jp.job_id = j.job_id
 			WHERE j.org_id = $1
 			  AND j.retain_until <= now()
 			  AND jp.payload_purged_at IS NULL
 			LIMIT $2
 			FOR UPDATE OF jp SKIP LOCKED
 		)
-		UPDATE tb.job_payloads jp
+		UPDATE cadelora.job_payloads jp
 		SET inline_bytes = NULL,
 		    payload_purged_at = now()
 		FROM target

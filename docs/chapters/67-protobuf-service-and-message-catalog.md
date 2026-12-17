@@ -7,12 +7,12 @@ To lock wire stability before code generation (`buf generate`), this catalog def
 ```protobuf
 syntax = "proto3";
 
-package taskbrae.v1;
+package cadelora.v1;
 
-option go_package = "github.com/taskbrae/taskbrae/gen/go/taskbrae/v1;taskbraev1";
+option go_package = "github.com/cadelora/cadelora/gen/go/cadelora/v1;cadelorav1";
 
 import "google/protobuf/timestamp.proto";
-import "taskbrae/v1/common.proto";
+import "cadelora/v1/common.proto";
 
 service JobService {
   rpc AdmitJob(AdmitJobRequest) returns (AdmitJobResponse);
@@ -253,17 +253,17 @@ message WatchBatchEvent {
 }
 ```
 
-## 2. `WorkerService` Protobuf Definitions (`api/proto/taskbrae/v1/workers.proto`)
+## 2. `WorkerService` Protobuf Definitions (`api/proto/cadelora/v1/workers.proto`)
 
 ```protobuf
 syntax = "proto3";
 
-package taskbrae.v1;
+package cadelora.v1;
 
-option go_package = "github.com/taskbrae/taskbrae/gen/go/taskbrae/v1;taskbraev1";
+option go_package = "github.com/cadelora/cadelora/gen/go/cadelora/v1;cadelorav1";
 
 import "google/protobuf/timestamp.proto";
-import "taskbrae/v1/common.proto";
+import "cadelora/v1/common.proto";
 
 service WorkerService {
   rpc CompleteRegistration(CompleteRegistrationRequest) returns (CompleteRegistrationResponse);

@@ -58,7 +58,7 @@ func HashCanonicalAdmit(in CanonicalAdmitInput) [32]byte {
 		h.Write(b[:])
 	}
 
-	writeLenStr("taskbrae.admit.v1")
+	writeLenStr("cadelora.admit.v1")
 	writeLenStr(in.TenantID)
 	writeLenStr(in.QueueID)
 	writeLenStr(in.HandlerID)
@@ -155,7 +155,7 @@ func (c *Client) RetryIdempotent(ctx context.Context, fn func(context.Context) e
 }
 ```
 
-## 3. Python 3.12+ SDK (`sdk/python/src/taskbrae_client/`)
+## 3. Python 3.12+ SDK (`sdk/python/src/cadelora_client/`)
 
 The Python client wraps both HTTP and gRPC transport, preserves exact `bytes` payloads, decodes `google.rpc.ErrorInfo`, and **never** generates a new `idempotency_key` on retry:
 

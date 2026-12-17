@@ -91,7 +91,7 @@ All screens below were inspected as images, not inferred from titles.
 | **CD-142 · AI connections** | 130 text nodes: 4 KPI cards, 4-option policy card row, 7-column table with 2-line scopes + 5 red Revoke buttons, Add connection card + Audit & safety card (3 icon notes + 2 links) | Compact policy bar (title + 1-line helper + select), 5-column connections list with 1-line access + neutral Disconnect, Add connection card (5 provider rows), 1-line footer safety note |
 | **CD-143 · Claude Desktop connection** | 157 text nodes: header + 2 meta rows, 4 left cards (Connection details, Access & security, 8-row permission matrix, 9-chip allowed actions), 4 right cards (Policy & approval, Preview & limits, Recent activity, plus 4 confirmation chips) | Header + 1 meta line, 2 left cards (3 permission toggles, Rules & limits with collapsed Advanced), 2 right cards (Connection with copy ID + access key block, 4-line Recent activity) |
 | **CD-147 · Approval policies** | 159 text nodes: 4 KPI cards, 8×6 matrix with chips, duplicate rules + expiry cards, 4 right cards (toggles, pending, audit) | 1 grouped actions card (6 rows + blocked row, plain policy selects), 1 approval-window card (segmented 1/5/15 min), 1 guardrails card (3 toggles), 1 pending-approvals card (2 items); audit link in header; 1-line admin note |
-| **CD-144 · Storage & artifacts** | Exposed `Advanced: TASKBRAE_ARTIFACT_BACKEND=archil` + raw endpoint | Raw env var and endpoint removed; single `Advanced settings →` link (P0 from audit 105/109) |
+| **CD-144 · Storage & artifacts** | Exposed `Advanced: CADELORA_ARTIFACT_BACKEND=archil` + raw endpoint | Raw env var and endpoint removed; single `Advanced settings →` link (P0 from audit 105/109) |
 | **CD-145 / CD-146** | Checked | CD-145 already uses "Files" and a clean share modal; CD-146 is dense but developer-appropriate. No structural rewrite. |
 
 ---
@@ -112,6 +112,6 @@ All screens below were inspected as images, not inferred from titles.
 **Checks:**
 - Text node reduction: CD-143 157 → 88, CD-147 159 → 99, CD-142 130 → 103 (counts include the shared sidebar/topbar shell, ~45 nodes).
 - Overflow audit: 0 text nodes outside frame or parent bounds on CD-142/143/144/147.
-- Legacy strings removed from page 15: `TASKBRAE_ARTIFACT_BACKEND`, `Advanced: https://api.cadelora.dev/ai`, `Advanced: s3.green…archil.com`, `tbk_ai_`, `Pause queue (soon)`, `DRY RUN`, `Agents can look`, `Granted = requested`, `ALLOWED ACTIONS`, `CONFIRMATION RULES`, `APPROVAL EXPIRY` (left only: CD-146's legitimate `Advanced: working folder /workspace · input up to 100 KiB · output up to 4 MiB each` developer line).
+- Legacy strings removed from page 15: `CADELORA_ARTIFACT_BACKEND`, `Advanced: https://api.cadelora.dev/ai`, `Advanced: s3.green…archil.com`, `cdlr_ai_`, `Pause queue (soon)`, `DRY RUN`, `Agents can look`, `Granted = requested`, `ALLOWED ACTIONS`, `CONFIRMATION RULES`, `APPROVAL EXPIRY` (left only: CD-146's legitimate `Advanced: working folder /workspace · input up to 100 KiB · output up to 4 MiB each` developer line).
 - Every changed screen was screenshotted from Figma and visually inspected at 1440px; chips/buttons/toggles are centered via the shared `chip`/`btn`/`toggle` helpers.
 - Source builders: `design/figma/aiinfra-simplify.js` (CD-142, CD-143, CD-144, CD-147).

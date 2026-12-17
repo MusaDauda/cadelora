@@ -8,11 +8,11 @@ Why separate `ClaimWork` from `StartAttempt`? If a network partition delays deli
 
 ```sql
 -- Executed inside WithOrgTx after verifying worker_instance session token
-UPDATE tb.attempts a
+UPDATE cadelora.attempts a
 SET state = 'running',
     started_at = now(),
     version = a.version + 1
-FROM tb.jobs j, tb.installation_control ic, tb.tenants t
+FROM cadelora.jobs j, cadelora.installation_control ic, cadelora.tenants t
 WHERE a.attempt_id = $1
   AND a.job_id = j.job_id
   AND a.fencing_token = $2
@@ -34,11 +34,11 @@ Workers send `Heartbeat` every `10s` (one-third of the `30s` baseline lease). He
 1. Verify `fencing_token == j.last_fencing_token`, `a.control_epoch == ic.control_epoch`, `a.state = 'running'`, and `a.lease_expires_at > now()`.
 2. Reject stale `heartbeat_sequence <= a.heartbeat_sequence` idempotently without extending the lease.
 3. Clamp new `lease_expires_at = LEAST(now() + INTERVAL '30 seconds', a.attempt_deadline_at, COALESCE(j.deadline_at, a.attempt_deadline_at))`.
-4. Validate `progress` counter keys against the registered `tb.handler_definitions` profile (rejecting unbounded arbitrary metadata keys).
-5. Return `should_cancel = (j.state = 'cancel_requested' OR t.state <> 'active')` and current `QuotaGuard` pause state so the worker cancels its local handler `context.Context`.
+4. Validate `progress` counter keys against the registered `cadelora.handler_definitions` profile (rejecting unbounded arbitrary metadata keys).
+5. Return `should_cancel = (j.state = 'cancel_requested' OR t.state <> 'active')` and current `RunBudget` pause state so the worker cancels its local handler `context.Context`.
 
 ```sql
-UPDATE tb.attempts a
+UPDATE cadelora.attempts a
 SET lease_expires_at   = LEAST(
                            now() + INTERVAL '30 seconds',
                            a.attempt_deadline_at,
@@ -47,7 +47,7 @@ SET lease_expires_at   = LEAST(
     heartbeat_sequence = $3,
     progress_json      = COALESCE($4::jsonb, a.progress_json),
     version            = a.version + 1
-FROM tb.jobs j, tb.installation_control ic, tb.tenants t
+FROM cadelora.jobs j, cadelora.installation_control ic, cadelora.tenants t
 WHERE a.attempt_id = $1
   AND a.job_id = j.job_id
   AND a.fencing_token = $2
@@ -130,11 +130,11 @@ type AttemptFinalizer interface {
 
 ### Completion Predicate Matrix & Exactly-Once Slot Release
 
-1. **Valid Fence & State Check:** After locking `tb.tenant_capacity` -> `tb.queue_capacity` -> `tb.batches` (if `batch_id IS NOT NULL`) -> `tb.jobs` -> `tb.attempts`, verify `a.fencing_token = $fence AND a.control_epoch = ic.control_epoch AND a.state = 'running' AND a.lease_expires_at > now() AND (j.deadline_at IS NULL OR j.deadline_at > now())`.
+1. **Valid Fence & State Check:** After locking `cadelora.tenant_capacity` -> `cadelora.queue_capacity` -> `cadelora.batches` (if `batch_id IS NOT NULL`) -> `cadelora.jobs` -> `cadelora.attempts`, verify `a.fencing_token = $fence AND a.control_epoch = ic.control_epoch AND a.state = 'running' AND a.lease_expires_at > now() AND (j.deadline_at IS NULL OR j.deadline_at > now())`.
 2. **Release Capacity Slot Exactly Once:**
 
 ```sql
-UPDATE tb.attempt_capacity_slots
+UPDATE cadelora.attempt_capacity_slots
 SET slot_state = 'released',
     released_at = now()
 WHERE attempt_id = $1
@@ -142,15 +142,15 @@ WHERE attempt_id = $1
 RETURNING tenant_id, queue_id;
 ```
 
-Only if `1` row transitions from `held` -> `released` does the transaction decrement `tb.tenant_capacity.in_flight_count` and `tb.queue_capacity.in_flight_count` (and release the Redis `tb:conc:{org_id}` counter).
+Only if `1` row transitions from `held` -> `released` does the transaction decrement `cadelora.tenant_capacity.in_flight_count` and `cadelora.queue_capacity.in_flight_count` (and release the Redis `tb:conc:{org_id}` counter).
 3. **Retry vs. Dead-Letter Classification:**
-   - If `OutcomeKnownFailure` and `cmd.Retryable && j.attempt_count < j.max_attempts` AND effect is not `unknown` under `non_idempotent_block_unknown`: transition `tb.jobs` to `retry_wait` with bounded exponential backoff + jitter (`ComputeRetryDelaySeconds`).
-   - Otherwise transition `tb.jobs` to `dead_lettered` (or `succeeded` / `cancelled`) and update `tb.batches` aggregate counters.
-4. **Usage Ledger Write:** Insert `tb.usage_events` (`idempotency_key = "attempt:" + attempt_id`) and increment `tb.usage_rollups` + Redis `tb:usage:{org_id}:{YYYY-MM}` inside the completion flow.
+   - If `OutcomeKnownFailure` and `cmd.Retryable && j.attempt_count < j.max_attempts` AND effect is not `unknown` under `non_idempotent_block_unknown`: transition `cadelora.jobs` to `retry_wait` with bounded exponential backoff + jitter (`ComputeRetryDelaySeconds`).
+   - Otherwise transition `cadelora.jobs` to `dead_lettered` (or `succeeded` / `cancelled`) and update `cadelora.batches` aggregate counters.
+4. **Usage Ledger Write:** Insert `cadelora.usage_events` (`idempotency_key = "attempt:" + attempt_id`) and increment `cadelora.usage_rollups` + Redis `tb:usage:{org_id}:{YYYY-MM}` inside the completion flow.
 
-## 4. `taskbrae-scheduler` Lease Reaper Loop
+## 4. `cadelora-scheduler` Lease Reaper Loop
 
-Every `5` seconds, `taskbrae-scheduler` sweeps at most `200` expired attempts (`WHERE state IN ('claimed', 'running') AND lease_expires_at <= now() ORDER BY lease_expires_at LIMIT 200`):
+Every `5` seconds, `cadelora-scheduler` sweeps at most `200` expired attempts (`WHERE state IN ('claimed', 'running') AND lease_expires_at <= now() ORDER BY lease_expires_at LIMIT 200`):
 1. Acquires locks in global rank order (`tenant_capacity -> queue_capacity -> batches -> jobs -> attempts -> attempt_capacity_slots`).
 2. Re-checks `a.state IN ('claimed', 'running') AND a.lease_expires_at <= now()` after lock acquisition (in case a concurrent `CompleteAttempt` just committed!).
 3. Marks `a.state = 'expired'`, releases capacity slot (`slot_state = 'released'`), and records `0` billable worker-seconds (`billed_reason = 'system_error_free'` so customers are **never** billed for worker crashes!).

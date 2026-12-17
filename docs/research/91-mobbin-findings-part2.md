@@ -228,7 +228,7 @@ Task intent: "Researching UI/UX patterns for Cadelora's job orchestration consol
 ### 11.2 Cohere — Billing & Usage ([screen](https://mobbin.com/screens/8d161d80-93a3-4ccc-8a3e-539f95175901))
 - Tabs **`USAGE | INVOICES | SPENDING LIMIT | PAYMENT`**; `SUBTOTAL 0.00 USD · Last updated Nov 20, 2024`; filters `FILTER BY ENDPOINT (Show all)` + `DATE RANGE (Last 7 days)`.
 - Table `ENDPOINT` (with `TRIAL` pill) `| MODEL TYPE | QUANTITY | UNIT | TOTAL | DATE (UTC)`.
-- **Borrow:** `SPENDING LIMIT` as a first-class tab (QuotaGuard cap config); subtotal + last updated; endpoint/queue filter; explicit UTC.
+- **Borrow:** `SPENDING LIMIT` as a first-class tab (RunBudget cap config); subtotal + last updated; endpoint/queue filter; explicit UTC.
 
 ### 11.3 Obvious — Usage ([screen](https://mobbin.com/screens/80d9fa7d-5ed7-44e8-b1b3-2756cbc330a8))
 - `Credits used over time` stacked bar chart with hover tooltip breakdown (`Shell Runtime 0.007 credits`, `LLM Tokens 3.055 credits`) + legend dots; `Detailed data` link.
@@ -376,7 +376,7 @@ Task intent: "Researching UI/UX patterns for Cadelora's job orchestration consol
 - Workspace settings tabs: `About | Members | Billing | Coda AI | Packs | Access | Activity` + `+ Invite`.
 - **Coda AI tab**: plan card (`PRO` badge, `2 Doc Makers ×`, `2,000 AI credits / Doc Maker / month`, renewal `credits will be added on April 11, 2024 at 4:31 PM`); upsell card `Looking to unlock even more AI?` (`Add more Doc Makers`, `Add credits`); **usage card `215 / 3,929 (5% used)`** with explainer `AI functionality will be paused once all the AI credits allotted to your workspace during this billing cycle have been used. Credits will be renewed when your next billing period starts. Add more credits now.`; `Manage AI usage` → `Daily cap for your Doc Makers: 2,000` + `By Doc Maker | Top docs with AI` tabs + member search.
 - **Activity tab**: **activity log grouped by `Today` / `Yesterday`**, sentence rows with actor avatar: `X was removed from the workspace by Jane Doe.`, `X's role was changed from a Doc Maker to an Editor by Jane Doe.`, `Jane Doe became a Doc Maker (Admin) by creating the workspace.`
-- **Borrow:** usage-pause explainer (exact analog of QuotaGuard soft-cap copy); daily cap control; human-sentence activity log grouped by day with actor avatars.
+- **Borrow:** usage-pause explainer (exact analog of RunBudget soft-cap copy); daily cap control; human-sentence activity log grouped by day with actor avatars.
 
 ---
 

@@ -26,11 +26,11 @@ The worst issues are:
 | 2 | **CD-112 · Resolve action dialog** | Same raw `fencing_token` / `control_epoch` in the background; `eff_` ID; modal sits over an already dense page. |
 | 3 | **CD-113 · Action receipt preview** | Same raw internal fields; `eff_` ID; certificate overlay duplicates the whole detail page behind it. |
 | 4 | **CD-124 · Approval detail** | Raw `fencing_token 7f2c… · control_epoch 7`; `eff_9f3k_c21a` as Action ID; payload diff plus three right-rail blocks and “Advanced” internals. |
-| 5 | **CD-144 · Storage & artifacts** | Wrong-brand env var visible in UI: `Advanced: TASKBRAE_ARTIFACT_BACKEND=archil`; exposes `Archil`, S3 endpoint, disk IDs, and dual-store migration details. |
+| 5 | **CD-144 · Storage & artifacts** | Wrong-brand env var visible in UI: `Advanced: CADELORA_ARTIFACT_BACKEND=archil`; exposes `Archil`, S3 endpoint, disk IDs, and dual-store migration details. |
 | 6 | **CD-023 · Runs — Error 402** | `Error 402 · QUOTA_HARD_CAP_REACHED · Requests return Retry-After when the limit resets` in the table footer. Raw API contract in a product screen. |
 | 7 | **CD-072 · Limit reached (402)** | Raw JSON error body and `Admissions return HTTP 402 (quota_hard_cap_reached)`; “admissions” used throughout. |
-| 8 | **CD-025 · Run detail — Running** | `FENCE EPOCH`, `QUOTAGUARD`, `Idempotency key`, lease/heartbeat/fence-epoch details in the default summary view. |
-| 9 | **CD-026 · Run detail — Succeeded** | Same fence/epoch/QUOTAGUARD/idempotency exposure on a success screen; `Lease acquired … fence epoch 1`. |
+| 8 | **CD-025 · Run detail — Running** | `FENCE EPOCH`, `RUNBUDGET`, `Idempotency key`, lease/heartbeat/fence-epoch details in the default summary view. |
+| 9 | **CD-026 · Run detail — Succeeded** | Same fence/epoch/RUNBUDGET/idempotency exposure on a success screen; `Lease acquired … fence epoch 1`. |
 | 10 | **CD-027 · Run detail — Failed** | Same internals, plus **“Cancel run” is still offered on a terminal failed run**. |
 | 11 | **CD-125 · Settings → Approval policies** | Headline “Ask a human before money moves.” is textbook AI-slop; dense two-column policy editor with repeated “no self-approval / two people” explanations. |
 | 12 | **CD-126 · Billing → Spend controls** | “Set a limit before the bill arrives. Running jobs finish; new work follows your rules.”; “Spend controls” page vs “Spend limits” section vs “Create limit”; cap actions use five different verbs. |
@@ -105,14 +105,14 @@ Severity: **P0** = embarrassing jargon or bloat on a key screen; **P1** = notice
 | CD-022 | P2 | “Data freshness: last updated 10:42:03 · auto-refresh paused” (fine) | Keep; “Paused — showing last known state” is good |
 | CD-023 | **P0** | `Error 402 · QUOTA_HARD_CAP_REACHED · Requests return Retry-After when the limit resets`; “quota limit” | “You’ve reached your plan’s run limit. New runs start when the limit resets or you upgrade.” Move status/error code to a developer details link |
 | CD-024 | P1 | `403 FORBIDDEN · missing permission runs:read` | “You need Developer access to view runs.” Remove the raw permission key |
-| CD-025 | **P0** | `FENCE EPOCH`; “Lease held by worker w-07 · expires in 2m 10s”; “Lease acquired … 3 heartbeats · fence epoch 4”; “Fence: epoch 4 accepted ✓ Stale epoch 3 rejected ✕”; `QUOTAGUARD`; `Idempotency key idem_7c2f9a41` | Default view: “Worker w-07 · attempt 2 of 5 · started 10:42:03”. Move lease/fence/epoch/QUOTAGUARD/idempotency to an Advanced/API drawer |
-| CD-026 | **P0** | Same fence/epoch/QUOTAGUARD/idempotency exposure; “Lease acquired 10:40:11 · fence epoch 1” | Default: “Succeeded on worker w-03 in 3.2s”. Hide internal fields under Advanced |
+| CD-025 | **P0** | `FENCE EPOCH`; “Lease held by worker w-07 · expires in 2m 10s”; “Lease acquired … 3 heartbeats · fence epoch 4”; “Fence: epoch 4 accepted ✓ Stale epoch 3 rejected ✕”; `RUNBUDGET`; `Idempotency key idem_7c2f9a41` | Default view: “Worker w-07 · attempt 2 of 5 · started 10:42:03”. Move lease/fence/epoch/RUNBUDGET/idempotency to an Advanced/API drawer |
+| CD-026 | **P0** | Same fence/epoch/RUNBUDGET/idempotency exposure; “Lease acquired 10:40:11 · fence epoch 1” | Default: “Succeeded on worker w-03 in 3.2s”. Hide internal fields under Advanced |
 | CD-027 | **P0** | Same internals; **“Cancel run” shown on a terminal failed run**; “Step render_pdf · error class UpstreamTimeout” | Remove Cancel on terminal states; default “Renderer timed out after 30s”; move error class/exit code to Error details |
-| CD-028 | P1 | Log lines contain `(fence epoch 2/3/5)`; `QUOTAGUARD`; `FENCE EPOCH` | Keep raw logs optional; label sidebar “Usage limit” instead of QUOTAGUARD; remove fence epoch from default log view |
-| CD-029 | P1 | `FENCE EPOCH`; `QUOTAGUARD`; `Idempotency key`; “Inherits workspace payload policy” | “Uses workspace payload rules”; hide fence/QUOTAGUARD/idempotency from primary metadata |
-| CD-030 | P1 | `FENCE EPOCH`; `QUOTAGUARD`; `Idempotency key` | Same as CD-029 |
+| CD-028 | P1 | Log lines contain `(fence epoch 2/3/5)`; `RUNBUDGET`; `FENCE EPOCH` | Keep raw logs optional; label sidebar “Usage limit” instead of RUNBUDGET; remove fence epoch from default log view |
+| CD-029 | P1 | `FENCE EPOCH`; `RUNBUDGET`; `Idempotency key`; “Inherits workspace payload policy” | “Uses workspace payload rules”; hide fence/RUNBUDGET/idempotency from primary metadata |
+| CD-030 | P1 | `FENCE EPOCH`; `RUNBUDGET`; `Idempotency key` | Same as CD-029 |
 | CD-031 | P1 | “a late completion from epoch 3 was rejected (3 < 4)”; “completion from epoch 3 rejected — stale epoch 3 < 4”; “Lease ID” | Since this is Advanced: “An older attempt was rejected after a newer worker took over.” Keep numeric detail in a copyable diagnostic |
-| CD-032 | P1 | `FENCE EPOCH`; `QUOTAGUARD`; `Idempotency key`; “Reuse the original idempotency key” | “Reuse the original request ID”; hide internal metadata |
+| CD-032 | P1 | `FENCE EPOCH`; `RUNBUDGET`; `Idempotency key`; “Reuse the original idempotency key” | “Reuse the original request ID”; hide internal metadata |
 | CD-033 | P1 | “The worker stops at its next heartbeat — usually within 10 seconds.”; “1 run unit stays held until the lease is released.” | “The worker stops within about 10 seconds. The run will be marked Cancelled.” / “This run stays counted until it stops.” |
 | CD-034 | P1 | `p95 duration`; “3 run units are available before your spend limit.” | “You have 3 runs available before your monthly limit.” |
 | CD-035 | P1 | “Bulk action ba_7c2e91”; “Audit log: bulk.replay · ba_7c2e91” | “Replay started by ada@acme.dev”; show internal event ID only in audit details |
@@ -267,9 +267,9 @@ Severity: **P0** = embarrassing jargon or bloat on a key screen; **P1** = notice
 | CD-139 | P1 | “Pause / Reset / Verify”; “Old reset 4 · permanently retired”; “Runs held by old workers return to their queues and restart under reset 5”; “Actions without a confirmed result are marked unknown in Actions”; “TYPE RESET WORKERS TO CONFIRM” | Keep flow; shorten “Runs held by old workers return to their queues and restart.” / “Actions with no confirmed result move to Actions for review.” |
 | CD-140 | P2 | “Evidence for your controls, generated from real activity.”; “SOC 2 control evidence”; “manifest”; “DPA”; “Free-run ledger included” | “Evidence generated from your workspace activity.”; keep compliance terms; “Free-run ledger included” → “Usage ledger included” |
 | CD-141 | P2 | “Freshness badges”; “Stale 45s”; “Partial — 2 of 3 sources”; “Unknown — last known 10:40”; “Degraded — 1 component”; “Action ID act_2b7c…91” | Keep; “Action ID” prefix now `act_` — align CD-109/111/124 to `act_` too; shorten badge helper copy |
-| CD-142 | P2 | “Apps and agents that can work in Acme Production.”; “WORKSPACE POLICY”; “ACCESS KEY tbk_ai_…” | Keep; “Apps and agents connected to Acme Production.”; “Access key” |
+| CD-142 | P2 | “Apps and agents that can work in Acme Production.”; “WORKSPACE POLICY”; “ACCESS KEY cdlr_ai_…” | Keep; “Apps and agents connected to Acme Production.”; “Access key” |
 | CD-143 | P1 | “App ID / Access ID”; “confirmation rules”; “Rate limit 120/min · 20 changes/min”; “Parallel waits / Max wait 25 s”; “Dry run by default”; “changes start as a dry run” | Keep connection detail but plain-label “Approval rules”; “Concurrent approvals” or remove “Parallel waits”; “Test run by default”; “120 requests/min” |
-| CD-144 | **P0** | `Advanced: TASKBRAE_ARTIFACT_BACKEND=archil`; `Endpoint s3.green.us-east-1.aws.prod.archil.com · mode archil`; “New files are saved to both stores during the move”; `Archil` provider | Remove env var and internal endpoint from UI; “Files are being copied to new storage. New files are saved to both while the move runs.” Show provider only in advanced/storage details |
+| CD-144 | **P0** | `Advanced: CADELORA_ARTIFACT_BACKEND=archil`; `Endpoint s3.green.us-east-1.aws.prod.archil.com · mode archil`; “New files are saved to both stores during the move”; `Archil` provider | Remove env var and internal endpoint from UI; “Files are being copied to new storage. New files are saved to both while the move runs.” Show provider only in advanced/storage details |
 | CD-145 | P1 | 8-column table (FILE/RUN/STORAGE/REGION/INTEGRITY/RETENTION/SHARE) + usage rail; “Copying to Archil · 62%”; “Archil”; “dsk-4f8a…3d16”; “Egress · 7.4 GB”; “Storage keys never reach the browser” | Reduce table to File / Run / Size / Expires / Share; move storage provider, region, integrity, disk ID to a details drawer; “Copying files · 62%” |
 | CD-146 | P1 | “Sandboxed execution”; “On-demand / Persistent sandbox”; “/mnt/archil”; “1 vCPU / 2 GiB”; “$0.055/vCPU-hr + $0.020/GiB-hr”; “Egress”; “api.stripe.com signs in for you”; “cloud metadata” | Keep sandbox page for developers but add a plain summary at top: “Run untrusted tasks in an isolated environment.” Move pricing formula, mount paths, metadata details into expandable sections |
 | CD-147 | P1 | `DRY RUN REQUIRED`; `DRY RUN & GUARDRAILS`; “Require a dry run before changes”; “Create action IDs automatically”; “6 actions changes check before running” (grammar); “Two-step sign-in is required for destructive actions.” | “Test run required”; “Test run & guardrails”; “Run a test before changes”; “Create action IDs automatically”; “6 actions run a test before changing anything”; “Passkey required for destructive actions.” |
@@ -285,7 +285,7 @@ Severity: **P0** = embarrassing jargon or bloat on a key screen; **P1** = notice
 | `32:17688` | CD-113 · Effect certificate preview | **P0** | “Effect certificate”; `sha256`, `ed25519`, `control_epoch`, `fence`, `epoch` |
 | `32:18065` | CD-114 · Queues → Fair share (Control room) | **P0** | “Deficit ledger”; “credits”; `p95 wait`; “Starvation risk”; `tenant`-style customer labels |
 | `32:18396` | CD-115 · Fair share — Simulator drawer | **P0** | Same “Deficit ledger”, “credits”, `p95 wait`, “Starvation risk” |
-| `32:18810` | CD-116 · Why this order? drawer | **P0** | `QUOTAGUARD`; “fence epoch”; `idem_`; “credits” |
+| `32:18810` | CD-116 · Why this order? drawer | **P0** | `RUNBUDGET`; “fence epoch”; `idem_`; “credits” |
 | `32:19065` | CD-117 · Tenant 360 | **P0** | “Tenant t_acme”; “Fair-share deficit”; “80 credits”; “Unknown effects”; `p95 wait` |
 | `32:6121` | CD-120 · Customer portal — Runs / Run detail | P1 | Old title and old “Artifacts” wording; replaced by new CD-120 |
 | `32:6591` | CD-122 · Share link create/manage | P1 | Old title and old copy; replaced by new CD-122 |
@@ -333,7 +333,7 @@ Examples: “How turns are decided” (CD-114/115/118), “Why replay history ma
 
 ### 4.6 Raw internals in visible UI
 Banned or gated terms still visible:
-- `fencing_token`, `control_epoch`, `fence`, `epoch`, `QUOTAGUARD`, `idempotency key`, `idem_`, `eff_`, `act_`, `ags_`, `dsk_`, `tbk_ai_`, `conn_`, `rec_`, `sha256`, `ed25519`, `manifest sha`, `TASKBRAE_ARTIFACT_BACKEND=archil`.
+- `fencing_token`, `control_epoch`, `fence`, `epoch`, `RUNBUDGET`, `idempotency key`, `idem_`, `eff_`, `act_`, `ags_`, `dsk_`, `cdlr_ai_`, `conn_`, `rec_`, `sha256`, `ed25519`, `manifest sha`, `CADELORA_ARTIFACT_BACKEND=archil`.
 - HTTP/error codes: `402`, `403`, `409`, `QUOTA_HARD_CAP_REACHED`, `Retry-After`, `If-Match`, `card_declined`, `customer_missing`, `amount_cents`.
 - Infra terms: `p95`, `p50`, `tenant`, `handler`, `admission`, `lease`, `heartbeat`, `split-brain`, `egress`, `storage shards`, `worker-min`, `microVM` (where present).
 
@@ -381,7 +381,7 @@ Old `Effects`, `Tenant 360`, `Deficit ledger`, `Proof chain`, `Resolve effect`, 
 **Fix:** delete or move to an “Archive — do not review” page before the next design review.
 
 ### 4.12 Third-party and wrong-brand names in UI
-- `TASKBRAE_ARTIFACT_BACKEND=archil` on CD-144 is a wrong-brand/env leak.
+- `CADELORA_ARTIFACT_BACKEND=archil` on CD-144 is a wrong-brand/env leak.
 - `Archil` appears as user-facing storage provider on CD-144/145/146.
 - `Stripe` on CD-074 is probably fine, but “Confirming your subscription change with Stripe” can be “Confirming your change”.
 - `MinIO`, `dsk-…`, S3 endpoint, `cloud metadata`, `api.stripe.com signs in for you` are implementation details.
@@ -399,9 +399,9 @@ Old `Effects`, `Tenant 360`, `Deficit ledger`, `Proof chain`, `Resolve effect`, 
 
 ### Batch 1 — P0 jargon purge (key screens)
 1. **CD-111 / CD-112 / CD-113 / CD-124:** remove `fencing_token` and `control_epoch` from visible UI; replace `eff_` with `act_`; move raw fields to a copyable “Diagnostics” row or remove entirely.
-2. **CD-144:** remove `TASKBRAE_ARTIFACT_BACKEND=archil` and internal S3 endpoint; replace “Archil” in default view with “Primary storage”; rewrite dual-store migration copy in plain language.
+2. **CD-144:** remove `CADELORA_ARTIFACT_BACKEND=archil` and internal S3 endpoint; replace “Archil” in default view with “Primary storage”; rewrite dual-store migration copy in plain language.
 3. **CD-023 / CD-072:** remove `QUOTA_HARD_CAP_REACHED`, `Retry-After`, raw JSON body, and “admissions”; use “You’ve reached your monthly limit. New runs wait in the queue…”.
-4. **CD-025 / CD-026 / CD-027:** remove `FENCE EPOCH`, `QUOTAGUARD`, `Idempotency key`, lease/heartbeat/fence-epoch details from the default summary; remove “Cancel run” from terminal failed runs.
+4. **CD-025 / CD-026 / CD-027:** remove `FENCE EPOCH`, `RUNBUDGET`, `Idempotency key`, lease/heartbeat/fence-epoch details from the default summary; remove “Cancel run” from terminal failed runs.
 5. **CD-031 / CD-032 / CD-033 / CD-036:** keep technical detail only in Advanced; replace “run unit”, “idempotency key”, “lease”, “heartbeat” with plain equivalents.
 
 ### Batch 2 — AI-slop headline and trust-language rewrite
@@ -441,7 +441,7 @@ Rewrite in this order:
 4. Fix inconsistent button labels and sentence case.
 
 ### Batch 6 — Verification
-1. Run a scripted text lint across all CD frames for banned terms: `fencing_token`, `control_epoch`, `fence`, `epoch`, `QUOTAGUARD`, `idempotency`, `idem_`, `p95`, `p50`, `tenant`, `handler`, `deficit`, `credits`, `admission`, `402`, `403`, `409`, `QUOTA_HARD_CAP`, `Retry-After`, `If-Match`, `dry run`, `shadow`, `break-glass`, `misfire`, `Archil`, `TASKBRAE`, `worker-min`.
+1. Run a scripted text lint across all CD frames for banned terms: `fencing_token`, `control_epoch`, `fence`, `epoch`, `RUNBUDGET`, `idempotency`, `idem_`, `p95`, `p50`, `tenant`, `handler`, `deficit`, `credits`, `admission`, `402`, `403`, `409`, `QUOTA_HARD_CAP`, `Retry-After`, `If-Match`, `dry run`, `shadow`, `break-glass`, `misfire`, `Archil`, `TASKBRAE`, `worker-min`.
 2. Verify zero hits in visible UI except an explicit allowlist for developer/advanced panels.
 3. Re-screenshot the worst 15 screens after fixes and compare density/legibility.
 4. Confirm page 13 has no legacy duplicates and all new frames use `act_` IDs consistently.

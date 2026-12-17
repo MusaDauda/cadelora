@@ -49,7 +49,7 @@ The commercial, team-oriented dashboard for BullMQ/Bull by the BullMQ creators. 
 - JSON editor for job payloads; flow diagram as an interactive graph. (High)
 
 **Borrow for Cadelora**
-- The **queue tab set** (Metrics / Jobs / Schedulers / Workers / Flows-equivalent) is a proven IA for `/queues/:id` — Cadelora's queue detail should feel like this, plus DRR deficit and QuotaGuard panels.
+- The **queue tab set** (Metrics / Jobs / Schedulers / Workers / Flows-equivalent) is a proven IA for `/queues/:id` — Cadelora's queue detail should feel like this, plus DRR deficit and RunBudget panels.
 - **Permission granularity** (12 queue-level permissions, Guest/Operator tiers) maps directly to Cadelora's RBAC and break-glass read-only: "Operator = retry/promote/cancel only" is a natural built-in role.
 - **Action-specific availability** (Retry only on Failed, Promote only on Delayed) — encode allowed actions per state in the UI, don't show dead buttons.
 - **Copy buttons on error message and stack trace** — cheap, high-value for incident response.
@@ -108,7 +108,7 @@ The free, embeddable, open-source dashboard for Bull/BullMQ/BullMQ Pro. Mounts i
 **Borrow for Cadelora**
 - **Conditional pills** are exactly the pattern for Cadelora job rows: show `fenced`, `stalled`, `will-fail`, `dedup`, `quota-held`, `priority`, `deficit` only when non-default; never render a wall of grey badges.
 - **Grouped queues with rollups** fits multi-tenant Cadelora (group by tenant/project prefix) and gives a natural home for per-tenant DRR deficit summary.
-- **The info panel with pencil-to-edit** is the right pattern for `/queues` config (concurrency, rate limit, DRR weights, QuotaGuard caps): read view first, inline edit second, focus returns to the panel.
+- **The info panel with pencil-to-edit** is the right pattern for `/queues` config (concurrency, rate limit, DRR weights, RunBudget caps): read view first, inline edit second, focus returns to the panel.
 - **No-workers badge gating** (only when unhealthy and not paused) is the exact rule for `/workers` liveness and queue cards; a paused queue is meant to have no consumers.
 - **Schedulers confirmation honesty**: tell users whether a change survives redeploy. Cadelora schedules have versions — show "this edits version N; workers on version N-1 will keep old timing."
 - **URL-carried filter state** and **browser-persisted density/sort** for the SRE audience.
@@ -444,7 +444,7 @@ Official free Redis GUI (desktop + Docker). The "key-level microscope" for the d
 
 **Borrow for Cadelora**
 - **Payload viewer with format tabs** (JSON tree / raw / copy / download) for job args, results, and artifacts — Cadelora's `/artifacts` and job detail data tab.
-- **Recommendation cards** on `/queues` and `/billing` ("QuotaGuard is capping tenant X; 412 jobs are held; here's the cap and how to raise it").
+- **Recommendation cards** on `/queues` and `/billing` ("RunBudget is capping tenant X; 412 jobs are held; here's the cap and how to raise it").
 - **Explicit load/impact warnings** before heavy operations (e.g., "this will scan N rows" on large batch exports or "live watch reconnects to a 10k batch stream").
 - **Filter-then-bulk-delete** with a count for artifact cleanup / retention actions.
 
@@ -490,7 +490,7 @@ The plugin bundled with RabbitMQ (port 15672). The canonical "broker admin" cons
 
 **Borrow for Cadelora**
 - **The three-way queue decomposition** becomes Cadelora's: *Ready (admitted, waiting for a worker)* / *Leased (in-flight, with fence token)* / *Delayed (retry backoff)* / *Dead-lettered* — show all four on queue cards and tabs, never a single "pending" number.
-- **Features chips on queue rows** (paused, DRR weight, QuotaGuard cap, retention) — glanceable config without opening the panel.
+- **Features chips on queue rows** (paused, DRR weight, RunBudget cap, retention) — glanceable config without opening the panel.
 - **Move messages / Move jobs** is the right shape for redrive: pick destination queue, choose count or "all matching filter", preview, confirm.
 - **Per-queue chart component identical to the overview chart** for consistency.
 - **"?" help tooltips next to every metric series** — cheap, and directly serves the self-serve developer audience.
@@ -538,8 +538,8 @@ Enterprise Kafka control plane ("management plane" = Console; Gateway/Schema Reg
 - **The RBAC model** (action × resource × name/prefix scope, mapped to IdP groups) is exactly how `/settings/sso` and worker grants should be modeled: resources = queues, jobs, dead letters, schedules, workers, audit, billing; actions = view, retry, cancel, pause, redrive, grant, export, reveal-payload.
 - **"Mask, don't block"** for break-glass read-only: a read-only operator still sees job structure, attempt timeline, and error class; payload fields and secrets are masked with a "why you can't see this" explanation.
 - **Audit everything** and make `/settings/audit` filterable by actor, action, resource, result (including denied attempts).
-- **Guardrail/validation before mutation**: e.g., a redrive that would exceed QuotaGuard cap shows a pre-flight validation, not a post-hoc error.
-- **Cost visibility in the ops console** — Cadelora's worker-minute meter and QuotaGuard state belong beside queue health, not only in `/billing`.
+- **Guardrail/validation before mutation**: e.g., a redrive that would exceed RunBudget cap shows a pre-flight validation, not a post-hoc error.
+- **Cost visibility in the ops console** — Cadelora's worker-minute meter and RunBudget state belong beside queue health, not only in `/billing`.
 
 **Avoid / gaps**
 - Enterprise pricing and heavy setup (one container + PostgreSQL, Gateway proxies) — not a self-serve developer's first console.
@@ -829,9 +829,9 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 5. **Multi-tenant/multi-cluster switching is a top-level control** in every infrastructure console (Kafbat, AKHQ, Conduktor, CloudAMQP instance list). Cadelora's tenant/queue scope selector should be equally persistent and visible in breadcrumbs — and must never let a user confuse tenant A's data with tenant B's.
 
 ### B. Queue health & status presentation
-6. **Decompose queue depth, never show one number:** RabbitMQ's *Ready / Unacked / Total*; SolidQueueWeb's *ready, scheduled, running, blocked, failed*; Taskforce job counts by state. Cadelora's canonical decomposition: **Ready · Leased (in-flight) · Delayed (retry backoff) · Dead-lettered · Completed (period)** plus **DRR deficit** and **QuotaGuard-held**.
+6. **Decompose queue depth, never show one number:** RabbitMQ's *Ready / Unacked / Total*; SolidQueueWeb's *ready, scheduled, running, blocked, failed*; Taskforce job counts by state. Cadelora's canonical decomposition: **Ready · Leased (in-flight) · Delayed (retry backoff) · Dead-lettered · Completed (period)** plus **DRR deficit** and **RunBudget-held**.
 7. **Conditional warnings beat permanent badges** (Bull Board: no-workers badge only when no workers *and* not paused; job pills only when notable). Rule: a badge must mean "act on this"; otherwise it's noise.
-8. **Queue modifiers as compact chips/icons:** paused, rate-limited, global limit (Oban), durable/TTL/max-length (RabbitMQ), paused/partial/terminating (Oban). Cadelora: paused/draining, DRR weight, QuotaGuard cap, retention, version.
+8. **Queue modifiers as compact chips/icons:** paused, rate-limited, global limit (Oban), durable/TTL/max-length (RabbitMQ), paused/partial/terminating (Oban). Cadelora: paused/draining, DRR weight, RunBudget cap, retention, version.
 9. **Pair throughput with backlog** ("Done (1h)" + "Waiting now", queue depth + publish/deliver rates). Backlog without completion rate can't be judged.
 10. **Pause/resume is a top-of-queue control, not buried in settings** (Taskforce queue bar, Oban header, River queue list, Mission Control Queues). Copy should state scope ("stops new leases; in-flight jobs finish") and persistence ("survives restarts; workers pick it up via NOTIFY").
 11. **Queue info/config panel with inline edit pencils** (Bull Board) and **"operational change vs configuration" honesty** (Bull Board scheduler caveat). Cadelora: pause/resume and cancel are operational; concurrency/weights/caps/retention are versioned config and need optimistic-concurrency (409) handling.
@@ -872,7 +872,7 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 36. **Chart tables double as legends** (Sidekiq Metrics checkboxes; top-N charted, click to drill).
 37. **Metric explainers and "?" help** next to every series (RabbitMQ, CloudAMQP, Sidekiq info-circle).
 38. **Health/diagnostics as a checklist with "why it matters + how to fix"** (CloudAMQP Diagnostics 24 checks; RedisInsight recommendations) — the model for Cadelora `/status` and queue health panels.
-39. **Alert-rule builders** with threshold + for-duration + scope + reminder + channel + delivery status (CloudAMQP; Taskforce alerts to email/Slack/PagerDuty; Conduktor alerts). Cadelora's QuotaGuard and queue alerts should use this shape.
+39. **Alert-rule builders** with threshold + for-duration + scope + reminder + channel + delivery status (CloudAMQP; Taskforce alerts to email/Slack/PagerDuty; Conduktor alerts). Cadelora's RunBudget and queue alerts should use this shape.
 
 ### H. Live data, freshness, and states
 40. **Live-ness is handled inconsistently across the category** — Sidekiq/GoodJob: poll with checkbox; Bull Board: polling interval setting; Oban/River: push (LiveView / live updates) with **pause on blur**, **pause on reconnect/focus**, **per-pane toggles**, and **DLQ pane starting paused**. Cadelora's SSE watch should combine: explicit Live/Paused/Reconnecting/Stale indicator, last-updated timestamp, pause on hidden tab, no surprise refetch on focus when paused, and per-pane pause (especially `/dead-letters` and batch selection).
@@ -899,7 +899,7 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
   - *partial*: banner "Showing 500 of 12,480 — some partitions timed out" + "Retry remaining"; partial data is never presented as complete (counts show `500+`).
   - *stale*: data shown dimmed with "Last updated 2m ago · live paused/reconnecting" and a Refresh action; stale data stays readable (don't blank the screen) but mutations from stale data require reload (see conflict).
   - *unknown*: after timeout, replace the value with "Unknown — timed out after 10s" + Retry; never render `0` for a failed count (Bull Board's blocked-CLIENT-LIST silence is the precedent).
-  - *error*: plain-language message + request ID + Retry + link to `/status`; **402 quota hard cap** is its own variant — "QuotaGuard hard cap reached: new admissions paused for tenant X. In-flight jobs continue. [View usage] [Raise cap] [Export data]" — and never blocks cancel, export, billing, security, GDPR.
+  - *error*: plain-language message + request ID + Retry + link to `/status`; **402 quota hard cap** is its own variant — "RunBudget hard cap reached: new admissions paused for tenant X. In-flight jobs continue. [View usage] [Raise cap] [Export data]" — and never blocks cancel, export, billing, security, GDPR.
   - *conflict*: inline 409 panel with both versions ("You edited v7; v8 was saved by @ana 12s ago"), diff of changed fields, actions "Reload" / "Review & re-apply"; for fencing tokens: "Attempt 3 was fenced by token 9f2c (worker w-12); this action targets a superseded lease."
   - *forbidden*: distinct from 404; explains required role ("Requires Operator on queue billing"), who can grant it, and shows read-only structure where permitted (Conduktor "mask, don't block"); break-glass read-only gets a persistent top banner "Read-only break-glass session · expires 14:32 · all views audited".
 - **Live region** (`aria-live="polite"`) announcing "Live updates resumed", "Connection lost — retrying", "3 new failures" (rate-limited), never announcing every tick.
@@ -913,16 +913,16 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 ### 1. `/queues` — queue fleet overview
 **Layout:** header (title, tenant/scope selector, "Live" indicator, refresh, density) → summary strip → status filter row → grouped queue cards or table → drill-in.
 
-- **Summary strip** (4–6 KPI cards, period preset 1h/24h/7d + custom): Ready now, Leased now, Delayed, Dead-lettered (24h), Completed (1h) vs Failed (1h), p95 wait latency, **QuotaGuard holds** and **DRR max deficit** (worst tenant). Pair throughput with backlog (SolidQueueWeb, RabbitMQ).
+- **Summary strip** (4–6 KPI cards, period preset 1h/24h/7d + custom): Ready now, Leased now, Delayed, Dead-lettered (24h), Completed (1h) vs Failed (1h), p95 wait latency, **RunBudget holds** and **DRR max deficit** (worst tenant). Pair throughput with backlog (SolidQueueWeb, RabbitMQ).
 - **Status filter row** with counts across all queues: All · Paused · Draining · No workers · Rate-limited · Quota-capped · Has dead letters · Failing. Clicking filters the board; status in URL (`?status=`). Counts come from the server, not derived from the visible page (so partial data is flagged).
 - **Grouped view** by tenant/project prefix with rollups (Bull Board): category header shows aggregated counts, worst DRR deficit, and pause/resume-all control. Flat table toggle for SRE.
-- **Queue row/card columns:** name (+ version chip), state badge (Running / Paused since 14:02 by @ana / Draining / No workers — suppressed when paused), counts **Ready · Leased · Delayed · Dead · Failed(24h)**, latency (oldest ready age), throughput sparkline (completed vs failed), DRR weight + current deficit bar, QuotaGuard cap usage (used/limit, amber ≥80%, red at cap), last activity. Empty queue shows "idle" not zeros everywhere.
-- **Inline info panel** (Bull Board): open from info icon or card → type, paused state + actor, concurrency/rate limit (pencil → inline editor with optimistic concurrency), DRR config (weight, virtual-time, deficit), QuotaGuard cap, retention, default retry policy (attempts, backoff, max age), connected workers (name/address/connected-for). Edit pencil hidden in read-only/forbidden; conflicts surface as the 409 panel.
+- **Queue row/card columns:** name (+ version chip), state badge (Running / Paused since 14:02 by @ana / Draining / No workers — suppressed when paused), counts **Ready · Leased · Delayed · Dead · Failed(24h)**, latency (oldest ready age), throughput sparkline (completed vs failed), DRR weight + current deficit bar, RunBudget cap usage (used/limit, amber ≥80%, red at cap), last activity. Empty queue shows "idle" not zeros everywhere.
+- **Inline info panel** (Bull Board): open from info icon or card → type, paused state + actor, concurrency/rate limit (pencil → inline editor with optimistic concurrency), DRR config (weight, virtual-time, deficit), RunBudget cap, retention, default retry policy (attempts, backoff, max age), connected workers (name/address/connected-for). Edit pencil hidden in read-only/forbidden; conflicts surface as the 409 panel.
 - **Key flows:**
   - *Pause queue:* header action → confirm dialog stating scope & effect ("Stop leasing new jobs from `billing`; 14 in-flight jobs finish; workers see pause within ~1s; persists across restarts") + optional reason → success toast with Undo (if safe) + audit link. Paused queues show a persistent banner on queue detail and a pause chip on every job row belonging to it.
   - *Pause category* (grouped view) → same dialog with count of queues.
   - *Inspect:* click card → `/queues/:id` with tabs: **Overview · Jobs · Attempts · Dead letters · Schedule(s) · Workers · Settings** (AKHQ tab-by-concern; Taskforce tab set).
-  - *DRR deficit visibility:* a dedicated "Fairness" panel on the queue page — per-tenant rows: weight, virtual finish time, current deficit, jobs served last interval, held-by-QuotaGuard count; a small bar chart of deficit over time; explainer text ("Deficit = how far a tenant is behind its fair share; DRR picks the tenant with the largest deficit first"). Partial state if some tenants' counters time out.
+  - *DRR deficit visibility:* a dedicated "Fairness" panel on the queue page — per-tenant rows: weight, virtual finish time, current deficit, jobs served last interval, held-by-RunBudget count; a small bar chart of deficit over time; explainer text ("Deficit = how far a tenant is behind its fair share; DRR picks the tenant with the largest deficit first"). Partial state if some tenants' counters time out.
   - *Queue detail Overview:* identical chart component to fleet sparkline (RabbitMQ consistency), tabs for Ready/Leased/Delayed/Dead/Failed series with a checkbox-legend table (Sidekiq), deploy/version annotations.
 
 ### 2. `/jobs` — job search & live watch
@@ -937,7 +937,7 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 - **Job detail `/jobs/:jobId`:**
   - Header: ID, kind, state badge, queue/tenant chips, primary actions (Cancel job with confirm; Retry if terminal-failed; Reschedule if delayed; View batch/schedule).
   - **Attempt & fence timeline** (spine): vertical timeline of events — admitted → queued (DRR position, quota hold) → leased (worker, fence token, lease expiry) → attempt N start/heartbeat/end → fence superseded → retry scheduled (backoff) → terminal. Each attempt is a card with attempt #, worker, **fence token**, lease start/end, heartbeat gaps, outcome, error class, duration; link to full attempt `/attempts/:id`; failed fence attempts clearly marked "fenced — result discarded".
-  - Tabs: **Data** (payload viewer with redaction, options/retry policy snapshot, result/artifacts), **Logs** (line-break preserving, download), **Events** (raw event log), **Cost** (worker-minutes, QuotaGuard accounting for this job).
+  - Tabs: **Data** (payload viewer with redaction, options/retry policy snapshot, result/artifacts), **Logs** (line-break preserving, download), **Events** (raw event log), **Cost** (worker-minutes, RunBudget accounting for this job).
   - Copy buttons for error, stack trace, IDs, fence tokens.
   - 409 handling: Cancel on an already-terminal job or a stale-version mutation → inline conflict card "Job moved to Succeeded 2s ago (version 12 → 13). No cancel was sent. [View current state]".
 
@@ -959,7 +959,7 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 - **Read-only by default** — inspecting a dead letter never consumes/mutates it (RabbitMQ "Get messages" cautionary tale).
 - **Redrive flow (typed confirm):**
   1. Select jobs (page or "all N matching filter" — explicit count) → **Redrive…**
-  2. Drawer/step 1 **Preview**: destination queue (default original; changeable — RabbitMQ "Move messages"), count, which will be reset (attempts → 0? max attempts override), delay (now / stagger with rate limit e.g., 100/min), payload edit option (Taskforce JSON edit) with validation, QuotaGuard impact preview ("~120 worker-minutes, tenant cap at 78% → 91%"), and a list of skipped jobs with reasons (already redriven by @ana 1m ago → 409-class skip).
+  2. Drawer/step 1 **Preview**: destination queue (default original; changeable — RabbitMQ "Move messages"), count, which will be reset (attempts → 0? max attempts override), delay (now / stagger with rate limit e.g., 100/min), payload edit option (Taskforce JSON edit) with validation, RunBudget impact preview ("~120 worker-minutes, tenant cap at 78% → 91%"), and a list of skipped jobs with reasons (already redriven by @ana 1m ago → 409-class skip).
   3. Step 2 **Confirm**: type the queue name (or the number of jobs for bulk) to enable the primary button; button label repeats scope ("Redrive 412 jobs to `billing`"); requires `redrive` permission (disabled with reason + link to request access if forbidden).
   4. Step 3 **Result receipt**: succeeded / skipped / conflicted counts, link to the new jobs (filtered `/jobs?redrive_of=…`), link to audit entry. Partial success is a first-class state, not a toast.
 - **Delete permanently / purge:** separate danger action with typed confirm (queue name + count), export-before-purge offered by default (never paywalled), explanation of soft-delete/reclaim semantics (Redpanda), and no undo promise.
@@ -970,9 +970,9 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 **Layout:** summary strip (Live workers, Stale, Lost, Total concurrency vs leased, Worker-minutes this period) → tabs **Workers · Grants · Worker-minute usage** → table.
 
 - **Workers table columns:** Worker name/ID · Status (`live` / `stale — heartbeat 42s ago` / `lost`) · Host/version · Queues consumed (chips, each links to queue) · Concurrency (busy/total) · Current leases (count, link to `/attempts?worker=…`) · Last heartbeat (rel + abs) · Started · Actions (Drain / Revoke — only with permission).
-- **Liveness rules:** stale workers sorted after live and grouped under a collapsible "Stale & lost (7)" header (Flower offline-worker lesson); if heartbeat data is unavailable show `unknown (timed out)` not `0 live`; empty fleet state explains registration ("Start a worker with `taskbrae worker --queues billing`" + docs link).
+- **Liveness rules:** stale workers sorted after live and grouped under a collapsible "Stale & lost (7)" header (Flower offline-worker lesson); if heartbeat data is unavailable show `unknown (timed out)` not `0 live`; empty fleet state explains registration ("Start a worker with `cadelora worker --queues billing`" + docs link).
 - **Grants tab:** resource × action matrix (Kafbat/Conduktor/Taskforce): rows = worker identity or SSO group; columns = View, Retry, Cancel, Pause/Resume queue, Redrive, Edit schedule, Reveal payload, Grant, Export, Billing; scope column = exact / prefix / all; "break-glass read-only" as a preset; expiry for temporary grants (Kafbat gap to improve on); every change writes an audit entry and shows an inline "Grant saved · view in audit" receipt; 409 if two admins edit the same grant (stale version) with a diff.
-- **Worker-minute usage tab:** meter per worker/queue/tenant for the billing period with `Intl.NumberFormat`, projected end-of-period, link to `/billing` (transparent, never paywalled), and QuotaGuard caps overlaid.
+- **Worker-minute usage tab:** meter per worker/queue/tenant for the billing period with `Intl.NumberFormat`, projected end-of-period, link to `/billing` (transparent, never paywalled), and RunBudget caps overlaid.
 - **Actions:** Drain (stop new leases, finish in-flight — confirm with scope), Revoke (immediate: leases fenced on next heartbeat; typed confirm if worker holds leases), both permission-gated, both audited, both show result receipts. No "shutdown/restart process" buttons (Flower cautionary tale).
 
 ### 6. Cross-screen rules for Cadelora's eight states
@@ -987,7 +987,7 @@ Native GUI embedded in the Memphis broker (a simpler-than-Kafka streaming platfo
 | Conflict (409) | inline version diff panel | job-moved conflict card, no silent action | lease/fence conflict explainer with superseding attempt | changed-selection panel + reload | grant edited elsewhere → diff |
 | Forbidden | actions disabled with role reason; info panel visible | row masked by policy; reveal denied → request-access | attempt detail visible, payload masked | redrive disabled with "requires Redriver"; inspect + export allowed per role | Grants tab read-only matrix; break-glass banner |
 
-- **Never-paywall invariants to enforce in these screens:** cancel job, inspect/export (CSV/JSON) on every list, dead-letter inspect/delete/export, billing/usage transparency (worker-minute meter), audit/security/SSO/privacy settings, GDPR erasure are always reachable regardless of quota state, plan, or read-only role (unless RBAC explicitly denies). QuotaGuard 402 messaging always includes the path to `/billing` and the path to cancellation/export.
+- **Never-paywall invariants to enforce in these screens:** cancel job, inspect/export (CSV/JSON) on every list, dead-letter inspect/delete/export, billing/usage transparency (worker-minute meter), audit/security/SSO/privacy settings, GDPR erasure are always reachable regardless of quota state, plan, or read-only role (unless RBAC explicitly denies). RunBudget 402 messaging always includes the path to `/billing` and the path to cancellation/export.
 
 ### 7. Accessibility & responsiveness checklist (derived from the best of the set)
 - Semantic `<table>` with `<caption>`, scope'd headers, sortable headers as buttons with `aria-sort`; state tabs as a real tablist with counts in accessible names ("Failed, 128 jobs").

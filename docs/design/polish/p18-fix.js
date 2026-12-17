@@ -19,7 +19,7 @@ function swapChipLogo(chip,logo){var ic=chip.children.find(function(c){return c.
   if(ts[0].characters==='Cost today'){ts[1].characters='$0.19';}
  });
  var tb=f.children.find(function(c){return c.width>=1100&&c.height>300;});
- tb.children.slice().forEach(function(c){
+ cadelora.children.slice().forEach(function(c){
   if(c.type==='FRAME'&&c.height===22&&c.children.length===2&&c.children.some(function(k){return k.type==='TEXT';})&&c.children.some(function(k){return k.type==='FRAME';})){normChip(c);return;}
   if(c.type==='FRAME'&&c.name.indexOf('v3btn/Resume')===0){styleBtnParent(c,'#0A0A0A','#2C2C2C','#FAFAFA');return;}
   if(c.type==='FRAME'&&c.children.length===1&&c.children[0].type==='TEXT'&&c.children[0].characters==='Stop'){kebab(c,c);return;}

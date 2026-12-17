@@ -3,7 +3,7 @@
 **Access date:** 2026-12-17 (all prices, limits and compliance claims below were read on this date unless noted).
 **Scope:** payments/billing (Stripe, Paddle, Lemon Squeezy, Chargebee, Recurly, Creem), transactional/lifecycle email (Resend, Postmark, Amazon SES, Mailgun, Loops), outbound webhooks (Svix, Hookdeck, Convoy, Zapier), notification orchestration (Knock, Novu, Courier, OneSignal).
 **Method:** direct fetches of live pricing pages, vendor docs, security/trust pages and status pages (curl + text extraction), plus Exa web search via agent-reach for support/trust pages that are JS-gated. Vendor marketing pages and product docs were compared against each other; discrepancies are called out in §9.
-**Cadelora context used for fit:** Go control plane (`taskbrae-api`), PostgreSQL 18 with RLS, Redis 7, NATS JetStream, MinIO, existing Stripe Checkout/Portal/Tax/webhook runtime + 9-state subscription FSM, existing transactional email outbox with Postmark/SES/Mailpit adapter, `stripe-mock`, multi-tenant console, customer/tenant portal with white-label Enterprise controls, metered `sandbox_usage_addon` SKU (vCPU/GiB seconds, exec calls, storage GiB-seconds, egress bytes), 4 tiers (Free/$49 Pro/$199 Team/$999+ Enterprise), AWS/EKS likely deployment target.
+**Cadelora context used for fit:** Go control plane (`cadelora-api`), PostgreSQL 18 with RLS, Redis 7, NATS JetStream, MinIO, existing Stripe Checkout/Portal/Tax/webhook runtime + 9-state subscription FSM, existing transactional email outbox with Postmark/SES/Mailpit adapter, `stripe-mock`, multi-tenant console, customer/tenant portal with white-label Enterprise controls, metered `sandbox_usage_addon` SKU (vCPU/GiB seconds, exec calls, storage GiB-seconds, egress bytes), 4 tiers (Free/$49 Pro/$199 Team/$999+ Enterprise), AWS/EKS likely deployment target.
 
 ---
 
@@ -53,8 +53,8 @@
 
 ### 2.1 What Cadelora already has (from repo)
 
-- `taskbrae-api` owns Stripe Checkout/Portal/webhooks, `/billing`, 9-state subscription FSM (`tb.subscriptions`), raw-body webhook verification, background reconciliation (`UNKNOWN_RECONCILING`), `stripe-mock` for local tests.
-- `tb.usage_events` + Stripe metered SKU `sandbox_usage_addon` for sandbox vCPU/GiB-seconds, exec calls, storage, egress; `QuotaGuard` hard caps; provider cost vs billed price margin tracking.
+- `cadelora-api` owns Stripe Checkout/Portal/webhooks, `/billing`, 9-state subscription FSM (`cadelora.subscriptions`), raw-body webhook verification, background reconciliation (`UNKNOWN_RECONCILING`), `stripe-mock` for local tests.
+- `cadelora.usage_events` + Stripe metered SKU `sandbox_usage_addon` for sandbox vCPU/GiB-seconds, exec calls, storage, egress; `RunBudget` hard caps; provider cost vs billed price margin tracking.
 - Transactional email outbox over NATS JetStream with a **Postmark / SES / Mailpit** adapter (no vendor lock-in at the adapter layer).
 - Multi-tenant console + RLS; customer/tenant portal with share links, TTL tokens, redaction, audit, white-label Enterprise controls.
 - Outbound product webhooks already contemplated (`effect.unknown|resolved`), plus API/MCP/OAuth surfaces.
@@ -119,7 +119,7 @@
 | Radar | Standard from $10/mo; Plus $14/mo; Pro $20/mo; Lite free with standard payments |
 | Managed Payments (MoR) | 3.5% per successful transaction |
 
-**Fit for Cadelora:** Excellent. The existing 9-state subscription FSM, raw-body webhook handler, reconciliation loop and `stripe-mock` are aligned with Stripe's at-least-once/duplicate-prone webhook model. Meters API covers `sandbox_usage_addon` without adding Metronome; Billing covers tiers, proration, Smart Retries, invoices and portal. Build the in-app plan-change/proration UI (Portal cannot update UBB subscriptions). Use Stripe Tax Basic now (0.5% no-code or 50¢/tx API) and model Tax Complete when registrations/filings exceed a handful of jurisdictions. Keep the internal entitlement state authoritative (`tb.subscriptions`), not Stripe's UI.
+**Fit for Cadelora:** Excellent. The existing 9-state subscription FSM, raw-body webhook handler, reconciliation loop and `stripe-mock` are aligned with Stripe's at-least-once/duplicate-prone webhook model. Meters API covers `sandbox_usage_addon` without adding Metronome; Billing covers tiers, proration, Smart Retries, invoices and portal. Build the in-app plan-change/proration UI (Portal cannot update UBB subscriptions). Use Stripe Tax Basic now (0.5% no-code or 50¢/tx API) and model Tax Complete when registrations/filings exceed a handful of jurisdictions. Keep the internal entitlement state authoritative (`cadelora.subscriptions`), not Stripe's UI.
 
 **Caveats / lock-in:** Fee stacking (payments + Billing 0.7% + Tax 0.5%/monthly + Radar) can reach ~4–5%+ of revenue; international cards add 1.5%. Applied credit grants count toward Billing volume in GA (H1 2026). Stripe's roadmap pushes new UBB to Metronome (Meters is "basic"/maintenance-mode for new integrations) — watch for future migration pressure. Stored card data is not exportable (PCI); moving PSP requires re-collection or a migration service. Customer Portal has a hard limitation for usage-based subscriptions. Stripe can restrict accounts (standard PSP risk) — maintain reconciliation and dunning.
 
@@ -622,7 +622,7 @@ At $100K/mo, Paddle's list price is ~$1.2K–$1.8K/mo more than Stripe all-in, b
 | Risk | Detail | Mitigation |
 |---|---|---|
 | Fee stacking / effective take rate | Stripe payments 2.9%+$0.30 (+1.5% intl) + Billing 0.7% + Tax Basic 0.5% (or $90+/mo) + Radar from $10/mo; at $100K GMV all-in ≈4.3–4.8%; credit-grant applications now count toward Billing volume (GA H1 2026) | Model effective take rate per plan; prefer Tax Complete once filing/registration ops exceed $90+/mo; avoid unnecessary credit grants or price them in; negotiate volume pricing at $100K+/mo |
-| Stripe UBB roadmap | Docs: Metronome is primary for new UBB; Meters API "basic", fully supported for existing; 100M events/mo included | Stay on Meters for now (fits `sandbox_usage_addon`), keep usage event schema provider-agnostic (`tb.usage_events`), monitor Metronome migration docs; don't couple entitlement logic to Stripe meter internals |
+| Stripe UBB roadmap | Docs: Metronome is primary for new UBB; Meters API "basic", fully supported for existing; 100M events/mo included | Stay on Meters for now (fits `sandbox_usage_addon`), keep usage event schema provider-agnostic (`cadelora.usage_events`), monitor Metronome migration docs; don't couple entitlement logic to Stripe meter internals |
 | Portal limitation | Customers cannot update subscriptions that use usage-based billing in Stripe Customer Portal (cancel only) | Build in-app plan change/proration preview + API-driven subscription updates (Cadelora already designs this); use Portal for payment methods/invoices/cancel |
 | Tax liability | Tax Basic calculates/collects only; Cadelora remains merchant liable for registrations/filings/remittances; Tax Complete covers limited registration services (US, Canada federal simplified, EU non-Union OSS; partners elsewhere) and quotas; extra fees outside US | Track economic nexus thresholds; budget Tax Complete or a tax advisor; store tax IDs/invoices; keep Stripe Tax as calculation source but not legal advice |
 | MoR dependency (Paddle/Creem/LS) | MoR owns buyer contract, invoices, support, tax; card data not portable; payout timing (Paddle monthly; Creem 1st/15th); Paddle UBB beta | If MoR chosen, negotiate exit/data-export terms; keep product entitlements in own DB; plan re-collection/migration; avoid LS (hard shutdown); treat Creem as non-enterprise |
@@ -668,14 +668,14 @@ At $100K/mo, Paddle's list price is ~$1.2K–$1.8K/mo more than Stripe all-in, b
 - **Stripe → another PSP/MoR:**
   - **Data export:** customers, subscriptions, invoices, credit notes, prices/products, coupons, tax IDs via API and Dashboard exports. Stripe Data Export custom plans charge $0.03/1K standard / $0.05/1K premium (pricing page footnote) — check before relying on bulk export.
   - **Card data cannot be exported (PCI).** Migration requires customer re-entry, network tokens/account updater support, or a PSP migration service. Paddle offers migration service; Stripe Managed Payments migration from Lemon Squeezy has an intake form.
-  - **State:** export `tb.subscriptions`, entitlements, usage events and invoice history from Cadelora's own DB (source of truth), not just Stripe. Keep external IDs mapped.
+  - **State:** export `cadelora.subscriptions`, entitlements, usage events and invoice history from Cadelora's own DB (source of truth), not just Stripe. Keep external IDs mapped.
   - **Webhooks:** decommission Stripe endpoints after cutover; keep a reconciliation window; re-point Checkout/Portal links.
 - **Paddle → Stripe (or vice versa):** Paddle pricing FAQ says data is 100% yours and migratable; use API/reports for customers/transactions/subscriptions. Buyer/card data stays with Paddle as MoR; switching to Stripe requires new checkout/consent and possibly card re-collection. Paddle's event/notification model (event_id vs notification_id, 5s timeout) differs from Stripe's; rewrite webhook handler.
 - **Chargebee/Recurly:** they sit over gateways; if gateway tokens stay with the same PSP, cards may not need re-collection, but catalogs, subscriptions, invoices, coupons, dunning, entitlements, and webhook configs must be migrated. Export via API/reports; plan a parallel-run period.
 - **Lemon Squeezy:** must exit before **2027-03-31**; use LS export guide (customers, orders, subscriptions) and migration intake form; move to Stripe Managed Payments where available or another MoR/PSP; communicate to subscribers and re-collect cards where required.
 - **Creem:** export via API/webhooks; MoR buyer records held by Creem; leaving means re-establishing merchant/tax obligations; no public evidence of bulk migration tooling.
 
-**Design guardrail for Cadelora:** keep `tb.subscriptions`/entitlements authoritative; wrap provider calls behind a `BillingProvider` interface; store provider price/product IDs as external references; never hardcode Stripe meter IDs in domain logic; keep raw webhook event log for replay.
+**Design guardrail for Cadelora:** keep `cadelora.subscriptions`/entitlements authoritative; wrap provider calls behind a `BillingProvider` interface; store provider price/product IDs as external references; never hardcode Stripe meter IDs in domain logic; keep raw webhook event log for replay.
 
 ### 8.2 Email
 
@@ -691,7 +691,7 @@ At $100K/mo, Paddle's list price is ~$1.2K–$1.8K/mo more than Stripe all-in, b
 
 - **Endpoint configs/secrets:** Svix/Hookdeck/Convoy store tenant endpoints and signing secrets. Export via API where available; otherwise tenants must re-add endpoints and rotate secrets. Keep Cadelora's own endpoint registry as source of truth if possible (sync to provider), so switching providers doesn't lose tenant configuration.
 - **Event schema:** define Cadelora events independently (CloudEvents/Standard Webhooks headers) and map to provider payloads. Standard Webhooks (used by Hookdeck Outpost, supported by Svix) reduces consumer-side migration work.
-- **Svix → Hookdeck Outpost / Convoy:** re-register endpoints, re-issue secrets, replay not needed if event log kept in Cadelora DB (`tb.effect_*`, outbox). Svix MIT server can be self-hosted as an interim/exit path.
+- **Svix → Hookdeck Outpost / Convoy:** re-register endpoints, re-issue secrets, replay not needed if event log kept in Cadelora DB (`cadelora.effect_*`, outbox). Svix MIT server can be self-hosted as an interim/exit path.
 - **Hookdeck Outpost self-host:** Apache 2.0, runs on Postgres; if Cadelora self-hosts, exit to Svix/Convoy is a data/endpoint migration, not a rewrite. Back up Outpost DB; keep event payloads in Cadelora's own outbox for replay.
 - **Convoy:** Elastic License 2.0 restricts offering it as a managed service; self-host to cloud migration is supported by vendor ("same gateway underneath, no lock-in"), but Portal Links/RBAC/transforms are Premium ($999/mo). Export endpoints/config via API; plan license review if embedding.
 
@@ -735,7 +735,7 @@ At $100K/mo, Paddle's list price is ~$1.2K–$1.8K/mo more than Stripe all-in, b
 
 **Payments — keep Stripe, don't add a second billing platform.**
 - Keep Stripe Checkout + Customer Portal + Tax + Invoicing + Billing + webhook FSM/reconciliation.
-- Implement `sandbox_usage_addon` on **Stripe Meters API** (basic usage-based billing; 100M events/month included in Billing pricing). Model meters as sum/aggregate over normalized `tb.usage_events` (vCPU-seconds, GiB-seconds, exec calls, storage GiB-seconds, egress bytes) and report meter events idempotently (use deterministic event identifiers/`identifier` + timestamp; dedupe in your outbox).
+- Implement `sandbox_usage_addon` on **Stripe Meters API** (basic usage-based billing; 100M events/month included in Billing pricing). Model meters as sum/aggregate over normalized `cadelora.usage_events` (vCPU-seconds, GiB-seconds, exec calls, storage GiB-seconds, egress bytes) and report meter events idempotently (use deterministic event identifiers/`identifier` + timestamp; dedupe in your outbox).
 - Build **in-app plan change/proration preview** (Stripe Portal cannot update UBB subscriptions). Use Stripe's subscription update/preview APIs and display charged-today/next-invoice/ongoing breakdown.
 - Start with **Stripe Tax Basic** (0.5% no-code for Billing/Checkout/Invoicing or 50¢/tx API) and track economic nexus; move to **Tax Complete** when registrations/filings exceed the $90/mo tier or when selling into many jurisdictions. Budget 1-year contract.
 - Enable **Smart Retries**, dunning emails, grace/past-due states, dispute handling (Cadelora already has 9-state FSM). Consider Radar Standard/Lite (Lite free with standard payments) for card testing/fraud.
@@ -875,7 +875,7 @@ At $100K/mo, Paddle's list price is ~$1.2K–$1.8K/mo more than Stripe all-in, b
 - OneSignal status: https://status.onesignal.com
 
 ### Internal Cadelora references
-- `ARCHITECTURE.md` (Stripe runtime, email adapter, sandbox metering/QuotaGuard, portal, effect ledger)
+- `ARCHITECTURE.md` (Stripe runtime, email adapter, sandbox metering/RunBudget, portal, effect ledger)
 - `README.md` (billing FSM, webhook mapping, chapters 44/62)
 - `research/06-billing-auth-admin.md`, `research/109-settings-auth-billing-portal-audit.md`
 

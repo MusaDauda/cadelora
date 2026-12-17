@@ -1,6 +1,6 @@
 # Go Concurrency, Error Custody and Secure Coding Standards
 
-Cadelora's backend binaries (`taskbrae-api`, `taskbrae-scheduler`, `taskbrae-worker`, `taskbrae-admin`) share strict Go 1.24+ concurrency, SQL safety, secret-redaction, and graceful-shutdown rules enforced by `golangci-lint` and CI static checks.
+Cadelora's backend binaries (`cadelora-api`, `cadelora-scheduler`, `cadelora-worker`, `cadelora-admin`) share strict Go 1.24+ concurrency, SQL safety, secret-redaction, and graceful-shutdown rules enforced by `golangci-lint` and CI static checks.
 
 ## 1. Goroutine Ownership, Worker Heartbeat Loop and Drain Contract
 

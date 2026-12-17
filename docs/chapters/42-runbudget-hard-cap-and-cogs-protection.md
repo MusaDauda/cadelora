@@ -1,12 +1,12 @@
-# `QuotaGuard` COGS Hard-Cap Middleware and Free-Tier Abuse Protection
+# `RunBudget` COGS Hard-Cap Middleware and Free-Tier Abuse Protection
 
-Because Cadelora orchestrates variable-duration distributed workers, an unguarded retry loop or abusive free-tier workspace can burn unbounded worker-minutes and database IOPS. Cadelora enforces **pre-execution `QuotaGuard` middleware (`P0-C3`)** backed by atomic Redis Lua scripts (`:4379`) and PostgreSQL `tb.entitlement_quotas` / `tb.usage_rollups` (`:55004`).
+Because Cadelora orchestrates variable-duration distributed workers, an unguarded retry loop or abusive free-tier workspace can burn unbounded worker-minutes and database IOPS. Cadelora enforces **pre-execution `RunBudget` middleware (`P0-C3`)** backed by atomic Redis Lua scripts (`:4379`) and PostgreSQL `cadelora.entitlement_quotas` / `cadelora.usage_rollups` (`:55004`).
 
 ## 1. Enforcement Points and `402 QUOTA_HARD_CAP_REACHED`
 
-`QuotaGuard` executes at **two deterministic gates**:
+`RunBudget` executes at **two deterministic gates**:
 1. **HTTP / gRPC Job Admission (`AdmitJob` / `AdmitBatch`):** Rejects synchronous job admissions immediately with HTTP **`402 Payment Required`** (or gRPC **`RESOURCE_EXHAUSTED`** with `ErrorInfo.reason = "QUOTA_HARD_CAP_REACHED"`) when the org is in `DISPUTE_HOLD`, `RESTRICTED_DOWNGRADED` above Free baseline, or `cap_mode == 'hard_cap'` with `used_worker_seconds >= included_units_month`.
-2. **Pre-Dispatch `ClaimWork` / `StartAttempt`:** Even if jobs were queued earlier before an org hit its ceiling, `ClaimWork` and `StartAttempt` check `QuotaGuard` before allocating a lease or starting execution, ensuring hard-capped orgs never exceed `included_units_month` or `max_concurrency`.
+2. **Pre-Dispatch `ClaimWork` / `StartAttempt`:** Even if jobs were queued earlier before an org hit its ceiling, `ClaimWork` and `StartAttempt` check `RunBudget` before allocating a lease or starting execution, ensuring hard-capped orgs never exceed `included_units_month` or `max_concurrency`.
 
 ```json
 {
@@ -27,7 +27,7 @@ Because Cadelora orchestrates variable-duration distributed workers, an unguarde
 
 ## 2. Atomic Redis Concurrency, Cold-Miss Hydration & Usage Lua Guard
 
-Redis stores fast-path counters (`tb:usage:{org_id}:{YYYY-MM}` and `tb:conc:{org_id}`). If Redis was restarted or evicted (`EXISTS == 0`), `QuotaGuard` hydrates `tb:usage:{org_id}:{YYYY-MM}` synchronously from PostgreSQL `tb.usage_rollups` before running the atomic Lua reservation script so Redis restarts never reset monthly quotas to zero!
+Redis stores fast-path counters (`tb:usage:{org_id}:{YYYY-MM}` and `tb:conc:{org_id}`). If Redis was restarted or evicted (`EXISTS == 0`), `RunBudget` hydrates `tb:usage:{org_id}:{YYYY-MM}` synchronously from PostgreSQL `cadelora.usage_rollups` before running the atomic Lua reservation script so Redis restarts never reset monthly quotas to zero!
 
 ```go
 package billing
@@ -79,17 +79,17 @@ type RollupLoader interface {
 	LoadMonthlyUsedSeconds(ctx context.Context, orgID, periodMonth string) (int64, error)
 }
 
-type QuotaGuard struct {
+type RunBudget struct {
 	rdb    *redis.Client
 	loader RollupLoader
 	script *redis.Script
 }
 
-func NewQuotaGuard(rdb *redis.Client, loader RollupLoader) *QuotaGuard {
-	return &QuotaGuard{rdb: rdb, loader: loader, script: redis.NewScript(reserveSlotLua)}
+func NewRunBudget(rdb *redis.Client, loader RollupLoader) *RunBudget {
+	return &RunBudget{rdb: rdb, loader: loader, script: redis.NewScript(reserveSlotLua)}
 }
 
-func (q *QuotaGuard) ReserveExecutionSlot(ctx context.Context, orgID string, qsnap QuotaConfig) error {
+func (q *RunBudget) ReserveExecutionSlot(ctx context.Context, orgID string, qsnap QuotaConfig) error {
 	if qsnap.EntitlementState == "DISPUTE_HOLD" || qsnap.EntitlementState == "CANCELED_TERMINATED" {
 		return ErrEntitlementBlocked
 	}
@@ -125,7 +125,7 @@ func (q *QuotaGuard) ReserveExecutionSlot(ctx context.Context, orgID string, qsn
 	}
 }
 
-func (q *QuotaGuard) ReleaseConcurrencySlot(ctx context.Context, orgID string) error {
+func (q *RunBudget) ReleaseConcurrencySlot(ctx context.Context, orgID string) error {
 	concKey := fmt.Sprintf("tb:conc:%s", orgID)
 	val, err := q.rdb.Decr(ctx, concKey).Result()
 	if err == nil && val < 0 {
@@ -137,7 +137,7 @@ func (q *QuotaGuard) ReleaseConcurrencySlot(ctx context.Context, orgID string) e
 
 ## 3. Zero-Charge Fairness Rules
 
-Cadelora records every execution outcome in `tb.usage_events` with explicit `billed_reason` classification so customers can verify every second billed:
+Cadelora records every execution outcome in `cadelora.usage_events` with explicit `billed_reason` classification so customers can verify every second billed:
 
 | `billed_reason` | `billable_units` | Condition |
 |---|---:|---|
@@ -150,8 +150,8 @@ Cadelora records every execution outcome in `tb.usage_events` with explicit `bil
 
 ## 4. Threshold Alerts (`70% / 85% / 95%`) and `3x` Hourly Spike Anomaly Detection
 
-1. **Idempotent Threshold Alerts:** Inside `UsageRecorder.RecordAttemptUsage`, after incrementing `tb.usage_rollups.total_billable_units`, check `ratio = total_billable_units / included_units_month`. When crossing `0.70`, `0.85`, or `0.95` and the corresponding `alert_70_sent_at` / `alert_85_sent_at` / `alert_95_sent_at` column is `NULL`, set the timestamp and insert `email.quota_threshold` into `tb.outbox_events` in the **same transaction**.
-2. **3x Hourly Spike Alert:** A sliding hourly bucket (`tb:rate1h:{org_id}:{YYYYMMDDHH}`) compares the current hour's worker-seconds against the trailing 7-day hourly mean. If `current_hour >= 3 * baseline_hour` (minimum threshold `1,800` worker-seconds to avoid noise on low-volume workspaces) and `spike_alert_sent_at` is older than 6 hours, emit `email.quota_spike` via `tb.outbox_events`.
+1. **Idempotent Threshold Alerts:** Inside `UsageRecorder.RecordAttemptUsage`, after incrementing `cadelora.usage_rollups.total_billable_units`, check `ratio = total_billable_units / included_units_month`. When crossing `0.70`, `0.85`, or `0.95` and the corresponding `alert_70_sent_at` / `alert_85_sent_at` / `alert_95_sent_at` column is `NULL`, set the timestamp and insert `email.quota_threshold` into `cadelora.outbox_events` in the **same transaction**.
+2. **3x Hourly Spike Alert:** A sliding hourly bucket (`tb:rate1h:{org_id}:{YYYYMMDDHH}`) compares the current hour's worker-seconds against the trailing 7-day hourly mean. If `current_hour >= 3 * baseline_hour` (minimum threshold `1,800` worker-seconds to avoid noise on low-volume workspaces) and `spike_alert_sent_at` is older than 6 hours, emit `email.quota_spike` via `cadelora.outbox_events`.
 
 ```go
 package billing
@@ -179,4 +179,4 @@ func DetectThresholdCrossing(used, included int64, sent70, sent85, sent95 bool) 
 
 - **Signup & Email Gate:** Disposable email domains (`IsDisposableEmail`) return `422 DISPOSABLE_EMAIL_REJECTED`; unverified emails cannot create API keys or admit jobs (`403 EMAIL_VERIFICATION_REQUIRED`).
 - **Per-IP & Per-Org Rate Limits:** Free tier enforces `1` concurrent worker slot, max `20` queued jobs/minute per org, and `10` signups/hour per `/24` IPv4 (`/48` IPv6) subnet in Redis.
-- **Never-Paywall Guarantee:** `QuotaGuard` middleware is **explicitly bypassed** on `CancelJob`, `CancelBatch`, `/billing/*`, `/settings/audit`, `/status`, `/api/v1/exports/*`, `/api/v1/auth/mfa/*`, and `POST /api/v1/orgs/me/erasure-request`.
+- **Never-Paywall Guarantee:** `RunBudget` middleware is **explicitly bypassed** on `CancelJob`, `CancelBatch`, `/billing/*`, `/settings/audit`, `/status`, `/api/v1/exports/*`, `/api/v1/auth/mfa/*`, and `POST /api/v1/orgs/me/erasure-request`.

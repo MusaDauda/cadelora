@@ -4,15 +4,15 @@ Cadelora persists immutable schedule versions, UTC-keyed schedule occurrences, b
 
 ## 1. Schedules, Immutable Versions and Occurrences
 
-Schedule mutations never edit historical `tb.schedule_versions` rows; updating a cron expression or payload appends `version_num + 1` and updates `tb.schedules.active_version_num` atomically.
+Schedule mutations never edit historical `cadelora.schedule_versions` rows; updating a cron expression or payload appends `version_num + 1` and updates `cadelora.schedules.active_version_num` atomically.
 
 ```sql
-CREATE TABLE tb.schedules (
+CREATE TABLE cadelora.schedules (
   schedule_id         UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id           UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  queue_id            UUID NOT NULL REFERENCES tb.queues(queue_id) ON DELETE RESTRICT,
-  handler_id          UUID NOT NULL REFERENCES tb.handler_definitions(handler_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id           UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  queue_id            UUID NOT NULL REFERENCES cadelora.queues(queue_id) ON DELETE RESTRICT,
+  handler_id          UUID NOT NULL REFERENCES cadelora.handler_definitions(handler_id) ON DELETE RESTRICT,
   schedule_key        TEXT NOT NULL,
   state               TEXT NOT NULL CHECK (state IN ('active', 'paused', 'retired')),
   active_version_num  INT NOT NULL DEFAULT 1 CHECK (active_version_num >= 1),
@@ -27,13 +27,13 @@ CREATE TABLE tb.schedules (
   UNIQUE (org_id, tenant_id, schedule_key)
 );
 
-CREATE INDEX idx_tb_schedules_due
-  ON tb.schedules (next_run_at)
+CREATE INDEX idx_cadelora_schedules_due
+  ON cadelora.schedules (next_run_at)
   WHERE state = 'active' AND next_run_at IS NOT NULL;
 
-CREATE TABLE tb.schedule_versions (
-  schedule_id         UUID NOT NULL REFERENCES tb.schedules(schedule_id) ON DELETE CASCADE,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+CREATE TABLE cadelora.schedule_versions (
+  schedule_id         UUID NOT NULL REFERENCES cadelora.schedules(schedule_id) ON DELETE CASCADE,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   version_num         INT NOT NULL CHECK (version_num >= 1),
   recurrence_kind     TEXT NOT NULL CHECK (recurrence_kind IN ('interval', 'calendar')),
   interval_seconds    INT NULL CHECK (interval_seconds IS NULL OR interval_seconds >= 5),
@@ -52,10 +52,10 @@ CREATE TABLE tb.schedule_versions (
   )
 );
 
-CREATE TABLE tb.schedule_occurrences (
+CREATE TABLE cadelora.schedule_occurrences (
   occurrence_id       UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  schedule_id         UUID NOT NULL REFERENCES tb.schedules(schedule_id) ON DELETE CASCADE,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  schedule_id         UUID NOT NULL REFERENCES cadelora.schedules(schedule_id) ON DELETE CASCADE,
   version_num         INT NOT NULL,
   occurrence_key      TEXT NOT NULL,
   scheduled_for_utc   TIMESTAMPTZ NOT NULL,
@@ -66,23 +66,23 @@ CREATE TABLE tb.schedule_occurrences (
                         'skipped_dst_gap',
                         'blocked_quota'
                       )),
-  job_id              UUID NULL REFERENCES tb.jobs(job_id) ON DELETE SET NULL,
+  job_id              UUID NULL REFERENCES cadelora.jobs(job_id) ON DELETE SET NULL,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (schedule_id, occurrence_key)
 );
-CREATE INDEX idx_tb_sched_occ_lookup
-  ON tb.schedule_occurrences (org_id, schedule_id, scheduled_for_utc DESC);
+CREATE INDEX idx_cadelora_sched_occ_lookup
+  ON cadelora.schedule_occurrences (org_id, schedule_id, scheduled_for_utc DESC);
 ```
 
 ## 2. Batches and Dense Member Aggregation
 
-`tb.batches` tracks aggregate fan-out completion without scanning `tb.jobs` on every UI poll. Batch cancellation progresses via `cancel_cursor_index` in bounded 250-row sweeps.
+`cadelora.batches` tracks aggregate fan-out completion without scanning `cadelora.jobs` on every UI poll. Batch cancellation progresses via `cancel_cursor_index` in bounded 250-row sweeps.
 
 ```sql
-CREATE TABLE tb.batches (
+CREATE TABLE cadelora.batches (
   batch_id             UUID PRIMARY KEY,
-  org_id               UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id            UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
+  org_id               UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id            UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
   batch_key            TEXT NOT NULL,
   state                TEXT NOT NULL CHECK (state IN (
                          'open',
@@ -108,11 +108,11 @@ CREATE TABLE tb.batches (
   CHECK (queued_count + running_count + succeeded_count + failed_count + cancelled_count = total_count)
 );
 
-CREATE TABLE tb.batch_members (
-  batch_id            UUID NOT NULL REFERENCES tb.batches(batch_id) ON DELETE CASCADE,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+CREATE TABLE cadelora.batch_members (
+  batch_id            UUID NOT NULL REFERENCES cadelora.batches(batch_id) ON DELETE CASCADE,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   member_index        INT NOT NULL CHECK (member_index >= 0),
-  job_id              UUID NOT NULL UNIQUE REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+  job_id              UUID NOT NULL UNIQUE REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   terminal_state      TEXT NULL,
   effect_status       TEXT NOT NULL DEFAULT 'none',
   PRIMARY KEY (batch_id, member_index)
@@ -121,12 +121,12 @@ CREATE TABLE tb.batch_members (
 
 ## 3. Schema Registry and MinIO Artifact Lifecycle
 
-Payloads and outputs exceeding the `64 KiB` inline threshold are staged in MinIO (`:4900`) via bounded upload intents (`10 MiB` baseline ceiling) and validated against SHA-256 checksums before `tb.artifacts.state` transitions from `staging` to `ready`.
+Payloads and outputs exceeding the `64 KiB` inline threshold are staged in MinIO (`:4900`) via bounded upload intents (`10 MiB` baseline ceiling) and validated against SHA-256 checksums before `cadelora.artifacts.state` transitions from `staging` to `ready`.
 
 ```sql
-CREATE TABLE tb.schema_registry (
+CREATE TABLE cadelora.schema_registry (
   schema_id           UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   schema_name         TEXT NOT NULL,
   schema_version      INT NOT NULL CHECK (schema_version >= 1),
   format              TEXT NOT NULL CHECK (format IN ('json_schema_2020_12', 'protobuf_descriptor')),
@@ -137,11 +137,11 @@ CREATE TABLE tb.schema_registry (
   UNIQUE (org_id, schema_name, schema_version)
 );
 
-CREATE TABLE tb.artifacts (
+CREATE TABLE cadelora.artifacts (
   artifact_id         UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id           UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  job_id              UUID NULL REFERENCES tb.jobs(job_id) ON DELETE SET NULL,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id           UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  job_id              UUID NULL REFERENCES cadelora.jobs(job_id) ON DELETE SET NULL,
   attempt_id          UUID NULL,
   object_key          TEXT NOT NULL UNIQUE,
   media_type          TEXT NOT NULL,
@@ -154,30 +154,30 @@ CREATE TABLE tb.artifacts (
   purged_at           TIMESTAMPTZ NULL
 );
 
-CREATE INDEX idx_tb_artifacts_gc
-  ON tb.artifacts (state, retain_until)
+CREATE INDEX idx_cadelora_artifacts_gc
+  ON cadelora.artifacts (state, retain_until)
   WHERE state IN ('staging', 'tombstoned');
 ```
 
 ## 4. Artifact Garbage Collection, Batch Counter Integrity & Schedule Tiers
 
-1. **Staging Timeout:** Uncommitted `staging` upload intents older than `15` minutes are marked `tombstoned` by `taskbrae-scheduler` and deleted from MinIO without ever entering `ready`.
-2. **Dependency Guard:** A `ready` artifact referenced by an active `tb.jobs` or `tb.attempt_results` row cannot be purged until `now() >= retain_until` and no active attempt references it, or until an org triggers immediate GDPR erasure (`Chapter 36`).
-3. **Zero Raw Bucket URLs:** Neither HTTP nor gRPC responses return raw MinIO credentials or direct unauthenticated bucket endpoints; downloads stream through `taskbrae-api` after org/tenant authorization and SHA-256 verification.
+1. **Staging Timeout:** Uncommitted `staging` upload intents older than `15` minutes are marked `tombstoned` by `cadelora-scheduler` and deleted from MinIO without ever entering `ready`.
+2. **Dependency Guard:** A `ready` artifact referenced by an active `cadelora.jobs` or `cadelora.attempt_results` row cannot be purged until `now() >= retain_until` and no active attempt references it, or until an org triggers immediate GDPR erasure (`Chapter 36`).
+3. **Zero Raw Bucket URLs:** Neither HTTP nor gRPC responses return raw MinIO credentials or direct unauthenticated bucket endpoints; downloads stream through `cadelora-api` after org/tenant authorization and SHA-256 verification.
 4. **Plan Tier Schedule Limits:** `Free` workspaces permit `2` active schedules, `Pro` permits `25`, and `Team`/`Enterprise` permit unlimited schedules (enforced at `CreateSchedule` using `SELECT COUNT(*) ... FOR UPDATE` on org schedules).
 
 ## 5. Batch Aggregate Counter Verification Query
 
 ```sql
--- Verifies incremental tb.batches counters match authoritative tb.jobs states
+-- Verifies incremental cadelora.batches counters match authoritative cadelora.jobs states
 SELECT b.batch_id,
        b.queued_count AS rec_queued,
        COUNT(j.job_id) FILTER (WHERE j.state IN ('scheduled', 'queued', 'retry_wait')) AS actual_queued,
        b.running_count AS rec_running,
        COUNT(j.job_id) FILTER (WHERE j.state IN ('running', 'cancel_requested')) AS actual_running
-FROM tb.batches b
-JOIN tb.batch_members bm ON bm.batch_id = b.batch_id
-JOIN tb.jobs j ON j.job_id = bm.job_id
+FROM cadelora.batches b
+JOIN cadelora.batch_members bm ON bm.batch_id = b.batch_id
+JOIN cadelora.jobs j ON j.job_id = bm.job_id
 WHERE b.org_id = $1 AND b.batch_id = $2
 GROUP BY b.batch_id, b.queued_count, b.running_count;
 ```

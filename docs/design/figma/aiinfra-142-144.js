@@ -102,11 +102,11 @@ function fieldCol(parent, x, y, label, value, mono, w) {
   var heads = [['APP', 16], ['WORKSPACE', 172], ['PERMISSIONS', 274], ['POLICY', 430], ['LAST USED', 524], ['ACCESS KEY', 602], ['', 730]];
   for (var h = 0; h < heads.length; h++) T(tbl, heads[h][1], 47, heads[h][0], { size: 9.5, fw: 'sb', color: C.muted, ls: 0.6 });
   var rows = [
-    { icon: 'message', name: 'Claude Desktop', sub: 'claude.ai · Sign-in', ws: 'Acme Production', scopes: 'View runs\nRun tasks · +1', mode: 'Standard', tone: 'success', used: '2 min ago', tok: 'tbk_ai_7f3c…9a2e' },
-    { icon: 'command', name: 'ChatGPT', sub: 'chatgpt.com · Sign-in', ws: 'Acme Production', scopes: 'View runs\nRun batches', mode: 'Standard', tone: 'success', used: '1 hr ago', tok: 'tbk_ai_2b81…c4d0' },
+    { icon: 'message', name: 'Claude Desktop', sub: 'claude.ai · Sign-in', ws: 'Acme Production', scopes: 'View runs\nRun tasks · +1', mode: 'Standard', tone: 'success', used: '2 min ago', tok: 'cdlr_ai_7f3c…9a2e' },
+    { icon: 'command', name: 'ChatGPT', sub: 'chatgpt.com · Sign-in', ws: 'Acme Production', scopes: 'View runs\nRun batches', mode: 'Standard', tone: 'success', used: '1 hr ago', tok: 'cdlr_ai_2b81…c4d0' },
     { icon: 'terminal', name: 'Cursor', sub: 'cursor.sh · Sign-in', ws: 'Acme Production', scopes: 'View runs\nView queues', mode: 'Read only', tone: 'running', used: 'Yesterday', tok: 'conn_91ac…' },
-    { icon: 'terminal', name: 'Codex CLI', sub: 'CLI access · tbk_ai', ws: 'Acme Production', scopes: 'View runs\nReplay runs', mode: 'Strict', tone: 'retry', used: '3 days ago', tok: 'tbk_ai_9d07…1f6b' },
-    { icon: 'globe', name: 'Gemini CLI', sub: 'CLI access · tbk_ai', ws: 'Acme Production', scopes: 'View runs\nView usage', mode: 'Read only', tone: 'running', used: 'Never', tok: 'tbk_ai_4c22…e8a1' }
+    { icon: 'terminal', name: 'Codex CLI', sub: 'CLI access · tbk_ai', ws: 'Acme Production', scopes: 'View runs\nReplay runs', mode: 'Strict', tone: 'retry', used: '3 days ago', tok: 'cdlr_ai_9d07…1f6b' },
+    { icon: 'globe', name: 'Gemini CLI', sub: 'CLI access · tbk_ai', ws: 'Acme Production', scopes: 'View runs\nView usage', mode: 'Read only', tone: 'running', used: 'Never', tok: 'cdlr_ai_4c22…e8a1' }
   ];
   for (var r = 0; r < rows.length; r++) {
     var d = rows[r], ry = 66 + r * 66;
@@ -408,7 +408,7 @@ function fieldCol(parent, x, y, label, value, mono, w) {
     T(sbox, 0, 8, seg[sg], { size: 10.5, fw: son ? 'm' : 'r', color: son ? C.ink : C.ink2, w: 96, align: 'CENTER' });
   }
   T(ff, 16, 92, 'Archil is used for new uploads. Existing files stay available in the old store.', { size: 10.5, color: C.muted, w: 304, lh: 15 });
-  T(ff, 16, 162, 'Advanced: TASKBRAE_ARTIFACT_BACKEND=archil', { size: 9, mono: true, color: C.muted, w: 304 });
+  T(ff, 16, 162, 'Advanced: CADELORA_ARTIFACT_BACKEND=archil', { size: 9, mono: true, color: C.muted, w: 304 });
 
   /* Right: usage & cost */
   var uc = card(root, 1076, 542, 336, 190, { fill: C.card, border: C.hair, r: 10 });

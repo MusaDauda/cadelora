@@ -1,4 +1,4 @@
-module github.com/cadelora/cadelora
+module github.com/MusaDauda/cadelora-
 
 go 1.24
 

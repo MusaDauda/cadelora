@@ -298,7 +298,7 @@ function drawRunBackdrop(f) {
   T(prov, 14, 84, 'Requested by', { size: 10, color: C.muted }); T(prov, 14, 98, 'system scheduler', { size: 11, color: C.ink2 });
   T(prov, 14, 126, 'Idempotency key', { size: 10, color: C.muted }); T(prov, 14, 140, 'idem_2b7d91e0', { size: 11, mono: true, color: C.ink2 });
   var qg = card(f, 1012, 418, 400, 130, { fill: C.card, border: C.hair, r: 10 });
-  T(qg, 14, 14, 'QUOTAGUARD', { size: 9.5, fw: 'sb', color: C.muted, ls: 1 });
+  T(qg, 14, 14, 'RUNBUDGET', { size: 9.5, fw: 'sb', color: C.muted, ls: 1 });
   T(qg, 14, 42, 'Quota impact', { size: 10, color: C.muted }); T(qg, 14, 56, '1 run unit · released on completion', { size: 11, color: C.ink2 });
   T(qg, 14, 84, 'Spend limit', { size: 10, color: C.muted }); T(qg, 14, 98, '$239.80 of $500 used this month', { size: 11, color: C.ink2 });
 }

@@ -6,9 +6,9 @@ Cadelora sizes its PostgreSQL 18, Redis 7, and Go worker-pool infrastructure aro
 
 | Operation | p50 Target | p95 Target | p99 Target | Bottleneck & Guardrail |
 |---|---:|---:|---:|---|
-| `AdmitJob` (inline `<= 64 KiB`) | `6 ms` | `18 ms` | `35 ms` | PG WAL flush + `tb.jobs` unique index; bounded by `max_queued_jobs` |
-| `ClaimWork` (DRR + `QuotaGuard`) | `8 ms` | `24 ms` | `50 ms` | Redis Lua (`<1 ms`) + PG `tb.tenant_dispatch_deficits` + `SKIP LOCKED` |
-| `StartAttempt` / `Heartbeat` | `4 ms` | `12 ms` | `25 ms` | Single-row indexed `UPDATE` on `tb.attempts` |
+| `AdmitJob` (inline `<= 64 KiB`) | `6 ms` | `18 ms` | `35 ms` | PG WAL flush + `cadelora.jobs` unique index; bounded by `max_queued_jobs` |
+| `ClaimWork` (DRR + `RunBudget`) | `8 ms` | `24 ms` | `50 ms` | Redis Lua (`<1 ms`) + PG `cadelora.tenant_dispatch_deficits` + `SKIP LOCKED` |
+| `StartAttempt` / `Heartbeat` | `4 ms` | `12 ms` | `25 ms` | Single-row indexed `UPDATE` on `cadelora.attempts` |
 | `CompleteAttempt` (inline + usage) | `9 ms` | `28 ms` | `55 ms` | Lock order `tenant_capacity -> jobs -> attempts -> usage_events` |
 | `GET /status` SLA telemetry | `3 ms` | `10 ms` | `20 ms` | Cached 5s health probe snapshot |
 | Sustained Dispatch Rate | `1,500` attempts/s | `3,500` attempts/s peak | `5,000` attempts/s ceiling | Connection pool `max_conns = 80` per API replica (`PgBouncer` tx mode) |
@@ -28,7 +28,7 @@ Every commercial tier is stress-tested at **p90 utilization** including Stripe d
 
 ### Why Hard Caps & International Fee Drag Matter
 
-1. **Runaway Retry Margin Protection:** Without `QuotaGuard` `cap_mode = 'hard_cap'` on `Free` and `Pro`, a single customer runaway loop executing `500,000` worker-minutes on a `$49` Pro account would incur `$125.00` in compute/DB IOPS COGS (`-155%` margin). `QuotaGuard` halts execution at `25,000` worker-minutes (`402 QUOTA_HARD_CAP_REACHED`) unless the customer explicitly switches to `Pro` opt-in soft-cap or upgrades to `Team`.
+1. **Runaway Retry Margin Protection:** Without `RunBudget` `cap_mode = 'hard_cap'` on `Free` and `Pro`, a single customer runaway loop executing `500,000` worker-minutes on a `$49` Pro account would incur `$125.00` in compute/DB IOPS COGS (`-155%` margin). `RunBudget` halts execution at `25,000` worker-minutes (`402 QUOTA_HARD_CAP_REACHED`) unless the customer explicitly switches to `Pro` opt-in soft-cap or upgrades to `Team`.
 2. **International Card Sensitivity:** An international `Pro` monthly card incurs `2.9% + 1.5% + 0.5% + $0.30 = $2.70` in Stripe fees (`$8.95` total cost -> `81.7%` margin), still well above the `70%` B2B SaaS gross margin floor.
 
 ## 3. Functional Comparison Experiment: Cadelora vs. Temporal (`experiments/temporal-comparison/`)
@@ -40,8 +40,8 @@ This experiment runs an independent local Temporal CLI dev server alongside Cade
 | **Primary Operational Footprint** | 1 PG 18 cluster + Redis 7 + NATS + MinIO | Temporal server + Cassandra/SQL + Elasticsearch/visibility + workers |
 | **Transaction Coupling with Domain DB** | Native ACID inside PostgreSQL `tb` schema | External workflow history; domain DB requires outbox/activity coupling |
 | **Multi-Step Deterministic Replay** | Single-job / batch / schedule state machines (`V1`) | Full event-sourced deterministic workflow code replay (`Temporal` strength) |
-| **Multi-Tenant DRR Fairness** | Explicit PG weighted DRR deficits (`tb.tenant_dispatch_deficits`) | Task-queue partitions & fair task dispatch config |
-| **Built-In SaaS Billing & Hard Caps** | Native 5-table Stripe + `QuotaGuard` `402` enforcement | Not built in (requires external metering & gateway) |
+| **Multi-Tenant DRR Fairness** | Explicit PG weighted DRR deficits (`cadelora.tenant_dispatch_deficits`) | Task-queue partitions & fair task dispatch config |
+| **Built-In SaaS Billing & Hard Caps** | Native 5-table Stripe + `RunBudget` `402` enforcement | Not built in (requires external metering & gateway) |
 | **When to Buy Temporal vs. Own Cadelora** | Teams running transactional jobs, schedules, batches, and SaaS billing inside PG | Teams running multi-week stateful sagas with hundreds of branching code awaits |
 
 ```go
@@ -50,7 +50,7 @@ package comparison
 import "time"
 
 type BenchmarkRunResult struct {
-	Engine                     string  `json:"engine"` // "taskbrae" | "temporal_cli"
+	Engine                     string  `json:"engine"` // "cadelora" | "temporal_cli"
 	TotalJobs                  int     `json:"total_jobs"`
 	AdmitP95Ms                 float64 `json:"admit_p95_ms"`
 	ClaimToStartP95Ms          float64 `json:"claim_to_start_p95_ms"`
@@ -123,7 +123,7 @@ func ComputePlanMargin(in PlanMarginInput) PlanMarginReport {
 			InfraCOGSUSD:    math.Round(infraUSD*100) / 100,
 			TotalCostUSD:    math.Round(infraUSD*100) / 100,
 			GrossMarginPct:  0,
-			Meets70PctFloor: true, // Free tier is bounded CAC <= $0.63/mo via QuotaGuard hard_cap
+			Meets70PctFloor: true, // Free tier is bounded CAC <= $0.63/mo via RunBudget hard_cap
 		}
 	}
 

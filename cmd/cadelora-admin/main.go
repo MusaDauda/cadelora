@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/cadelora/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/jackc/pgx/v5"
 )
 

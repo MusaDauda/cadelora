@@ -5,7 +5,7 @@ Cadelora standardizes all customer-facing go-live operations under `internal/ops
 ## 1. Transactional Email Outbox, Dual-Logged Audit and Break-Glass DDL
 
 ```sql
-CREATE TABLE tb.outbox_events (
+CREATE TABLE cadelora.outbox_events (
   outbox_id           UUID PRIMARY KEY,
   org_id              UUID NULL,
   aggregate_type      TEXT NOT NULL,
@@ -19,14 +19,14 @@ CREATE TABLE tb.outbox_events (
   published_at        TIMESTAMPTZ NULL,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_tb_outbox_pending
-  ON tb.outbox_events (next_attempt_at)
+CREATE INDEX idx_cadelora_outbox_pending
+  ON cadelora.outbox_events (next_attempt_at)
   WHERE state = 'pending';
 
 -- Append-only customer-visible audit log (REVOKE UPDATE, DELETE enforced)
-CREATE TABLE tb.audit_events (
+CREATE TABLE cadelora.audit_events (
   audit_id            UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   actor_kind          TEXT NOT NULL CHECK (actor_kind IN ('user', 'api_key', 'system', 'support_breakglass')),
   actor_id            TEXT NOT NULL,
   action              TEXT NOT NULL,
@@ -35,11 +35,11 @@ CREATE TABLE tb.audit_events (
   metadata_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
   occurred_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_tb_audit_org_time
-  ON tb.audit_events (org_id, occurred_at DESC);
+CREATE INDEX idx_cadelora_audit_org_time
+  ON cadelora.audit_events (org_id, occurred_at DESC);
 
 -- Internal operator audit log + 15-minute support break-glass sessions
-CREATE TABLE tb.operator_audit_events (
+CREATE TABLE cadelora.operator_audit_events (
   op_audit_id         UUID PRIMARY KEY,
   operator_id         UUID NOT NULL,
   org_id              UUID NOT NULL,
@@ -48,10 +48,10 @@ CREATE TABLE tb.operator_audit_events (
   occurred_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.support_breakglass_sessions (
+CREATE TABLE cadelora.support_breakglass_sessions (
   breakglass_id       UUID PRIMARY KEY,
   operator_id         UUID NOT NULL,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   reason              TEXT NOT NULL CHECK (length(reason) >= 12),
   token_sha256        BYTEA NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
   read_only           BOOLEAN NOT NULL DEFAULT TRUE CHECK (read_only = TRUE),
@@ -61,9 +61,9 @@ CREATE TABLE tb.support_breakglass_sessions (
   CHECK (expires_at <= created_at + INTERVAL '15 minutes')
 );
 
-CREATE TABLE tb.erasure_requests (
+CREATE TABLE cadelora.erasure_requests (
   erasure_id          UUID PRIMARY KEY,
-  org_id              UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id              UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   requested_by        UUID NOT NULL,
   status              TEXT NOT NULL CHECK (status IN (
                         'accepted',
@@ -77,13 +77,13 @@ CREATE TABLE tb.erasure_requests (
   completed_at        TIMESTAMPTZ NULL
 );
 
-REVOKE UPDATE, DELETE, TRUNCATE ON tb.audit_events, tb.operator_audit_events FROM tb_api, tb_scheduler, tb_billing, tb_audit_ro;
+REVOKE UPDATE, DELETE, TRUNCATE ON cadelora.audit_events, cadelora.operator_audit_events FROM cadelora_api, cadelora_scheduler, cadelora_billing, cadelora_audit_ro;
 ```
 
 ## 2. Transactional Email Outbox Dispatcher (`Postmark` / `AWS SES` / `Mailpit`)
 
-1. **Same-Transaction Guarantee:** Every email-triggering state change—signup verification, 70/85/95% + 3x spike quota warnings, Day 1/3/5/7 `PAST_DUE_GRACE` dunning notices, and GDPR deletion receipts—writes into `tb.outbox_events` inside the **same PostgreSQL ACID transaction** as the domain mutation.
-2. **Never Return Secrets in HTTP Bodies:** Verification codes, password-reset tokens, and OTPs flow strictly through `tb.outbox_events` -> NATS JetStream (`taskbrae.email.outbox`) -> adapter (`Postmark` / `AWS SES` in production, `Mailpit` SMTP `:4025` locally). HTTP APIs return `202 Accepted` with zero token echo.
+1. **Same-Transaction Guarantee:** Every email-triggering state change—signup verification, 70/85/95% + 3x spike quota warnings, Day 1/3/5/7 `PAST_DUE_GRACE` dunning notices, and GDPR deletion receipts—writes into `cadelora.outbox_events` inside the **same PostgreSQL ACID transaction** as the domain mutation.
+2. **Never Return Secrets in HTTP Bodies:** Verification codes, password-reset tokens, and OTPs flow strictly through `cadelora.outbox_events` -> NATS JetStream (`cadelora.email.outbox`) -> adapter (`Postmark` / `AWS SES` in production, `Mailpit` SMTP `:4025` locally). HTTP APIs return `202 Accepted` with zero token echo.
 
 ```go
 package ops
@@ -125,19 +125,19 @@ type OutboxPublisher interface {
 
 When diagnosing a customer ticket, an internal support operator CANNOT mutate jobs, trigger payouts, read decrypted user secrets, or impersonate indefinitely:
 1. Operator authenticates with hardware/TOTP MFA and submits `POST /api/v1/admin/breakglass` with `{ org_id, reason }` (`len(reason) >= 12`).
-2. Control plane mints a read-only token (`expires_at <= now() + 15 minutes`) using the `tb_audit_ro` PostgreSQL role.
-3. **Dual Logging in One Transaction:** Inserts simultaneously into `tb.operator_audit_events` AND the customer's own `tb.audit_events` (`action = 'support.breakglass.started'`, visible immediately on `/settings/audit`).
+2. Control plane mints a read-only token (`expires_at <= now() + 15 minutes`) using the `cadelora_audit_ro` PostgreSQL role.
+3. **Dual Logging in One Transaction:** Inserts simultaneously into `cadelora.operator_audit_events` AND the customer's own `cadelora.audit_events` (`action = 'support.breakglass.started'`, visible immediately on `/settings/audit`).
 
 ```sql
 -- Atomic dual-log transaction executed when minting 15-minute break-glass token
-INSERT INTO tb.support_breakglass_sessions (
+INSERT INTO cadelora.support_breakglass_sessions (
   breakglass_id, operator_id, org_id, reason, token_sha256, read_only, expires_at
 ) VALUES ($1, $2, $3, $4, $5, TRUE, now() + INTERVAL '15 minutes');
 
-INSERT INTO tb.operator_audit_events (op_audit_id, operator_id, org_id, action, reason)
+INSERT INTO cadelora.operator_audit_events (op_audit_id, operator_id, org_id, action, reason)
 VALUES ($6, $2, $3, 'support.breakglass.started', $4);
 
-INSERT INTO tb.audit_events (audit_id, org_id, actor_kind, actor_id, action, target_kind, target_id, metadata_json)
+INSERT INTO cadelora.audit_events (audit_id, org_id, actor_kind, actor_id, action, target_kind, target_id, metadata_json)
 VALUES ($7, $3, 'support_breakglass', $2::text, 'support.breakglass.started', 'org', $3::text,
         jsonb_build_object('reason', $4, 'ttl_minutes', 15));
 ```
@@ -145,7 +145,7 @@ VALUES ($7, $3, 'support_breakglass', $2::text, 'support.breakglass.started', 'o
 ## 4. Public `GET /status` SLA Telemetry & Clickwrap Legal Consent
 
 - **`GET /status`:** Unauthenticated endpoint returning component health (`api`, `grpc`, `postgres`, `redis`, `nats`, `minio`, `scheduler_heartbeat_lag_ms`, `stripe_webhook_queue_depth`), 30-day rolling uptime SLA, and incident feed without leaking tenant data.
-- **Clickwrap Consent:** Registration requires `accept_tos: true` (`tos_version = "2026-11-01"`) and optional/Team+ `accept_dpa: true`, persisted atomically in `tb.orgs.tos_version`, `tos_accepted_at`, and `dpa_accepted_at`.
+- **Clickwrap Consent:** Registration requires `accept_tos: true` (`tos_version = "2026-11-01"`) and optional/Team+ `accept_dpa: true`, persisted atomically in `cadelora.orgs.tos_version`, `tos_accepted_at`, and `dpa_accepted_at`.
 
 ## 5. Multi-Store GDPR Erasure Cascade (`POST /api/v1/orgs/me/erasure-request`)
 
@@ -184,6 +184,6 @@ func ComputeErasureReceiptHash(orgID, erasureID string, completedAt time.Time) s
 ```
 
 1. **Redis (`:4379`):** Immediately revokes all active org sessions, API keys, worker instance tokens, and RPC grants, and clears cached quota counters.
-2. **MinIO / S3 (`:4900`):** Lists and hard-deletes every object key under `artifacts/{org_id}/` and marks `tb.artifacts.state = 'purged'`.
-3. **PostgreSQL (`:55004`):** Purges `tb.job_payloads.inline_bytes`, `tb.attempt_results.inline_output`, user emails/passkeys/TOTP secrets, and cancels active Stripe subscriptions via API (`cancel_at_period_end=false`).
-4. **7-Year Tax Ledger Retention:** Anonymizes `tb.billing_customers.billing_email = 'erased-' || org_id || '@redacted.invalid'` and preserves opaque Stripe customer/invoice/tax IDs and `tb.usage_events` integer counts for statutory 7-year financial auditability.
+2. **MinIO / S3 (`:4900`):** Lists and hard-deletes every object key under `artifacts/{org_id}/` and marks `cadelora.artifacts.state = 'purged'`.
+3. **PostgreSQL (`:55004`):** Purges `cadelora.job_payloads.inline_bytes`, `cadelora.attempt_results.inline_output`, user emails/passkeys/TOTP secrets, and cancels active Stripe subscriptions via API (`cancel_at_period_end=false`).
+4. **7-Year Tax Ledger Retention:** Anonymizes `cadelora.billing_customers.billing_email = 'erased-' || org_id || '@redacted.invalid'` and preserves opaque Stripe customer/invoice/tax IDs and `cadelora.usage_events` integer counts for statutory 7-year financial auditability.

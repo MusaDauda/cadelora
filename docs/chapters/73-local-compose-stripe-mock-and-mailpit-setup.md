@@ -11,13 +11,13 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: local_dev_superuser_only
-      POSTGRES_DB: taskbrae
+      POSTGRES_DB: cadelora
     ports:
       - "127.0.0.1:55004:5432"
     volumes:
-      - tb_pg_data:/var/lib/postgresql/data
+      - cadelora_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d taskbrae"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cadelora"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -44,13 +44,13 @@ services:
     image: minio/minio:RELEASE.2025-01-20T14-49-07Z
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: taskbrae_minio_local
-      MINIO_ROOT_PASSWORD: taskbrae_minio_local_secret
+      MINIO_ROOT_USER: cadelora_minio_local
+      MINIO_ROOT_PASSWORD: cadelora_minio_local_secret
     ports:
       - "127.0.0.1:4900:9000"
       - "127.0.0.1:4901:9001"
     volumes:
-      - tb_minio_data:/data
+      - cadelora_minio_data:/data
 
   stripe-mock:
     image: stripe/stripe-mock:v0.194.0
@@ -73,8 +73,8 @@ services:
       - "127.0.0.1:4318:4318"
 
 volumes:
-  tb_pg_data:
-  tb_minio_data:
+  cadelora_pg_data:
+  cadelora_minio_data:
 ```
 
 ## 2. Portable `.env.example` Template
@@ -82,24 +82,24 @@ volumes:
 Zero real keys or workstation paths appear in `.env.example`; placeholders must be populated only with synthetic local values when running locally:
 
 ```text
-TASKBRAE_ENV=local
-TASKBRAE_HTTP_ADDR=127.0.0.1:8090
-TASKBRAE_GRPC_ADDR=127.0.0.1:18090
-TASKBRAE_MIGRATOR_DSN=postgres://tb_migrator:local_migrator_pw@127.0.0.1:55004/taskbrae?sslmode=disable
-TASKBRAE_API_DSN=postgres://tb_api:local_api_pw@127.0.0.1:55004/taskbrae?sslmode=disable
-TASKBRAE_SCHEDULER_DSN=postgres://tb_scheduler:local_sched_pw@127.0.0.1:55004/taskbrae?sslmode=disable
-TASKBRAE_BILLING_DSN=postgres://tb_billing:local_billing_pw@127.0.0.1:55004/taskbrae?sslmode=disable
-TASKBRAE_AUDIT_RO_DSN=postgres://tb_audit_ro:local_audit_pw@127.0.0.1:55004/taskbrae?sslmode=disable
-TASKBRAE_REDIS_ADDR=127.0.0.1:4379
-TASKBRAE_NATS_URL=nats://127.0.0.1:4422
-TASKBRAE_MINIO_ENDPOINT=127.0.0.1:4900
-TASKBRAE_MINIO_BUCKET=taskbrae-artifacts
-TASKBRAE_STRIPE_API_BASE=http://127.0.0.1:4111
-TASKBRAE_STRIPE_RESTRICTED_KEY=rk_test_local_mock_only
-TASKBRAE_STRIPE_WEBHOOK_SECRET=whsec_local_mock_only
-TASKBRAE_EMAIL_DRIVER=mailpit
-TASKBRAE_MAILPIT_SMTP_ADDR=127.0.0.1:4025
-TASKBRAE_OTLP_ENDPOINT=127.0.0.1:4317
+CADELORA_ENV=local
+CADELORA_HTTP_ADDR=127.0.0.1:8090
+CADELORA_GRPC_ADDR=127.0.0.1:18090
+CADELORA_MIGRATOR_DSN=postgres://cadelora_migrator:local_migrator_pw@127.0.0.1:55004/cadelora?sslmode=disable
+CADELORA_API_DSN=postgres://cadelora_api:local_api_pw@127.0.0.1:55004/cadelora?sslmode=disable
+CADELORA_SCHEDULER_DSN=postgres://cadelora_scheduler:local_sched_pw@127.0.0.1:55004/cadelora?sslmode=disable
+CADELORA_BILLING_DSN=postgres://cadelora_billing:local_billing_pw@127.0.0.1:55004/cadelora?sslmode=disable
+CADELORA_AUDIT_RO_DSN=postgres://cadelora_audit_ro:local_audit_pw@127.0.0.1:55004/cadelora?sslmode=disable
+CADELORA_REDIS_ADDR=127.0.0.1:4379
+CADELORA_NATS_URL=nats://127.0.0.1:4422
+CADELORA_MINIO_ENDPOINT=127.0.0.1:4900
+CADELORA_MINIO_BUCKET=cadelora-artifacts
+CADELORA_STRIPE_API_BASE=http://127.0.0.1:4111
+CADELORA_STRIPE_RESTRICTED_KEY=rk_test_local_mock_only
+CADELORA_STRIPE_WEBHOOK_SECRET=whsec_local_mock_only
+CADELORA_EMAIL_DRIVER=mailpit
+CADELORA_MAILPIT_SMTP_ADDR=127.0.0.1:4025
+CADELORA_OTLP_ENDPOINT=127.0.0.1:4317
 ```
 
 ## 3. Production-Parity Multi-Stage Container & Reverse-Proxy Blueprint
@@ -111,18 +111,18 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/taskbrae-api ./cmd/taskbrae-api
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/cadelora-api ./cmd/cadelora-api
 
 FROM gcr.io/distroless/static-debian12:nonroot
 USER 65532:65532
-COPY --from=build /out/taskbrae-api /usr/local/bin/taskbrae-api
+COPY --from=build /out/cadelora-api /usr/local/bin/cadelora-api
 EXPOSE 8090 18090
-ENTRYPOINT ["/usr/local/bin/taskbrae-api"]
+ENTRYPOINT ["/usr/local/bin/cadelora-api"]
 ```
 
 ```text
 # infra/Caddyfile (same-origin console + REST + gRPC reverse proxy)
-console.taskbrae.example {
+console.cadelora.example {
   encode zstd gzip
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -149,21 +149,21 @@ up:
 	docker compose -f infra/compose.yaml up -d --wait
 
 migrate:
-	go run ./cmd/taskbrae-admin bootstrap-roles
-	go run ./cmd/taskbrae-admin migrate up
+	go run ./cmd/cadelora-admin bootstrap-roles
+	go run ./cmd/cadelora-admin migrate up
 
 test-race:
 	go test -race ./...
 ```
 
 ```bash
-# Run after application implementation from <TASKBRAE_REPO_ROOT>
+# Run after application implementation from <CADELORA_REPO_ROOT>
 set -euo pipefail
 
 docker compose -f infra/compose.yaml up -d --wait
-go run ./cmd/taskbrae-admin bootstrap-roles
-go run ./cmd/taskbrae-admin migrate up
-go run ./cmd/taskbrae-admin seed-local-plans
+go run ./cmd/cadelora-admin bootstrap-roles
+go run ./cmd/cadelora-admin migrate up
+go run ./cmd/cadelora-admin seed-local-plans
 
 curl -fsS http://127.0.0.1:8090/status
 ```

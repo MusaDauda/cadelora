@@ -19,6 +19,8 @@ npm --prefix apps/console run dev -- --port 5174
 
 ## Architecture
 
+- **RunBudget** — pre-dispatch usage and spend gate (formerly QuotaGuard); user-facing copy says **Usage limits / Spend limits**
+
 - `cmd/cadelora-api` — HTTP `:8090`, gRPC `:18090`, MCP `/mcp`, OAuth, SSE
 - `cmd/cadelora-scheduler` — schedules, reaper, dunning, outbox loops
 - `cmd/cadelora-worker` — executes jobs; zero database credentials

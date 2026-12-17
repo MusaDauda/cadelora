@@ -36,7 +36,7 @@ Research on console / UI / UX patterns from 22 observability, monitoring, and in
 - **Borrow for Cadelora:**
   - Alert threshold editor should preview both the raw signal (cost % over time, jobs/min) and a *replay* of the 70/85/95% and 3× spike rules over the last 7–30 days, showing when each would have fired and to whom.
   - Copy the five-way "when data is missing" policy into Cadelora's **unknown** state: e.g. `Evaluate as zero` / `Keep last known` / `Unknown` / `Unknown + alert` / `Treat as OK`. For cost/usage metrics, `Keep last known` with a visible "as of HH:MM" timestamp is the right default; for worker heartbeats, `Unknown + alert` is.
-  - Separate *fire* and *clear* thresholds for QuotaGuard caps (e.g. warn at 70, clear at 65) to stop notification flap around the boundary.
+  - Separate *fire* and *clear* thresholds for RunBudget caps (e.g. warn at 70, clear at 65) to stop notification flap around the boundary.
 - **Avoid / gaps:** Datadog's density is a warning, not a model: facet sidebars, saved-view sprawl, and 5-level nesting make the first 10 minutes overwhelming. Don't copy the 5-tab monitor form. Also, thresholds hidden behind a "relative threshold (Preview)" shows how quickly this gets complicated — Cadelora should ship fixed percent + spike-multiple rules first.
 - **Sources:** https://docs.datadoghq.com/logs/explorer/ · https://docs.datadoghq.com/logs/explorer/live_tail/ · https://docs.datadoghq.com/monitors/configuration/ · https://docs.datadoghq.com/logs/explorer/saved_views/ · https://docs.datadoghq.com/monitors/status/
 
@@ -158,7 +158,7 @@ Research on console / UI / UX patterns from 22 observability, monitoring, and in
   - **Shading where the series crosses a threshold**, plus threshold row in tooltips.
   - **One-click re-enable banner** for disabled monitors; **no dead ends** at limits.
 - **Borrow for Cadelora:**
-  - The threshold chart for QuotaGuard should draw dashed lines at 70/85/95% with shaded "above threshold" regions and tooltip rows showing the threshold, and a **3× baseline band** (e.g. shaded band = mean × 3) for the spike rule.
+  - The threshold chart for RunBudget should draw dashed lines at 70/85/95% with shaded "above threshold" regions and tooltip rows showing the threshold, and a **3× baseline band** (e.g. shaded band = mean × 3) for the spike rule.
   - Add an **Alert history** tab on the alert rule page: each evaluation run with timestamp, observed value, status (Normal / Warn / Alert / No data / Unknown), and channels notified.
   - Show truncation explicitly in `/jobs` and log viewers: "Showing first 500 of 12,480 matches — refine filters" plus a hatched histogram region.
   - Render lifecycle **annotations** (cancellations, dead-letter redrives, deploy/version markers, quota blocks) on any job/queue timeline.
@@ -471,7 +471,7 @@ Research on console / UI / UX patterns from 22 observability, monitoring, and in
 - **Borrow for Cadelora:**
   - Implement Instatus's headline rules for `/status` (name the single affected component; soften when 2+ share a status), and publish the rule in a "How this page works" footnote.
   - Incident composer: status select (Investigating/Identified/Monitoring/Resolved) + message + affected components + optional postmortem; each update has its own "Notify subscribers" checkbox; incident updates appear as a vertical timeline with status chips, timestamps, and durations between updates.
-  - For auto-incidents from thresholds (QuotaGuard 95%, worker pool down), show the automation mapping explicitly in settings: "When a rule fires: create incident / publish to /status / notify subscribers".
+  - For auto-incidents from thresholds (RunBudget 95%, worker pool down), show the automation mapping explicitly in settings: "When a rule fires: create incident / publish to /status / notify subscribers".
 - **Avoid / gaps:** Instatus's aesthetic minimalism is worth admiring but the public page still needs an accessible, high-contrast version of the status colors and non-color cues (icons/text) since red/green bars alone fail WCAG 1.4.1. Instatus's own help notes archived components only appear when affected or non-operational — decide explicitly whether Cadelora hides archived components or shows them as "retired".
 - **Sources:** https://instatus.com/help/status-page · https://instatus.com/help/status-page.md · https://instatus.com/help/incident-response/incidents · https://instatus.com/help/api · https://instatus.com/help/status-page/main-status · https://instatus.com/help/monitoring
 
@@ -696,7 +696,7 @@ Research on console / UI / UX patterns from 22 observability, monitoring, and in
 **Sidebar**
 - Provenance: queue, tenant, schedule or batch (link), idempotency key, priority, max attempts, created via (API/dashboard/schedule/batch), redrive lineage ("redriven from job …" / "redriven 1×").
 - **Activity** (Sentry/Rollbar style chronological lifetime): state transitions, retries scheduled (with backoff reason), fence rejections, cancel requested by user X, dead-lettered, redriven by user Y (with typed-confirm reference), notes/comments with `@` mentions → watchers.
-- Alert/threshold context if relevant: "Tenant at 96% of monthly cap — QuotaGuard blocked attempt 3" with link to alert rule.
+- Alert/threshold context if relevant: "Tenant at 96% of monthly cap — RunBudget blocked attempt 3" with link to alert rule.
 
 **Evidence tabs (main area under timeline)**
 - `Summary` (error class/message, last error, exit code, result summary) · `Logs` (live-tail viewer, below) · `Payload/Result` (redacted JSON with copy + raw toggle) · `Related` (other jobs in same queue/worker/tenant/batch within ±N seconds — Splunk `_time` accelerator pattern).

@@ -44,11 +44,11 @@ function build142(page) {
   var heads = [['APP', 16], ['PERMISSIONS', 230], ['POLICY', 370], ['LAST USED', 560], ['', 742]];
   for (var h = 0; h < heads.length; h++) T(tbl, heads[h][1], 44, heads[h][0], { size: 11, fw: 'sb', color: C.muted, ls: 0.6 });
   var rows = [
-    { logo: 'claude', name: 'Claude Desktop', sub: 'claude.ai · Sign-in', scopes: 'View runs\nRun tasks · +1', mode: 'Ask before changes', icon: 'shield-check', used: '2 min ago', tok: 'tbk_ai_7f3c…' },
-    { logo: 'openai', name: 'ChatGPT', sub: 'chatgpt.com · Sign-in', scopes: 'View runs\nRun batches', mode: 'Ask before changes', icon: 'shield-check', used: '1 hr ago', tok: 'tbk_ai_2b81…' },
+    { logo: 'claude', name: 'Claude Desktop', sub: 'claude.ai · Sign-in', scopes: 'View runs\nRun tasks · +1', mode: 'Ask before changes', icon: 'shield-check', used: '2 min ago', tok: 'cdlr_ai_7f3c…' },
+    { logo: 'openai', name: 'ChatGPT', sub: 'chatgpt.com · Sign-in', scopes: 'View runs\nRun batches', mode: 'Ask before changes', icon: 'shield-check', used: '1 hr ago', tok: 'cdlr_ai_2b81…' },
     { logo: 'cursor', name: 'Cursor', sub: 'cursor.sh · Sign-in', scopes: 'View runs\nView queues', mode: 'View only', icon: 'eye', used: 'Yesterday', tok: 'conn_91ac…' },
-    { logo: 'openai', name: 'Codex CLI', sub: 'CLI access · access key', scopes: 'View runs\nReplay runs', mode: 'Ask for every change', icon: 'shield', used: '3 days ago', tok: 'tbk_ai_9d07…' },
-    { logo: 'googlegemini', name: 'Gemini CLI', sub: 'CLI access · access key', scopes: 'View runs\nView usage', mode: 'View only', icon: 'eye', used: 'Never', tok: 'tbk_ai_4c22…' }
+    { logo: 'openai', name: 'Codex CLI', sub: 'CLI access · access key', scopes: 'View runs\nReplay runs', mode: 'Ask for every change', icon: 'shield', used: '3 days ago', tok: 'cdlr_ai_9d07…' },
+    { logo: 'googlegemini', name: 'Gemini CLI', sub: 'CLI access · access key', scopes: 'View runs\nView usage', mode: 'View only', icon: 'eye', used: 'Never', tok: 'cdlr_ai_4c22…' }
   ];
   for (var r = 0; r < rows.length; r++) {
     var d = rows[r], ry = 64 + r * 62;

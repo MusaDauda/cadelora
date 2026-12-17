@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/cadelora/cadelora/internal/config"
-	"github.com/cadelora/cadelora/internal/store/postgres"
+	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 )
 
 type Server struct {

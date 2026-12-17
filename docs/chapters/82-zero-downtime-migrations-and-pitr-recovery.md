@@ -4,17 +4,17 @@ Restoring a PostgreSQL 18 backup after a cluster incident introduces subtle spli
 
 ## 1. Expand-Contract Zero-Downtime Migration Order
 
-1. **Step 1 (Expand — Backward Compatible):** `tb_migrator` adds nullable columns, new tables, or `CREATE INDEX CONCURRENTLY` while older `taskbrae-api` replicas remain running.
-2. **Step 2 (Dual-Write / Rollout):** Deploy new `taskbrae-api` / `taskbrae-scheduler` replicas reading both old and new shapes and writing the expanded columns.
+1. **Step 1 (Expand — Backward Compatible):** `cadelora_migrator` adds nullable columns, new tables, or `CREATE INDEX CONCURRENTLY` while older `cadelora-api` replicas remain running.
+2. **Step 2 (Dual-Write / Rollout):** Deploy new `cadelora-api` / `cadelora-scheduler` replicas reading both old and new shapes and writing the expanded columns.
 3. **Step 3 (Contract — Next Release):** After confirming `0` old replicas remain, backfill defaults in bounded `1,000`-row batches and enforce `NOT NULL` / drop legacy columns.
-4. **Checksum Refusal:** Every binary checks `tb.schema_migrations.checksum_sha256` at boot and refuses to start if schema history was altered out-of-band.
+4. **Checksum Refusal:** Every binary checks `cadelora.schema_migrations.checksum_sha256` at boot and refuses to start if schema history was altered out-of-band.
 
 ```sql
 -- Example Expand-Contract Migration (0009_expand_priority_tier.sql)
 -- Step 1: Expand nullable column + non-blocking concurrent index
-ALTER TABLE tb.queues ADD COLUMN IF NOT EXISTS priority_class TEXT NULL;
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tb_queues_priority_class
-  ON tb.queues (org_id, priority_class) WHERE priority_class IS NOT NULL;
+ALTER TABLE cadelora.queues ADD COLUMN IF NOT EXISTS priority_class TEXT NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_cadelora_queues_priority_class
+  ON cadelora.queues (org_id, priority_class) WHERE priority_class IS NOT NULL;
 ```
 
 ## 2. Populated WAL PITR Recovery Drill & First Quarantine `control_epoch`
@@ -27,19 +27,19 @@ set -euo pipefail
 
 # 1. Restore RDS/pgBackRest snapshot + WAL to target recovery timestamp into isolated instance
 # 2. Rotate control_epoch immediately BEFORE allowing API/worker traffic (quarantine mode)
-go run ./cmd/taskbrae-admin rotate-control-epoch \
+go run ./cmd/cadelora-admin rotate-control-epoch \
   --reason "PITR restore drill: invalidate pre-restore worker sessions and stale fences"
 
 # 3. Classify restored in-flight attempts whose leases were active at backup time
-go run ./cmd/taskbrae-admin quarantine-restored-attempts \
+go run ./cmd/cadelora-admin quarantine-restored-attempts \
   --max-age-seconds 0
 
 # 4. Reconcile S3/MinIO artifact presence and live Stripe subscription states
-go run ./cmd/taskbrae-admin reconcile-artifacts --batch-size 500
-go run ./cmd/taskbrae-admin reconcile-stripe-subscriptions --batch-size 200
+go run ./cmd/cadelora-admin reconcile-artifacts --batch-size 500
+go run ./cmd/cadelora-admin reconcile-stripe-subscriptions --batch-size 200
 ```
 
-### Quarantine & Reconciliation Implementation (`cmd/taskbrae-admin/pitr_reconcile.go`)
+### Quarantine & Reconciliation Implementation (`cmd/cadelora-admin/pitr_reconcile.go`)
 
 ```go
 package main
@@ -58,7 +58,7 @@ func RotateControlEpochTx(ctx context.Context, tx pgx.Tx, rotatedBy, reason stri
 	}
 	newEpoch := uuid.New()
 	const q = `
-		UPDATE tb.installation_control
+		UPDATE cadelora.installation_control
 		SET control_epoch = $1,
 		    rotated_at = now(),
 		    rotated_by = $2,
@@ -68,7 +68,7 @@ func RotateControlEpochTx(ctx context.Context, tx pgx.Tx, rotatedBy, reason stri
 		return uuid.Nil, err
 	}
 	const revokeWorkers = `
-		UPDATE tb.worker_instances
+		UPDATE cadelora.worker_instances
 		SET state = 'expired'
 		WHERE state IN ('active', 'draining') AND control_epoch <> $1`
 	if _, err := tx.Exec(ctx, revokeWorkers, newEpoch); err != nil {
@@ -81,14 +81,14 @@ func QuarantineRestoredAttemptsTx(ctx context.Context, tx pgx.Tx, activeEpoch uu
 	const q = `
 		WITH target AS (
 			SELECT a.attempt_id, a.job_id, h.effect_policy
-			FROM tb.attempts a
-			JOIN tb.jobs j ON j.job_id = a.job_id
-			JOIN tb.handler_definitions h ON h.handler_id = j.handler_id
+			FROM cadelora.attempts a
+			JOIN cadelora.jobs j ON j.job_id = a.job_id
+			JOIN cadelora.handler_definitions h ON h.handler_id = j.handler_id
 			WHERE a.state IN ('claimed', 'running')
 			  AND a.control_epoch <> $1
 			FOR UPDATE OF j, a
 		)
-		UPDATE tb.attempts a
+		UPDATE cadelora.attempts a
 		SET state = 'expired',
 		    ended_at = now(),
 		    billable_seconds = 0
@@ -101,14 +101,14 @@ func QuarantineRestoredAttemptsTx(ctx context.Context, tx pgx.Tx, activeEpoch uu
 
 ### Critical PITR Truthfulness Rules
 
-1. **First Quarantine Epoch Invalidates Old Writers:** Rotating `tb.installation_control.control_epoch` immediately rejects any surviving pre-restore worker process or old replica attempting `StartAttempt`, `Heartbeat`, or `CompleteAttempt` (`WORKER_CONTROL_EPOCH_MISMATCH`).
+1. **First Quarantine Epoch Invalidates Old Writers:** Rotating `cadelora.installation_control.control_epoch` immediately rejects any surviving pre-restore worker process or old replica attempting `StartAttempt`, `Heartbeat`, or `CompleteAttempt` (`WORKER_CONTROL_EPOCH_MISMATCH`).
 2. **Restored `null` Start Marker Does Not Prove Zero Post-Backup Effects:** An attempt restored in `claimed` or `running` state cannot prove whether the worker executed a downstream side effect *after* the WAL snapshot timestamp (`T_backup`) and *before* the cluster outage (`T_outage`). `quarantine-restored-attempts` transitions restored `claimed`/`running` rows for `fenced_external_effect` / `non_idempotent_block_unknown` handlers to `effect_status = 'unknown'` (`dead_lettered`) so operators verify downstream state rather than silently re-running.
 3. **S3 / MinIO and Stripe Reconciliation:** Object stores and Stripe do NOT roll backward automatically with PostgreSQL PITR!
-   - `reconcile-artifacts` marks restored `tb.artifacts` pointers whose S3 objects are missing as `missing_post_restore` instead of crashing `DownloadContent`.
-   - `reconcile-stripe-subscriptions` pulls authoritative live Stripe subscription state (`GET /v1/subscriptions/{id}`) for every org so post-backup upgrades, cancellations, or charge disputes are immediately re-synchronized into `tb.subscriptions` and `tb.entitlement_quotas`.
-4. **Bounded Projection Repair:** Repairing `tb.tenant_capacity` / `tb.queue_capacity` or `tb.batches` counters runs inside bounded per-tenant transactions (`ReconcileTenantCapacity`), never locking all tenants globally.
+   - `reconcile-artifacts` marks restored `cadelora.artifacts` pointers whose S3 objects are missing as `missing_post_restore` instead of crashing `DownloadContent`.
+   - `reconcile-stripe-subscriptions` pulls authoritative live Stripe subscription state (`GET /v1/subscriptions/{id}`) for every org so post-backup upgrades, cancellations, or charge disputes are immediately re-synchronized into `cadelora.subscriptions` and `cadelora.entitlement_quotas`.
+4. **Bounded Projection Repair:** Repairing `cadelora.tenant_capacity` / `cadelora.queue_capacity` or `cadelora.batches` counters runs inside bounded per-tenant transactions (`ReconcileTenantCapacity`), never locking all tenants globally.
 
-## 3. Production S3/MinIO Artifact, Stripe Subscription & Capacity Reconciler (`cmd/taskbrae-admin/post_restore_reconcile.go`)
+## 3. Production S3/MinIO Artifact, Stripe Subscription & Capacity Reconciler (`cmd/cadelora-admin/post_restore_reconcile.go`)
 The Go administrative reconciliation procedures below execute immediately after `RotateControlEpochTx` and `QuarantineRestoredAttemptsTx` during a populated PostgreSQL 18 WAL PITR recovery drill (`D04-G14`), ensuring object-storage drift, live Stripe subscription upgrades/disputes, and denormalized capacity projections are healed without blind side-effect replay:
 ```go
 package main
@@ -140,7 +140,7 @@ type LiveStripeReader interface {
 	FetchSubscription(ctx context.Context, stripeSubID string) (*LiveStripeSubscriptionSnapshot, error)
 }
 
-// ReconcileRestoredArtifactsBatch verifies that every restored tb.artifacts row in 'ready' state
+// ReconcileRestoredArtifactsBatch verifies that every restored cadelora.artifacts row in 'ready' state
 // still has its underlying object in S3/MinIO (which does not roll backward on PG PITR).
 // Any pointer whose object is missing is transitioned to 'missing_post_restore'.
 func ReconcileRestoredArtifactsBatch(
@@ -154,7 +154,7 @@ func ReconcileRestoredArtifactsBatch(
 	}
 	const listQ = `
 		SELECT artifact_id, org_id, storage_key, size_bytes
-		FROM tb.artifacts
+		FROM cadelora.artifacts
 		WHERE state = 'ready'
 		ORDER BY created_at DESC
 		LIMIT $1`
@@ -187,7 +187,7 @@ func ReconcileRestoredArtifactsBatch(
 		}
 		if !exists || actualSize != it.SizeBytes {
 			const markQ = `
-				UPDATE tb.artifacts
+				UPDATE cadelora.artifacts
 				SET state = 'missing_post_restore',
 				    updated_at = now()
 				WHERE artifact_id = $1 AND org_id = $2 AND state = 'ready'`
@@ -215,7 +215,7 @@ func ReconcileStripeSubscriptionForOrgTx(
 	var lastEventTS int64
 	const lockSubQ = `
 		SELECT COALESCE(stripe_subscription_id, ''), last_stripe_event_ts
-		FROM tb.subscriptions
+		FROM cadelora.subscriptions
 		WHERE org_id = $1
 		FOR UPDATE`
 	if err := tx.QueryRow(ctx, lockSubQ, orgID).Scan(&stripeSubID, &lastEventTS); err != nil {
@@ -231,7 +231,7 @@ func ReconcileStripeSubscriptionForOrgTx(
 	}
 
 	const updateSubQ = `
-		UPDATE tb.subscriptions
+		UPDATE cadelora.subscriptions
 		SET plan_tier = $2,
 		    entitlement_state = $3,
 		    current_period_start = $4,
@@ -252,8 +252,8 @@ func ReconcileStripeSubscriptionForOrgTx(
 	return err
 }
 
-// ReconcileTenantCapacityProjectionTx recomputes tb.tenant_capacity.in_flight_count
-// from actual held tb.attempt_capacity_slots inside a bounded per-tenant transaction.
+// ReconcileTenantCapacityProjectionTx recomputes cadelora.tenant_capacity.in_flight_count
+// from actual held cadelora.attempt_capacity_slots inside a bounded per-tenant transaction.
 func ReconcileTenantCapacityProjectionTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -261,7 +261,7 @@ func ReconcileTenantCapacityProjectionTx(
 ) (previousInFlight int32, repairedInFlight int32, err error) {
 	const lockCapQ = `
 		SELECT in_flight_count
-		FROM tb.tenant_capacity
+		FROM cadelora.tenant_capacity
 		WHERE org_id = $1 AND tenant_id = $2
 		FOR UPDATE`
 	if err := tx.QueryRow(ctx, lockCapQ, orgID, tenantID).Scan(&previousInFlight); err != nil {
@@ -270,7 +270,7 @@ func ReconcileTenantCapacityProjectionTx(
 
 	const countHeldQ = `
 		SELECT COUNT(*)::INT
-		FROM tb.attempt_capacity_slots
+		FROM cadelora.attempt_capacity_slots
 		WHERE org_id = $1 AND tenant_id = $2 AND slot_state = 'held'`
 	if err := tx.QueryRow(ctx, countHeldQ, orgID, tenantID).Scan(&repairedInFlight); err != nil {
 		return 0, 0, err
@@ -278,7 +278,7 @@ func ReconcileTenantCapacityProjectionTx(
 
 	if previousInFlight != repairedInFlight {
 		const fixQ = `
-			UPDATE tb.tenant_capacity
+			UPDATE cadelora.tenant_capacity
 			SET in_flight_count = $3,
 			    updated_at = now()
 			WHERE org_id = $1 AND tenant_id = $2`

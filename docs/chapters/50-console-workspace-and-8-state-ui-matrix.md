@@ -393,7 +393,7 @@ export function ConfirmTypedModal({
             aria-describedby="tb-reason-hint"
           />
           <span id="tb-reason-hint" className="tb-field-hint">
-            {auditReason.trim().length}/12 minimum characters recorded in tb.audit_events.
+            {auditReason.trim().length}/12 minimum characters recorded in cadelora.audit_events.
           </span>
         </div>
         <div className="tb-modal-actions">
@@ -491,7 +491,7 @@ export function BillingPlansPage({
           data-testid="quota-guard-banner"
         >
           <strong>
-            QuotaGuard ({summary.cap_mode.toUpperCase()}): {usagePct}% of monthly worker-minutes consumed
+            RunBudget ({summary.cap_mode.toUpperCase()}): {usagePct}% of monthly worker-minutes consumed
           </strong>
           <p>
             Used {formatWorkerDuration(summary.used_billable_worker_seconds)} of{" "}

@@ -71,7 +71,7 @@ Hatchet's English is **short, literal, verb-first**: "Create Cron Job", "Create 
 | Redrive | **Replay** | Hatchet, Trigger.dev, Inngest |
 | Attempt / lease / fencing token / epoch | **Attempt 1, 2, 3** inside the run timeline; lease/fence details hidden under **Advanced → Lease & fence** for operators | Trigger.dev ("Attempt 1") |
 | DRR deficit / fairness quantum | **Fair share** (per-queue/per-workspace share) inside **Queues → Fairness** | Trigger.dev Concurrency language |
-| QuotaGuard hard cap | **Usage & limits** → "Monthly worker-minutes", **Spend limit**, "Limit reached" | Trigger.dev, Vercel, Supabase |
+| RunBudget hard cap | **Usage & limits** → "Monthly worker-minutes", **Spend limit**, "Limit reached" | Trigger.dev, Vercel, Supabase |
 | Outbox / idempotency key | not in nav; shown in run detail **Advanced** | Hatchet hides it in docs only |
 | Tenant / organisation | **Workspace** (region shown in switcher) | Vercel, Trigger.dev ("Project/Environment") |
 | Schedules / cron | **Schedules** (one page; cron string shown as "Every weekday at 9:00 AM · Europe/Berlin") | Trigger.dev, Temporal |
@@ -193,7 +193,7 @@ Hatchet's English is **short, literal, verb-first**: "Create Cron Job", "Create 
 | `/schedules` with DST tabs as the only entry | **Schedules** + create modal (Slack/WRITER shape) + detail tabs |
 | `/artifacts` page | Run detail → **Artifacts** tab |
 | API keys / webhooks as top-level | **Settings → Developer** (API keys, Webhooks) |
-| "Fencing / lease / DRR / QuotaGuard" in UI | Hidden under **Advanced**; user-facing = Workers, Slots in use, Fair share, Spend limit, Usage |
+| "Fencing / lease / DRR / RunBudget" in UI | Hidden under **Advanced**; user-facing = Workers, Slots in use, Fair share, Spend limit, Usage |
 | `/settings/audit`, `/settings/sso`, `/settings/privacy` separate top-level | **Settings** hub with 6 sub-pages (Members, API keys, Webhooks, Audit log, Single sign-on, Data & privacy) |
 | Default landing = /jobs with KPI dashboard | Default landing = **Runs** (list-first), checklist only when empty |
 

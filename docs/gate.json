@@ -2,9 +2,9 @@
   "schema_version": 2,
   "day": 4,
   "product": "Cadelora",
-  "repository": "taskbrae",
+  "repository": "cadelora",
   "requires_days": [],
-  "scope": "Future application, database, gRPC/SDK, Stripe billing, QuotaGuard, and cloud recovery evidence; blueprint authoring does not execute these runtime checks.",
+  "scope": "Future application, database, gRPC/SDK, Stripe billing, RunBudget, and cloud recovery evidence; blueprint authoring does not execute these runtime checks.",
   "application_gates": [
     {
       "id": "D04-G01",
@@ -17,7 +17,7 @@
       "observations_chapter": "91",
       "required_observations": [
         "D04-G01: Docker Compose starts PostgreSQL 18 on 55004, Redis 7 on 4379, NATS on 4422, MinIO on 4900, stripe-mock on 4111, Mailpit on 4025, OTLP on 4317, and synthetic effect-sink on 19094 without any sibling Day service.",
-        "D04-G01: taskbrae-api (HTTP 8090, gRPC 18090), taskbrae-scheduler, taskbrae-worker, and apps/console (5174) pass readiness probes with requires_days empty."
+        "D04-G01: cadelora-api (HTTP 8090, gRPC 18090), cadelora-scheduler, cadelora-worker, and apps/console (5174) pass readiness probes with requires_days empty."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g01/result.json"
@@ -26,13 +26,13 @@
       "id": "D04-G02",
       "name": "Forward Migration & Checksum Refusal",
       "category": "local_standalone",
-      "env_requirement": "PostgreSQL 18 (55004) + taskbrae-admin",
+      "env_requirement": "PostgreSQL 18 (55004) + cadelora-admin",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["30", "33", "82"],
       "observations_chapter": "91",
       "required_observations": [
-        "D04-G02: taskbrae-admin migrate up installs migrations 0001 through 0008 cleanly as tb_migrator and records SHA-256 checksums in tb.schema_migrations.",
+        "D04-G02: cadelora-admin migrate up installs migrations 0001 through 0008 cleanly as cadelora_migrator and records SHA-256 checksums in cadelora.schema_migrations.",
         "D04-G02: Modifying any applied migration SQL file causes startup to abort with MIGRATION_CHECKSUM_MISMATCH before executing runtime queries."
       ],
       "evidence": [],
@@ -48,8 +48,8 @@
       "owning_chapters": ["30", "33", "35"],
       "observations_chapter": "91",
       "required_observations": [
-        "D04-G03: Runtime roles tb_api, tb_scheduler, tb_billing, and tb_audit_ro all carry NOBYPASSRLS and fail DDL statements with permission denied.",
-        "D04-G03: Querying org-scoped tables without SET LOCAL app.current_org_id returns 0 rows under FORCE ROW LEVEL SECURITY, and taskbrae-worker possesses zero PostgreSQL credentials."
+        "D04-G03: Runtime roles cadelora_api, cadelora_scheduler, cadelora_billing, and cadelora_audit_ro all carry NOBYPASSRLS and fail DDL statements with permission denied.",
+        "D04-G03: Querying org-scoped tables without SET LOCAL app.current_org_id returns 0 rows under FORCE ROW LEVEL SECURITY, and cadelora-worker possesses zero PostgreSQL credentials."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g03/result.json"
@@ -58,14 +58,14 @@
       "id": "D04-G04",
       "name": "Browser Passkeys, Last-Admin Lock & Worker Ed25519 Possession",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + taskbrae-worker + PG 18",
+      "env_requirement": "cadelora-api + cadelora-worker + PG 18",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["31", "34", "61", "66"],
       "observations_chapter": "91",
       "required_observations": [
         "D04-G04: Concurrent demotions of the final active org owner serialize via FOR UPDATE and reject the second request with 409 LAST_ADMIN_REQUIRED.",
-        "D04-G04: Restarting taskbrae-worker allocates a new ephemeral instance_id via Ed25519 challenge-response and cannot heartbeat or complete leases from the terminated process."
+        "D04-G04: Restarting cadelora-worker allocates a new ephemeral instance_id via Ed25519 challenge-response and cannot heartbeat or complete leases from the terminated process."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g04/result.json"
@@ -74,13 +74,13 @@
       "id": "D04-G05",
       "name": "Narrowed Worker Grants, Tenant Hold & Queue Pause",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + taskbrae-worker + PG 18",
+      "env_requirement": "cadelora-api + cadelora-worker + PG 18",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["11", "31", "40", "66"],
       "observations_chapter": "91",
       "required_observations": [
-        "D04-G05: A worker with empty tb.worker_grants claims zero jobs across all tenants; revoking an active grant halts subsequent claims immediately.",
+        "D04-G05: A worker with empty cadelora.worker_grants claims zero jobs across all tenants; revoking an active grant halts subsequent claims immediately.",
         "D04-G05: Pausing a queue permits durable AdmitJob while halting ClaimWork dispatch; placing a tenant on hold rejects new admissions with 409 TENANT_HELD."
       ],
       "evidence": [],
@@ -90,14 +90,14 @@
       "id": "D04-G06",
       "name": "Idempotent Admission, Claim Recovery & Capacity Conservation",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + PG 18 + Redis 7",
+      "env_requirement": "cadelora-api + PG 18 + Redis 7",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["10", "30", "40"],
       "observations_chapter": "91",
       "required_observations": [
         "D04-G06: Replaying AdmitJob with identical Idempotency-Key and canonical command returns the original receipt; altering payload bytes returns 409 IDEMPOTENCY_KEY_CONFLICT.",
-        "D04-G06: Retrying ClaimWork with the same claim_request_id recovers the original Assignment without allocating a second attempt or leaking tb.tenant_capacity slots."
+        "D04-G06: Retrying ClaimWork with the same claim_request_id recovers the original Assignment without allocating a second attempt or leaking cadelora.tenant_capacity slots."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g06/result.json"
@@ -106,7 +106,7 @@
       "id": "D04-G07",
       "name": "Monotonic Lease Fencing, Reaper & Synthetic Effect Sink",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + taskbrae-scheduler + workers + effect-sink (19094)",
+      "env_requirement": "cadelora-api + cadelora-scheduler + workers + effect-sink (19094)",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["10", "41", "45", "75"],
@@ -122,30 +122,30 @@
       "id": "D04-G08",
       "name": "Cancellation Race Arbitration & Weighted DRR Fairness",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + taskbrae-scheduler + workers + PG 18",
+      "env_requirement": "cadelora-api + cadelora-scheduler + workers + PG 18",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["10", "11", "40", "41"],
       "observations_chapter": "91",
       "required_observations": [
-        "D04-G08: CancelJob racing CompleteAttempt resolves deterministically with either succeeded (already_succeeded=true) or cancelled without corrupting tb.batches counters.",
-        "D04-G08: Under a 50,000-job backlog from Tenant A, Tenant B receives bounded ClaimWork dispatch within 2 claim cycles via tb.tenant_dispatch_deficits DRR weights."
+        "D04-G08: CancelJob racing CompleteAttempt resolves deterministically with either succeeded (already_succeeded=true) or cancelled without corrupting cadelora.batches counters.",
+        "D04-G08: Under a 50,000-job backlog from Tenant A, Tenant B receives bounded ClaimWork dispatch within 2 claim cycles via cadelora.tenant_dispatch_deficits DRR weights."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g08/result.json"
     },
     {
       "id": "D04-G09",
-      "name": "QuotaGuard 402 Hard Cap, Zero-Charge & 70/85/95% Alerts",
+      "name": "RunBudget 402 Hard Cap, Zero-Charge & 70/85/95% Alerts",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + Redis 7 (4379) + PG 18 + NATS + Mailpit (4025)",
+      "env_requirement": "cadelora-api + Redis 7 (4379) + PG 18 + NATS + Mailpit (4025)",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["00", "42", "45", "74"],
       "observations_chapter": "91",
       "required_observations": [
         "D04-G09: Exceeding Free-tier 150,000 worker-seconds triggers 402 QUOTA_HARD_CAP_REACHED on AdmitJob and throttles ClaimWork while CancelJob, billing portal, and exports return 200 OK.",
-        "D04-G09: Crashed/reaped attempts record billable_units=0 (system_error_free) in tb.usage_events, and 70/85/95% + 3x spike alerts deliver idempotently into Mailpit 4025."
+        "D04-G09: Crashed/reaped attempts record billable_units=0 (system_error_free) in cadelora.usage_events, and 70/85/95% + 3x spike alerts deliver idempotently into Mailpit 4025."
       ],
       "evidence": [],
       "future_evidence_path": "evidence/day-04/d04-g09/result.json"
@@ -154,7 +154,7 @@
       "id": "D04-G10",
       "name": "Stripe Checkout/Tax/Portal, Monotonic Webhooks & 7-Day Dunning",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + taskbrae-scheduler + stripe-mock (4111) + Mailpit (4025)",
+      "env_requirement": "cadelora-api + cadelora-scheduler + stripe-mock (4111) + Mailpit (4025)",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["10", "35", "44", "62"],
@@ -170,13 +170,13 @@
       "id": "D04-G11",
       "name": "Go-Live Ops: Email Outbox, 15m Break-Glass, /status & GDPR Erasure",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + PG 18 + Redis 7 + MinIO + NATS + Mailpit",
+      "env_requirement": "cadelora-api + PG 18 + Redis 7 + MinIO + NATS + Mailpit",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["36", "45", "50", "62"],
       "observations_chapter": "91",
       "required_observations": [
-        "D04-G11: Verification and dunning emails dispatch strictly via tb.outbox_events to NATS/Mailpit with zero OTP echo in HTTP responses; GET /status returns live component health.",
+        "D04-G11: Verification and dunning emails dispatch strictly via cadelora.outbox_events to NATS/Mailpit with zero OTP echo in HTTP responses; GET /status returns live component health.",
         "D04-G11: 15-minute break-glass (reason >= 12 chars + MFA) enforces 403 BREAKGLASS_READ_ONLY on writes and writes dual logs to customer /settings/audit; GDPR erasure purges Redis/MinIO/PG while keeping 7-year anonymized tax refs."
       ],
       "evidence": [],
@@ -186,7 +186,7 @@
       "id": "D04-G12",
       "name": "DST Schedules, 10k Batches, MinIO Artifacts & HTTP/gRPC/SDK Parity",
       "category": "local_standalone",
-      "env_requirement": "taskbrae-api + scheduler + MinIO (4900) + Go/Python/TS SDK harnesses",
+      "env_requirement": "cadelora-api + scheduler + MinIO (4900) + Go/Python/TS SDK harnesses",
       "blocking": true,
       "status": "not_run",
       "owning_chapters": ["11", "32", "43", "64", "65", "67", "68"],

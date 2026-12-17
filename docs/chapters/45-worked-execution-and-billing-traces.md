@@ -2,20 +2,20 @@
 
 This chapter walks through seven end-to-end operational and failure traces across Cadelora's PostgreSQL 18, Redis 7, MinIO, NATS, `stripe-mock`, and synthetic effect-sink boundaries. Every trace identifies exact rows mutated, HTTP/gRPC codes returned, and zero-charge or isolation guarantees enforced.
 
-## 1. Trace A: `QuotaGuard` `402` Hard Cap Stops Runaway Retry Loop
+## 1. Trace A: `RunBudget` `402` Hard Cap Stops Runaway Retry Loop
 
 - **Actor:** Org `org_acme` on `Free` plan (`included_units_month = 150000` worker-seconds = `2,500` worker-minutes, `max_concurrency = 1`, `cap_mode = 'hard_cap'`).
 - **Trigger:** An engineer deploys a broken webhook consumer that throws transient errors, burning `150,000` worker-seconds over 4 hours.
-1. At `70%` (`105,000` sec), `85%` (`127,500` sec), and `95%` (`142,500` sec), `UsageRecorder` sets `alert_70_sent_at`, `alert_85_sent_at`, `alert_95_sent_at` in `tb.usage_rollups` and commits `tb.outbox_events` -> NATS -> `Mailpit` (`:4025`) notifications.
+1. At `70%` (`105,000` sec), `85%` (`127,500` sec), and `95%` (`142,500` sec), `UsageRecorder` sets `alert_70_sent_at`, `alert_85_sent_at`, `alert_95_sent_at` in `cadelora.usage_rollups` and commits `cadelora.outbox_events` -> NATS -> `Mailpit` (`:4025`) notifications.
 2. When hourly burn spikes `>3x` baseline, `spike_alert_sent_at` triggers an immediate anomaly warning email.
-3. On the next `AdmitJob` call (once `tb:usage:org_acme:2026-11 >= 150000`), `QuotaGuard.ReserveExecutionSlot` returns `-1` (`ErrQuotaHardCapReached`).
+3. On the next `AdmitJob` call (once `tb:usage:org_acme:2026-11 >= 150000`), `RunBudget.ReserveExecutionSlot` returns `-1` (`ErrQuotaHardCapReached`).
 4. HTTP API responds immediately with **`402 Payment Required`** (`error.code = "QUOTA_HARD_CAP_REACHED"`, `upgrade_url = "/billing?action=upgrade&target=pro"`). Zero new jobs are admitted or dispatched, bounding worst-case Free-tier infra COGS to `$0.63/mo`.
 5. Meanwhile, the engineer still calls `CancelJob` on a queued job (`200 OK`), exports dead-letter diagnostics (`GET /api/v1/exports/dead-letters`, `200 OK`), and upgrades to `Pro` via Stripe Checkout.
 
 ## 2. Trace B: Stale Worker Lease Rejected by API and Effect Sink (`:19094`)
 
 - **Trigger:** Worker `W1` holds `attempt_id = A1` with `fencing_token = 104`, pauses for `45s` (`lease_expires_at = T+30s`), and then attempts to mutate the synthetic effect sink (`:19094`) and call `CompleteAttempt`.
-1. At `T+35s`, `taskbrae-scheduler` reaps `A1` (`state = 'expired'`), releases `tb.attempt_capacity_slots`, logs `tb.usage_events (billable_units = 0, billed_reason = 'system_error_free')`, and transitions `J1` to `retry_wait` -> `queued`.
+1. At `T+35s`, `cadelora-scheduler` reaps `A1` (`state = 'expired'`), releases `cadelora.attempt_capacity_slots`, logs `cadelora.usage_events (billable_units = 0, billed_reason = 'system_error_free')`, and transitions `J1` to `retry_wait` -> `queued`.
 2. At `T+36s`, Worker `W2` claims `A2` (`fencing_token = 105`), calls `StartAttempt`, and invokes `POST http://127.0.0.1:19094/effects` with `X-Cadelora-Fence: 105` and `X-Effect-Key: eff_j1`. Sink stores `highest_fence = 105` and returns `200 OK`.
 3. At `T+45s`, `W1` wakes up and sends `POST http://127.0.0.1:19094/effects` with `X-Cadelora-Fence: 104` and `X-Effect-Key: eff_j1`. Sink detects `104 < 105` and rejects with **`409 STALE_FENCING_TOKEN`**.
 4. `W1` then calls gRPC `CompleteAttempt(A1, fencing_token = 104)`. API executes conditional SQL update `WHERE attempt_id = A1 AND fencing_token = 104 AND state = 'running'`, matches `0` rows, and returns `ABORTED` (`STALE_FENCING_TOKEN`). `W1` exits cleanly without corrupting `J1`'s succeeded result from `W2`.
@@ -23,15 +23,15 @@ This chapter walks through seven end-to-end operational and failure traces acros
 ## 3. Trace C: Out-of-Order Stripe Webhook & 7-Day Dunning Recovery
 
 - **Trigger:** Stripe experiences a network retry delivering `invoice.paid` (`created = 1795000200`) before an older `invoice.payment_failed` (`created = 1795000100`).
-1. `POST /api/v1/webhooks/stripe` verifies raw-body HMAC signature (`<= 300s`) for `invoice.paid`, inserts `tb.billing_webhook_events (outcome = 'APPLIED')`, sets `tb.subscriptions.entitlement_state = 'ACTIVE'`, `last_stripe_event_ts = 1795000200`, and hydrates Redis quotas to `Pro` (`25,000` worker-min, `10` slots).
+1. `POST /api/v1/webhooks/stripe` verifies raw-body HMAC signature (`<= 300s`) for `invoice.paid`, inserts `cadelora.billing_webhook_events (outcome = 'APPLIED')`, sets `cadelora.subscriptions.entitlement_state = 'ACTIVE'`, `last_stripe_event_ts = 1795000200`, and hydrates Redis quotas to `Pro` (`25,000` worker-min, `10` slots).
 2. Ten seconds later, delayed `invoice.payment_failed` (`created = 1795000100`) arrives.
-3. Handler verifies signature, locks `tb.subscriptions`, compares `1795000100 < 1795000200`, inserts `tb.billing_webhook_events (outcome = 'IGNORED_STALE')`, and returns `200 OK` without regressing the active `Pro` subscription to `PAST_DUE_GRACE`.
+3. Handler verifies signature, locks `cadelora.subscriptions`, compares `1795000100 < 1795000200`, inserts `cadelora.billing_webhook_events (outcome = 'IGNORED_STALE')`, and returns `200 OK` without regressing the active `Pro` subscription to `PAST_DUE_GRACE`.
 
 ## 4. Trace D: 15-Minute Dual-Logged Support Break-Glass Audit Visibility
 
 - **Trigger:** Customer reports a stuck schedule occurrence; support engineer `op_77` requests temporary read-only diagnostic access.
 1. `op_77` completes hardware/TOTP MFA and posts `POST /api/v1/admin/breakglass` with `{ "org_id": "...", "reason": "Investigate DST schedule occurrence mismatch ticket #4819" }`.
-2. API validates `len(reason) >= 12`, mints a 15-minute `tb_audit_ro`-scoped token (`expires_at = now() + 15m`), and atomically inserts rows into both `tb.operator_audit_events` and `tb.audit_events`.
+2. API validates `len(reason) >= 12`, mints a 15-minute `cadelora_audit_ro`-scoped token (`expires_at = now() + 15m`), and atomically inserts rows into both `cadelora.operator_audit_events` and `cadelora.audit_events`.
 3. If `op_77` attempts any write (`POST /jobs`, `POST /billing/portal`, `POST /orgs/me/erasure-request`), middleware rejects with **`403 BREAKGLASS_READ_ONLY`**.
 4. Customer immediately sees `support.breakglass.started` with `op_77`, reason text, and expiry timestamp inside `/settings/audit`.
 
@@ -40,21 +40,21 @@ This chapter walks through seven end-to-end operational and failure traces acros
 - **Trigger:** Org owner passes step-up WebAuthn UV check and calls `POST /api/v1/orgs/me/erasure-request`.
 1. API deletes all org sessions, API keys, and worker tokens from Redis (`:4379`).
 2. Purges all objects under `artifacts/{org_id}/` in MinIO (`:4900`).
-3. Cancels active Stripe subscription, nulls `tb.job_payloads.inline_bytes`, `tb.attempt_results.inline_output`, user credentials/passkeys, and anonymizes `tb.billing_customers.billing_email` to `erased-<org_id>@redacted.invalid`.
-4. Retains opaque `stripe_customer_id`, `billing_country`, `currency`, and anonymized `tb.usage_events` counts for 7-year tax compliance, emitting `email.erasure_receipt` with `receipt_sha256` to `tb.outbox_events`.
+3. Cancels active Stripe subscription, nulls `cadelora.job_payloads.inline_bytes`, `cadelora.attempt_results.inline_output`, user credentials/passkeys, and anonymizes `cadelora.billing_customers.billing_email` to `erased-<org_id>@redacted.invalid`.
+4. Retains opaque `stripe_customer_id`, `billing_country`, `currency`, and anonymized `cadelora.usage_events` counts for 7-year tax compliance, emitting `email.erasure_receipt` with `receipt_sha256` to `cadelora.outbox_events`.
 
 ## 6. Trace F: Claim Recovery Across Transport Drop Without Capacity Leak
 
 - **Trigger:** Worker `W3` calls `ClaimWork(claim_request_id = CR_91, max_count = 2)`, API commits `A10` (`fencing_token = 201`), then TCP resets before `W3` reads the gRPC frame.
 1. `W3` retries `ClaimWork(claim_request_id = CR_91)` after `4` seconds.
-2. API queries `tb.claim_requests WHERE claim_request_id = CR_91`, finds `assignment_ids = [A10]`, checks `A10.lease_expires_at > now()`, and returns `A10` with `validity = "VALID"`.
-3. `tb.tenant_capacity.in_flight_count` remains `1` (never incremented to `2`), and `W3` proceeds cleanly to `StartAttempt(A10, 201)`.
+2. API queries `cadelora.claim_requests WHERE claim_request_id = CR_91`, finds `assignment_ids = [A10]`, checks `A10.lease_expires_at > now()`, and returns `A10` with `validity = "VALID"`.
+3. `cadelora.tenant_capacity.in_flight_count` remains `1` (never incremented to `2`), and `W3` proceeds cleanly to `StartAttempt(A10, 201)`.
 
 ## 7. Trace G: 10,000-Member Batch Partial Failure & Resumable Cancellation
 - **Trigger:** Org admits `B_500` with `10,000` invoice jobs; `4,200` succeed, `5` hit `dead_lettered`, `5,795` remain `queued`/`running`, and operator calls `CancelBatch(B_500)`.
 1. `POST /batches/B_500/cancel` returns `202 Accepted` in `12ms`, setting `cancel_requested = true, state = 'cancelling'`.
-2. `taskbrae-scheduler` runs 24 consecutive `250`-member sweep passes, transitioning queued members to `cancelled` (`cancelled_free`, `0` billable units) and setting `cancel_requested` on running members.
-3. Once `queued_count + running_count == 0`, `tb.batches` closes cleanly, retaining the `4,200` succeeded outputs and `5` dead-letter diagnostics for targeted redrive.
+2. `cadelora-scheduler` runs 24 consecutive `250`-member sweep passes, transitioning queued members to `cancelled` (`cancelled_free`, `0` billable units) and setting `cancel_requested` on running members.
+3. Once `queued_count + running_count == 0`, `cadelora.batches` closes cleanly, retaining the `4,200` succeeded outputs and `5` dead-letter diagnostics for targeted redrive.
 
 ## 8. Deterministic Trace Simulation & Invariant Verifier (`internal/application/trace_verifier_test.go`)
 The integration test suite below executes all seven operational traces (`Trace A` through `Trace G`) against deterministic clock and state assertions, verifying zero capacity leaks, zero stale-fence double writes, monotonic Stripe webhook event ordering, and zero-charge fairness on cancelled/reaped runs:
@@ -257,7 +257,7 @@ func (h *SimulatedTraceHarness) ExecuteGDPRErasure(orgID string) {
 func TestAllSevenOperationalTraces(t *testing.T) {
 	h := NewSimulatedTraceHarness()
 
-	// Trace A: QuotaGuard 402 Hard Cap & 70/85/95% alerts
+	// Trace A: RunBudget 402 Hard Cap & 70/85/95% alerts
 	if err := h.AdmitAndConsume("job_1", 105000, false); err != nil || !h.alert70Sent {
 		t.Fatalf("expected 70%% alert at 105,000s, err=%v", err)
 	}

@@ -16,7 +16,7 @@ During blueprint authoring, every gate remains **`status: "not_run"`** with **`e
 | `D04-G06` | `local_standalone` | Idempotent Admission, Claim Recovery & Capacity Conservation | `10, 30, 40` | `evidence/day-04/d04-g06/result.json` |
 | `D04-G07` | `local_standalone` | Monotonic Lease Fencing, Reaper & Synthetic Effect Sink (`:19094`) | `10, 41, 45, 75` | `evidence/day-04/d04-g07/result.json` |
 | `D04-G08` | `local_standalone` | Cancellation Race Arbitration & Weighted DRR Fairness | `10, 11, 40, 41` | `evidence/day-04/d04-g08/result.json` |
-| `D04-G09` | `local_standalone` | `QuotaGuard` `402` Hard Cap, Zero-Charge & 70/85/95% Alerts | `00, 42, 45, 74` | `evidence/day-04/d04-g09/result.json` |
+| `D04-G09` | `local_standalone` | `RunBudget` `402` Hard Cap, Zero-Charge & 70/85/95% Alerts | `00, 42, 45, 74` | `evidence/day-04/d04-g09/result.json` |
 | `D04-G10` | `local_standalone` | Stripe Checkout/Tax/Portal, Monotonic Webhooks & 7-Day Dunning | `10, 35, 44, 62` | `evidence/day-04/d04-g10/result.json` |
 | `D04-G11` | `local_standalone` | Go-Live Ops: Email Outbox, 15m Break-Glass, `/status` & GDPR Erasure | `36, 45, 50, 62` | `evidence/day-04/d04-g11/result.json` |
 | `D04-G12` | `local_standalone` | DST Schedules, 10k Batches, MinIO Artifacts & HTTP/gRPC/SDK Parity | `11, 32, 43, 64, 65, 67, 68` | `evidence/day-04/d04-g12/result.json` |
@@ -28,17 +28,17 @@ During blueprint authoring, every gate remains **`status: "not_run"`** with **`e
 
 ### `D04-G01` through `D04-G04` (Infrastructure, Migrations, Isolation & Identity)
 - **`D04-G01` Pass Condition:** `docker compose -f infra/compose.yaml up -d --wait` plus API (`8090`/`18090`), Scheduler, Worker, Console (`5174`), and `effect-sink` (`19094`) pass health checks with `requires_days: []`. **Forbidden:** Starting sibling Day services or stubbing Postgres/Redis.
-- **`D04-G02` Pass Condition:** `taskbrae-admin migrate up` installs `0001..0008` once; modifying any applied SQL file aborts boot with `MIGRATION_CHECKSUM_MISMATCH`. **Forbidden:** Silently ignoring altered migrations.
-- **`D04-G03` Pass Condition:** `tb_api`, `tb_scheduler`, `tb_billing`, `tb_audit_ro` have `NOBYPASSRLS`, fail DDL, and return `0` rows without `SET LOCAL app.current_org_id`; workers hold zero PG DSNs. **Forbidden:** Connecting runtime services as `postgres` superuser.
+- **`D04-G02` Pass Condition:** `cadelora-admin migrate up` installs `0001..0008` once; modifying any applied SQL file aborts boot with `MIGRATION_CHECKSUM_MISMATCH`. **Forbidden:** Silently ignoring altered migrations.
+- **`D04-G03` Pass Condition:** `cadelora_api`, `cadelora_scheduler`, `cadelora_billing`, `cadelora_audit_ro` have `NOBYPASSRLS`, fail DDL, and return `0` rows without `SET LOCAL app.current_org_id`; workers hold zero PG DSNs. **Forbidden:** Connecting runtime services as `postgres` superuser.
 - **`D04-G04` Pass Condition:** Concurrent last-owner demotions serialize via `FOR UPDATE` (`409 LAST_ADMIN_REQUIRED`); restarted worker allocates new `instance_id` via Ed25519 signature and cannot claim old leases. **Forbidden:** Inheriting prior worker sessions on restart.
 
 ### `D04-G05` through `D04-G08` (Grants, Idempotency, Fencing & Fairness)
-- **`D04-G05` Pass Condition:** Empty `tb.worker_grants` yields `0` claims; revoked grant stops claims immediately; paused queue admits without dispatching; held tenant returns `409 TENANT_HELD`. **Forbidden:** Treating empty grants as wildcard access.
+- **`D04-G05` Pass Condition:** Empty `cadelora.worker_grants` yields `0` claims; revoked grant stops claims immediately; paused queue admits without dispatching; held tenant returns `409 TENANT_HELD`. **Forbidden:** Treating empty grants as wildcard access.
 - **`D04-G06` Pass Condition:** Duplicate `Idempotency-Key` with same payload returns original receipt; altered payload returns `409 IDEMPOTENCY_KEY_CONFLICT`; `claim_request_id` retry recovers original assignment with zero slot leak. **Forbidden:** Allocating a second attempt on network retry.
 - **`D04-G07` Pass Condition:** Stale attempt `F` rejected by `effect-sink` (`409 STALE_FENCING_TOKEN`) and `CompleteAttempt` (`ABORTED`); dropped reply under `non_idempotent_block_unknown` enters `dead_lettered` (`effect_status = 'unknown'`). **Forbidden:** Blindly replaying uncertain non-idempotent side effects.
 - **`D04-G08` Pass Condition:** `CancelJob` racing completion resolves deterministically without batch counter drift; Tenant B receives dispatch within 2 claim cycles despite 50,000 Tenant A jobs. **Forbidden:** Unbounded FIFO starvation under `SKIP LOCKED`.
 
-### `D04-G09` through `D04-G12` (`QuotaGuard` `P0-C3`, Stripe Billing, Go-Live Ops & Protocols)
+### `D04-G09` through `D04-G12` (`RunBudget` `P0-C3`, Stripe Billing, Go-Live Ops & Protocols)
 - **`D04-G09` Pass Condition:** Free workspace hitting `150,000` worker-seconds receives `402 QUOTA_HARD_CAP_REACHED` while `CancelJob`, portal, and exports stay `200 OK`; system errors log `billable_units = 0` (`system_error_free`); 70/85/95% + 3x spike alerts land in `Mailpit`. **Forbidden:** Charging customers for worker crashes or paywalling exports/cancellations.
 - **`D04-G10` Pass Condition:** Checkout uses server-mapped `price_id`, `automatic_tax`, `tax_id_collection`, and `txcd_10103001`; `success_url` alone never upgrades `plan_tier`; stale webhook logs `IGNORED_STALE`; 7-day grace runs Day 1/3/5/7 dunning -> `RESTRICTED_DOWNGRADED`. **Forbidden:** Accepting client `price_id` or regressing state on out-of-order webhooks.
 - **`D04-G11` Pass Condition:** Outbox -> NATS -> Mailpit delivers verification/dunning with zero OTP in HTTP bodies; `GET /status` reports live health; 15m break-glass (`reason >= 12`) enforces `403` on writes and dual-logs to `/settings/audit`; GDPR cascade purges Redis/MinIO/PG and keeps 7yr anonymized tax ref. **Forbidden:** Silent support impersonation or leaving orphan S3 objects after erasure.
@@ -62,11 +62,11 @@ Every executed gate writes a structured JSON artifact conforming to `Implementat
   "reviewer": null,
   "source_commit": null,
   "evidence": [],
-  "notes": "Blueprint authoring stage only; QuotaGuard 402 and Mailpit threshold assertions remain unexecuted."
+  "notes": "Blueprint authoring stage only; RunBudget 402 and Mailpit threshold assertions remain unexecuted."
 }
 ```
 
-## 4. Production Gate Runner & Evidence Validator (`cmd/taskbrae-admin/gate_runner.go`)
+## 4. Production Gate Runner & Evidence Validator (`cmd/cadelora-admin/gate_runner.go`)
 The Go verification runner below executes each local standalone (`D04-G01..D04-G12`) and environment-gated (`D04-G13..D04-G15`) check when the application repository is built, writing schema-validated evidence records under `evidence/day-04/` and enforcing zero credential leakage in evidence files:
 ```go
 package main

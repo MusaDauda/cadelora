@@ -12,7 +12,7 @@ function fixDefaultCard(f,label){
  fixDefaultCard(f,'DEFAULT STORAGE PROVIDER');
  var tb=topAncestor(findText(f,'PROVIDER',true),f);
  var confs=[];
- tb.children.slice().forEach(function(c){
+ cadelora.children.slice().forEach(function(c){
   if(c.type==='FRAME'&&(c.name.indexOf('v3btn/Test connection')===0||c.name.indexOf('v3btn/Set as default')===0)){c.remove();return;}
   if(c.type==='FRAME'&&c.width===101&&c.height===26&&c.children.some(function(k){return k.type==='TEXT'&&k.characters==='Default';})){c.remove();return;}
   if(c.type==='FRAME'&&c.name.indexOf('v3btn/Configure')===0){c.x=1048;confs.push(c);}
@@ -41,7 +41,7 @@ function fixDefaultCard(f,label){
  var s2=findText(f,'Same price on every provider. Storage is $0.50 per GiB-month · egress $0.15 per GB.',true); if(s2)s2.characters='Same price on every provider.';
  var tb=topAncestor(findText(f,'PROVIDER',true),f);
  var confs=[];
- tb.children.slice().forEach(function(c){
+ cadelora.children.slice().forEach(function(c){
   if(c.type==='TEXT'&&c.characters==='YOUR PRICE'){c.remove();return;}
   if(c.type==='TEXT'&&c.characters==='$0.24/hr'){c.remove();return;}
   if(c.type==='FRAME'&&(c.name.indexOf('v3btn/Set as default')===0)){c.remove();return;}

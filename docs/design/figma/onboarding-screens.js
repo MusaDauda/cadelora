@@ -87,7 +87,7 @@ function build011() {
     textH: 20
   });
   var secret = frame(c, "Secret", 28, 362, 544, 40, { fill: A.panel, stroke: A.hair, r: 9 });
-  txt(secret, "tb_live_9f2k7x4n8p1q3r5t7v9w2y4z6b8d0c1a", 14, 12, { size: 11.5, mono: true, color: A.ink2 });
+  txt(secret, "cdlr_live_9f2k7x4n8p1q3r5t7v9w2y4z6b8d0c1a", 14, 12, { size: 11.5, mono: true, color: A.ink2 });
   txt(secret, "Copy", 0, 12, { size: 12, style: "Medium", color: A.ink2, w: 60, align: "RIGHT" }).x = 470;
   txt(c, "Test it in your terminal", 28, 426, { size: 13, style: "Medium", color: A.ink });
   codeBlock(c, 28, 450, 544, 88, [
@@ -131,7 +131,7 @@ function build013() {
   txt(c, "1 · RUN THE WORKER", 28, 146, { size: 10, style: "Semi Bold", color: A.muted, ls: 0.9 });
   codeBlock(c, 28, 168, 544, 128, [
     "docker run -d \\",
-    "  -e CADELORA_TOKEN=tb_live_9f2k…c1a \\",
+    "  -e CADELORA_TOKEN=cdlr_live_9f2k…c1a \\",
     "  -e CADELORA_WORKER_POOL=default \\",
     "  ghcr.io/cadelora/worker:latest"
   ], { size: 11.5, lh: 22 });

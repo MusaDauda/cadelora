@@ -14,7 +14,7 @@ Cadelora should **not** become a fleet of microservices now. It should stay a **
 
 Concretely:
 
-1. **Keep the transactional core in one codebase, one PostgreSQL database, and one primary writer.** Jobs, attempts, leases, monotonic fencing tokens, DRR deficits, `QuotaGuard` admission, the effect ledger, and `usage_events` are a single consistency domain. Splitting any of them across a network boundary converts one ACID transaction into a distributed-consistency problem and puts Cadelora's differentiators at risk. This matches the current repo: `taskbrae-api` + `taskbrae-scheduler` (same `tb` schema, separate least-privilege roles) + `taskbrae-worker` (zero DB DSN) + `taskbrae-admin` (migrations/ops). **[V repo; I recommendation]**
+1. **Keep the transactional core in one codebase, one PostgreSQL database, and one primary writer.** Jobs, attempts, leases, monotonic fencing tokens, DRR deficits, `RunBudget` admission, the effect ledger, and `usage_events` are a single consistency domain. Splitting any of them across a network boundary converts one ACID transaction into a distributed-consistency problem and puts Cadelora's differentiators at risk. This matches the current repo: `cadelora-api` + `cadelora-scheduler` (same `tb` schema, separate least-privilege roles) + `cadelora-worker` (zero DB DSN) + `cadelora-admin` (migrations/ops). **[V repo; I recommendation]**
 2. **Use "schema-per-module, one writer per schema" inside one PostgreSQL cluster as the default data model.** Enforce `FORCE ROW LEVEL SECURITY`, connect request paths with non-`BYPASSRLS` roles, and scope tenant context with `SET LOCAL` / `set_config(..., true)` inside each transaction. Move a module to its own database only when it earns it. **[V PostgreSQL/OWASP; I recommendation]**
 3. **Integrate asynchronously through a transactional outbox → NATS JetStream → idempotent consumers.** NATS is already in the stack. Do not add Kafka/MSK until there is a concrete need for long retention/replay, stream processing, or a connector ecosystem. Do not use SQS FIFO as a global event bus. **[V NATS/Kafka/SQS docs; I recommendation]**
 4. **Split at the edges first.** The best early extraction candidates are **notifications/webhooks delivery**, **sandbox-controller** (provider lifecycle, TTL, cost, short-lived runtime tokens), and **ai-gateway** (LLM provider keys, egress, rate limits, model routing). Identity/SSO, billing/Stripe state machine, artifacts, audit/evidence, and portal stay as modules (or go to a managed IdP for identity) until triggers fire. **[I]**
@@ -34,7 +34,7 @@ Status legend: **Recommended** = do now; **Alternative** = valid under condition
 |---|---|---|---|---|---|
 | 1 | Overall architecture | Modular monolith control plane with process-level separation (api, scheduler, worker, admin) | **Recommended** | Fowler: successful microservice stories started as monoliths; built-from-scratch microservices often end in trouble. Segment (140+ → 1 service), Prime Video (→ monolith, ~90% cost cut), Istio (istiod consolidation). AWS whitepaper itself says decide case-by-case. | Team > ~30–40 engineers, or >8–10 independently deployed units, or conflicting scaling/deploy cadences. |
 | 2 | Full microservices per bounded context now | **Avoid** | Cadelora's core invariants are transaction-bound; decomposition would add distributed sagas to the hottest path and multiply operational load for an early-stage team. | When org structure forces independent ownership and platform team exists. |
-| 3 | Core transactional domain (jobs, attempts, leases, fencing, DRR, QuotaGuard, effect ledger, usage) | Single codebase, single Postgres `tb` schema, one writer per table; `api` + `scheduler` are separate processes sharing the schema via roles | **Recommended** | Fencing monotonicity, effect-ledger certainty, quota admission and DRR ordering must be decided atomically; no 2PC. | Never split this domain; split only surrounding contexts. |
+| 3 | Core transactional domain (jobs, attempts, leases, fencing, DRR, RunBudget, effect ledger, usage) | Single codebase, single Postgres `tb` schema, one writer per table; `api` + `scheduler` are separate processes sharing the schema via roles | **Recommended** | Fencing monotonicity, effect-ledger certainty, quota admission and DRR ordering must be decided atomically; no 2PC. | Never split this domain; split only surrounding contexts. |
 | 4 | Data ownership | Schema-per-module in one Postgres cluster; least-privilege roles; `FORCE RLS`; no cross-schema writes | **Recommended** | Preserves ACID where needed while creating clean extraction seams. PostgreSQL RLS + OWASP multi-tenant guidance. | When a module has separate compliance/scaling/lifecycle needs. |
 | 5 | Database-per-service for every service | **Alternative** (later, for earned contexts) | Real cost: joins become API composition, transactions become sagas, and each DB needs its own RLS/backup/observability. microservices.io "Database per service" lists the forcing constraints. | Billing/finance isolation, identity, audit WORM, or a service with radically different storage needs. |
 | 6 | Shared writable tables across services / shared DB role | **Avoid** | microservices.io "Shared database" pattern's forces show the coupling: schema changes become cross-team breaking changes; no independent deployability. | Never. |
@@ -53,7 +53,7 @@ Status legend: **Recommended** = do now; **Alternative** = valid under condition
 | 19 | Per-tenant cluster for all tenants | **Avoid** now; **Alternative** for regulated/enterprise | EKS hard multi-tenancy (cluster per tenant) is strong but expensive, slow to provision, and operationally unwieldy at many tenants. Use pool model first, silo/cell for enterprise. | Enterprise contract requires dedicated infrastructure/data residency. |
 | 20 | Multi-tenant data isolation | `FORCE RLS` + non-`BYPASSRLS` request role + `SET LOCAL` per transaction + tenant-aware async + tenant-scoped cache keys + CI isolation tests | **Recommended** | PostgreSQL: superusers/`BYPASSRLS` always bypass RLS; owners bypass unless `FORCE`. OWASP multi-tenant cheat sheet: scope tenant context to the transaction; shared queue is not a tenant boundary. | Add per-tenant schema/DB/cluster for regulated tenants. |
 | 21 | Identity | Keep auth/OAuth/MCP/PATs in `api` for now; consider managed IdP (WorkOS/Keycloak/etc.) or separate identity service when enterprise SSO/SCIM lands | **Recommended now / Alternative later** | Identity has a different compliance/security lifecycle and enterprise buyers demand SSO/SCIM; but splitting early creates token/org-id migration pain. | First enterprise SSO/SCIM requirement, or >1 product surface sharing identity. |
-| 22 | Billing | Keep Stripe state machine in `api`/`scheduler` with `tb_billing` role; split later; publish entitlement snapshots; keep enforcement in core | **Recommended now / Alternative later** | Stripe webhooks + subscription state need their own dedup/outbox; entitlement checks at job admission must be local and fast. | Finance/audit isolation, multi-product billing, or PCI/contractual separation. |
+| 22 | Billing | Keep Stripe state machine in `api`/`scheduler` with `cadelora_billing` role; split later; publish entitlement snapshots; keep enforcement in core | **Recommended now / Alternative later** | Stripe webhooks + subscription state need their own dedup/outbox; entitlement checks at job admission must be local and fast. | Finance/audit isolation, multi-product billing, or PCI/contractual separation. |
 | 23 | Notifications/webhooks | Extract a delivery worker consuming outbox/NATS events | **Recommended (early)** | I/O-bound, flaky external dependencies (email/SMTP/webhooks), easy to isolate, naturally async. | Extract in first 3–6 months. |
 | 24 | Sandbox controller | Separate deployable owning provider registry/routing, TTL, cost estimates, runtime tokens | **Recommended (early)** | External provider calls, credentials isolation, independent scaling, long-running lifecycle; workers only receive scoped runtime tokens. | Extract in first 3–6 months if sandboxes are live/critical. |
 | 25 | AI gateway | Separate stateless deployable (or strict module) for LLM provider routing/keys/egress/rate limits; tool execution stays in core with delegated identity | **Recommended** | Model/vendor churn, key isolation, egress policy, and cost accounting differ from the control plane; stateless horizontal scaling. | Extract when >1 provider or external LLM traffic is live. |
@@ -62,7 +62,7 @@ Status legend: **Recommended** = do now; **Alternative** = valid under condition
 | 28 | Portal/status | Read-only module/projection now; split only for external traffic isolation/white-label | **Alternative** | Low complexity, read-mostly; separate service adds little early. | External portal traffic or white-label enterprise. |
 | 29 | Contract testing & schema evolution | Pact/consumer-driven contracts for sync APIs; `buf breaking` for protobuf; OpenAPI diff; versioned event envelope; expand/contract | **Recommended** | Pact: contract tests catch integration breakage; Confluent compatibility modes (BACKWARD/FORWARD/FULL/TRANSITIVE) show the discipline needed; Debezium/microservices.io outbox. | Add schema registry when >3 services or event count grows. |
 | 30 | Observability | OpenTelemetry traces/metrics/logs from day one; W3C trace context across HTTP/gRPC/NATS; tenant/job/attempt/fence attributes (no PII/secrets) | **Recommended** | OTel is the vendor-neutral standard; distributed tracing is essential once >1 process; Cadelora already has otel-collector. | Tail sampling/backend choice as volume grows. |
-| 31 | Migrations | Migration Job (`tb_migrator`), advisory lock, expand/contract, online dual-write/read-cutover/write-cutover/cleanup for large tables | **Recommended** | Stripe's 4-step online migration pattern; GitHub's "no big-bang migrations" practice. | Data-volume thresholds; online migration tooling. |
+| 31 | Migrations | Migration Job (`cadelora_migrator`), advisory lock, expand/contract, online dual-write/read-cutover/write-cutover/cleanup for large tables | **Recommended** | Stripe's 4-step online migration pattern; GitHub's "no big-bang migrations" practice. | Data-volume thresholds; online migration tooling. |
 | 32 | Enterprise topology | Pool model now; cell/silo (dedicated DB/schema or cluster/account) only for enterprise/regulatory | **Alternative** | Temporal Cloud runs cells (own AWS account/VPC/EKS per cell) for blast-radius isolation; EKS hard multi-tenancy is strong but costly. | First enterprise data-residency/dedicated-infra contract. |
 
 ---
@@ -72,12 +72,12 @@ Status legend: **Recommended** = do now; **Alternative** = valid under condition
 From the repo (not web):
 
 - **Runtime binaries (ch. 20):**
-  - `cmd/taskbrae-api` — HTTP `:8090`, gRPC `:18090`, SSE, Auth/SSO, Stripe Checkout/Portal/Webhooks, `QuotaGuard`, worker control RPCs, `/status`, MCP/OAuth/AI tool registry; DB roles `tb_api`, `tb_billing`, `tb_audit_ro`.
-  - `cmd/taskbrae-scheduler` — delayed promotion, recurrence, batch cancel, lease reaper, Stripe reconciler, outbox NATS publisher; roles `tb_scheduler`, `tb_billing`; private VPC only.
-  - `cmd/taskbrae-worker` — pulls assignments over `WorkerService` gRPC, runs handlers, reports effect evidence; **no DB DSN, no Redis password, no Stripe key**.
-  - `cmd/taskbrae-admin` — forward-only migrations, `control_epoch` rotation, projection repair, GDPR erasure CLI; `tb_migrator` / `tb_api`.
-- **Data/infra (ARCHITECTURE.md, ch. 81):** PostgreSQL 18 schema `tb` with `FORCE RLS`; Redis 7 for QuotaGuard/concurrency/session revocation; NATS JetStream for outbox email/quota/GDPR fan-out; MinIO/local + provider-neutral `ArtifactStore`; `SandboxProvider` registry (Archil, Modal, Fly, E2B, Kubernetes/custom); Stripe state machine; OTel collector; EKS with PSS `restricted`, default-deny `NetworkPolicy`, PDBs, HTTP+gRPC ALB, worker pods blocked at CNI from RDS/Redis/IMDS.
-- **Architecture invariants (ARCHITECTURE.md):** zero worker DB credentials; pre-dispatch COGS enforcement; standalone bootability; one tool contract + AI edge isolation; provider-neutral artifact custody; effect ledger/fencing/DRR/QuotaGuard as product proof surfaces; multi-tenant isolation via `WithOrgTx` + `FORCE RLS`.
+  - `cmd/cadelora-api` — HTTP `:8090`, gRPC `:18090`, SSE, Auth/SSO, Stripe Checkout/Portal/Webhooks, `RunBudget`, worker control RPCs, `/status`, MCP/OAuth/AI tool registry; DB roles `cadelora_api`, `cadelora_billing`, `cadelora_audit_ro`.
+  - `cmd/cadelora-scheduler` — delayed promotion, recurrence, batch cancel, lease reaper, Stripe reconciler, outbox NATS publisher; roles `cadelora_scheduler`, `cadelora_billing`; private VPC only.
+  - `cmd/cadelora-worker` — pulls assignments over `WorkerService` gRPC, runs handlers, reports effect evidence; **no DB DSN, no Redis password, no Stripe key**.
+  - `cmd/cadelora-admin` — forward-only migrations, `control_epoch` rotation, projection repair, GDPR erasure CLI; `cadelora_migrator` / `cadelora_api`.
+- **Data/infra (ARCHITECTURE.md, ch. 81):** PostgreSQL 18 schema `tb` with `FORCE RLS`; Redis 7 for RunBudget/concurrency/session revocation; NATS JetStream for outbox email/quota/GDPR fan-out; MinIO/local + provider-neutral `ArtifactStore`; `SandboxProvider` registry (Archil, Modal, Fly, E2B, Kubernetes/custom); Stripe state machine; OTel collector; EKS with PSS `restricted`, default-deny `NetworkPolicy`, PDBs, HTTP+gRPC ALB, worker pods blocked at CNI from RDS/Redis/IMDS.
+- **Architecture invariants (ARCHITECTURE.md):** zero worker DB credentials; pre-dispatch COGS enforcement; standalone bootability; one tool contract + AI edge isolation; provider-neutral artifact custody; effect ledger/fencing/DRR/RunBudget as product proof surfaces; multi-tenant isolation via `WithOrgTx` + `FORCE RLS`.
 
 **Implication:** Cadelora is already a *modular monolith with process-level separation* and a deliberately designed trust boundary around workers. The research question is therefore not "monolith or microservices?" but **"which seams are worth cutting, in what order, and with which integration rules?"**
 
@@ -112,15 +112,15 @@ Classify each context as **core** (differentiator, must be correct), **supportin
 
 | Bounded context | Type | Primary data | Transactional coupling | Recommendation |
 |---|---|---|---|---|
-| Dispatch & execution core: jobs, attempts, leases, fencing, DRR, QuotaGuard, effect ledger, usage events, schedules, batches, command receipts | **Core** | `tb.jobs`, `tb.job_payloads`, `tb.job_attempts`, `tb.effect_ledger`, `tb.usage_events`, `tb.tenant_dispatch_deficits`, `tb.command_receipts`, schedules/batches | **Must stay in one DB + one transaction boundary** | One module, one deployable writer (`api`), scheduler as separate process on same schema/roles. Never split. |
-| Worker control & execution | **Core** | Worker sessions/instances (`tb.worker_instances`), assignment protocol | Sync gRPC to core; worker owns no DB | Already separate binary with zero DB DSN. Keep. |
+| Dispatch & execution core: jobs, attempts, leases, fencing, DRR, RunBudget, effect ledger, usage events, schedules, batches, command receipts | **Core** | `cadelora.jobs`, `cadelora.job_payloads`, `cadelora.job_attempts`, `cadelora.effect_ledger`, `cadelora.usage_events`, `cadelora.tenant_dispatch_deficits`, `cadelora.command_receipts`, schedules/batches | **Must stay in one DB + one transaction boundary** | One module, one deployable writer (`api`), scheduler as separate process on same schema/roles. Never split. |
+| Worker control & execution | **Core** | Worker sessions/instances (`cadelora.worker_instances`), assignment protocol | Sync gRPC to core; worker owns no DB | Already separate binary with zero DB DSN. Keep. |
 | Identity & access: users, orgs, memberships, passkeys/MFA/SSO/SCIM, OAuth 2.1 AS, PATs, sessions | Supporting / generic | users/orgs/memberships/sessions/OAuth grants | Org/user IDs referenced everywhere; token issuance is security-critical | Keep in `api` now; adopt managed IdP or split when enterprise SSO/SCIM or multi-product identity arrives. |
-| Billing & entitlements: Stripe checkout/portal/webhooks/tax/subscriptions/dunning, plans, entitlement snapshots, invoices | Supporting | `tb_billing` schema; Stripe IDs; entitlement/limit records | Stripe webhook + subscription state atomic locally; core admission reads a local entitlement snapshot | Keep in `api`/`scheduler` with `tb_billing` role now; split when finance/audit or multi-product billing requires. |
+| Billing & entitlements: Stripe checkout/portal/webhooks/tax/subscriptions/dunning, plans, entitlement snapshots, invoices | Supporting | `cadelora_billing` schema; Stripe IDs; entitlement/limit records | Stripe webhook + subscription state atomic locally; core admission reads a local entitlement snapshot | Keep in `api`/`scheduler` with `cadelora_billing` role now; split when finance/audit or multi-product billing requires. |
 | Notifications & webhooks: email outbox, webhook delivery/retries/signing, dead-letter | Supporting | notification/webhook tables | Async only; already outbox-driven | Extract early as delivery worker consuming NATS; own schema. |
-| Artifacts & storage: artifact metadata, blobs, SHA-256, retention, share links, provider routing | Supporting | `tb.artifacts`, `tb.artifact_blobs` + object store | Metadata + blob pointer; no cross-context transaction needed | Module now; split when streaming/large files/multi-region blob routing dominates. |
-| Sandboxes: lifecycle, provider registry/routing, profiles, cost, TTL, runtime tokens, egress policy | **Core differentiator** (external I/O heavy) | `tb.sandboxes`, `tb.sandbox_providers`, `tb.sandbox_profiles`, `tb.sandbox_routing_rules` | Reservation/budget in core; provider side effects external; compensate on failure | Extract `sandbox-controller` early; use saga with core budget reservation + idempotent provider calls. |
-| AI gateway & assistant: provider configs, model routing, prompt/tool loop, retrieval, token accounting, SSE, guardrails | Supporting / differentiator | `tb.ai_provider_configs`, `tb.assistant_*`, `tb.attempt_logs`, `tb.doc_chunks` | Stateless gateway; tool calls hit core API with delegated identity | Separate deployable (or strict module) early; no direct DB access from gateway to core tables. |
-| Portal & share links: read-only tenant portal, field visibility, redaction | Supporting | `tb.portal_sessions`, `tb.share_links` | Read-only projection; async-safe | Module now; split only for external traffic isolation/white-label. |
+| Artifacts & storage: artifact metadata, blobs, SHA-256, retention, share links, provider routing | Supporting | `cadelora.artifacts`, `cadelora.artifact_blobs` + object store | Metadata + blob pointer; no cross-context transaction needed | Module now; split when streaming/large files/multi-region blob routing dominates. |
+| Sandboxes: lifecycle, provider registry/routing, profiles, cost, TTL, runtime tokens, egress policy | **Core differentiator** (external I/O heavy) | `cadelora.sandboxes`, `cadelora.sandbox_providers`, `cadelora.sandbox_profiles`, `cadelora.sandbox_routing_rules` | Reservation/budget in core; provider side effects external; compensate on failure | Extract `sandbox-controller` early; use saga with core budget reservation + idempotent provider calls. |
+| AI gateway & assistant: provider configs, model routing, prompt/tool loop, retrieval, token accounting, SSE, guardrails | Supporting / differentiator | `cadelora.ai_provider_configs`, `cadelora.assistant_*`, `cadelora.attempt_logs`, `cadelora.doc_chunks` | Stateless gateway; tool calls hit core API with delegated identity | Separate deployable (or strict module) early; no direct DB access from gateway to core tables. |
+| Portal & share links: read-only tenant portal, field visibility, redaction | Supporting | `cadelora.portal_sessions`, `cadelora.share_links` | Read-only projection; async-safe | Module now; split only for external traffic isolation/white-label. |
 | Audit & compliance evidence | Supporting | append-only audit events, evidence packs | Async projection; immutable | Module now; WORM/S3 Object Lock or service when compliance requires. |
 | Status/health/analytics/read models | Supporting | projections, metrics | Read-only/async | Module/read replica; split only if scale demands. |
 
@@ -136,12 +136,12 @@ This is the most important table in this report. If two things must be consisten
 | **Complete / fail attempt** | attempt terminal state + effect ledger (`effect_key`, `effect_status`, evidence) + `usage_events` + quota slot release + outbox event | Billing, effect certainty, and quota release must agree | Lost usage, double release, effect ambiguity, wrong invoices |
 | **Lease expiry / reaper** | attempt → retry/queued + fence bump + quota release + outbox event | A new attempt must never coexist with an old fence | Two workers executing the same attempt |
 | **Schedule/batch materialization** | schedule/batch state + generated jobs + command receipt + audit | Replay/idempotency of recurrence and fan-out | Duplicate or missing scheduled jobs |
-| **Stripe webhook** | webhook event dedup + subscription/entitlement state + outbox event (within `tb_billing`) | Stripe retries and out-of-order events must converge | Double billing state changes, entitlement drift |
+| **Stripe webhook** | webhook event dedup + subscription/entitlement state + outbox event (within `cadelora_billing`) | Stripe retries and out-of-order events must converge | Double billing state changes, entitlement drift |
 | **GDPR erasure** | per-context local deletes/redactions + verification records | Cannot be one distributed transaction; must be an orchestrated saga with per-service local transactions and verification | Partial erasure / compliance failure |
 
 **Rules of thumb [I]:**
 
-1. If the invariant is about *certainty, money, fairness, or single-execution* (fencing, effect ledger, QuotaGuard, usage/billing, DRR), keep it in one transaction and one database.
+1. If the invariant is about *certainty, money, fairness, or single-execution* (fencing, effect ledger, RunBudget, usage/billing, DRR), keep it in one transaction and one database.
 2. If the invariant tolerates eventual consistency and has a compensating action (email send, webhook delivery, analytics, provider VM creation, search index), use outbox + async + idempotent consumer.
 3. Never use 2PC/distributed transactions. microservices.io Saga exists precisely because "2PC is not an option"; it defines a saga as a sequence of local transactions with compensating transactions, coordinated by choreography or orchestration. **[V]** https://microservices.io/patterns/data/saga.html
 4. A cross-service workflow that touches money or quota (e.g., sandbox start) should be an **orchestrated saga** with explicit states (`reserve → create → active → release/compensate`) and idempotent steps, not a chain of fire-and-forget events.
@@ -150,26 +150,26 @@ This is the most important table in this report. If two things must be consisten
 
 | Deployable unit | Build now? | Owns (data) | Talks to | Pros | Cons / risks | Extraction trigger |
 |---|---|---|---|---|---|---|
-| `taskbrae-api` (core control plane + public REST/MCP/OAuth + Stripe webhooks + tool registry) | **Yes** (exists) | `tb` core schema; `tb_billing`; `tb_audit_ro` read | PG, Redis, NATS, Stripe, storage/sandbox providers | Single ACID writer; simplest correctness story; reuses one tool registry | Large deploy surface and blast radius; module discipline must be enforced in CI | Split modules only when triggers below fire |
-| `taskbrae-scheduler` | **Yes** (exists) | Same `tb` schema via `tb_scheduler` role | PG, NATS, Stripe | Isolates timers/reaper/reconciler; independent scaling; leader election/advisory lock | Schema coupling with `api`; both must respect migration order | Keep as process, not separate service with separate DB |
-| `taskbrae-worker` | **Yes** (exists) | None (zero DB DSN) | `api` gRPC; declared handler targets | Strong credential isolation; horizontal scale; language-agnostic handlers | gRPC protocol/versioning; worker session lifecycle | Keep; consider per-pool worker deployments |
-| `taskbrae-admin` | **Yes** (exists) | Migrations/ops | PG (`tb_migrator`), Kubernetes Job | No long-running privileges; auditable ops | Must be gated in CI/CD | Keep as job/CLI |
+| `cadelora-api` (core control plane + public REST/MCP/OAuth + Stripe webhooks + tool registry) | **Yes** (exists) | `tb` core schema; `cadelora_billing`; `cadelora_audit_ro` read | PG, Redis, NATS, Stripe, storage/sandbox providers | Single ACID writer; simplest correctness story; reuses one tool registry | Large deploy surface and blast radius; module discipline must be enforced in CI | Split modules only when triggers below fire |
+| `cadelora-scheduler` | **Yes** (exists) | Same `tb` schema via `cadelora_scheduler` role | PG, NATS, Stripe | Isolates timers/reaper/reconciler; independent scaling; leader election/advisory lock | Schema coupling with `api`; both must respect migration order | Keep as process, not separate service with separate DB |
+| `cadelora-worker` | **Yes** (exists) | None (zero DB DSN) | `api` gRPC; declared handler targets | Strong credential isolation; horizontal scale; language-agnostic handlers | gRPC protocol/versioning; worker session lifecycle | Keep; consider per-pool worker deployments |
+| `cadelora-admin` | **Yes** (exists) | Migrations/ops | PG (`cadelora_migrator`), Kubernetes Job | No long-running privileges; auditable ops | Must be gated in CI/CD | Keep as job/CLI |
 | `notifications` (email/webhook delivery) | **Next** | own schema (deliveries, attempts, DLQ) | NATS consumer; SMTP/SES/Postmark; tenant webhook endpoints | Isolates flaky external I/O and retry storms; independent scaling; easy to reason about | At-least-once delivery; need signing/retry/DLQ and tenant-scoped idempotency | Extract in 3–6 months; low risk, high operational payoff |
 | `sandbox-controller` | **Next** (if sandboxes live) | own schema (sandbox state mirror, provider ops) + provider registry | Provider APIs (Archil/Modal/Fly/E2B/K8s), core API for budget/reserve, NATS events | Credential isolation (provider secrets only here); TTL/cost/health logic isolated; independent scaling | Distributed saga with budget reservation; provider API failure/compensation; double-start idempotency | Extract when sandboxes are on the critical path or provider count >1 |
 | `ai-gateway` | **Next** (if external LLMs live) | provider configs (or read via core API), usage counters | LLM providers; core internal API (tools); console SSE | Key isolation, egress control, rate-limit/failover, model churn isolated; stateless scale | Extra network hop/latency; must propagate user/org/scope identity and not bypass tool authz | Extract when >1 provider, external egress policy, or token-cost accounting needed |
 | `identity` (or managed IdP) | **Later** | users/orgs/memberships/sessions/OAuth grants | `api` via signed tokens/internal API; IdP protocols | Enterprise SSO/SCIM, compliance, independent security lifecycle | Token/org-id migration pain; two sources of identity during transition; latency | First enterprise SSO/SCIM requirement or second product surface |
-| `billing` | **Later** | `tb_billing` schema, Stripe IDs, entitlements, invoices | Stripe; NATS; core via entitlement snapshot API | Finance/audit isolation; independent Stripe webhook scaling; clear ownership | Entitlement consistency; must not put a remote call in job admission hot path | Finance/audit separation, multi-product billing, or Stripe webhook volume |
+| `billing` | **Later** | `cadelora_billing` schema, Stripe IDs, entitlements, invoices | Stripe; NATS; core via entitlement snapshot API | Finance/audit isolation; independent Stripe webhook scaling; clear ownership | Entitlement consistency; must not put a remote call in job admission hot path | Finance/audit separation, multi-product billing, or Stripe webhook volume |
 | `artifacts` | **Later** | artifact metadata + blobs | S3-compatible stores; core authz; NATS | Streaming/large-file isolation; bandwidth scaling; multi-region blob routing | Share-link/authz complexity; metadata consistency | Large-file streaming, CDN, multi-region routing |
 | `audit` / evidence | **Later** | append-only audit + WORM export | NATS events; S3 Object Lock | Immutability, retention, compliance evidence | Event schema stability; duplicate handling | SOC 2/enterprise evidence requirements |
 | `portal` / `status` | **Later** | read-only projections/share links | core read API/read replica | External traffic isolation; white-label | More services for little early gain | External portal traffic or white-label enterprise |
 
-**Do-not-split list (keep together):** jobs, job payloads, attempts, leases, fencing tokens, DRR deficits, `QuotaGuard` admission/enforcement, effect ledger, `usage_events`, command receipts, schedules/batches, control epoch. Also do not split `scheduler` from the core database; it is a *process* separation, not a *data* separation.
+**Do-not-split list (keep together):** jobs, job payloads, attempts, leases, fencing tokens, DRR deficits, `RunBudget` admission/enforcement, effect ledger, `usage_events`, command receipts, schedules/batches, control epoch. Also do not split `scheduler` from the core database; it is a *process* separation, not a *data* separation.
 
 ### 4.6 Build sequence
 
 **Phase 0 — Harden the monolith seams (0–90 days).** No new services.
 - Enforce Go import rules/package boundaries already defined in ch. 20 via CI (`go list`, `depguard`/custom linter); add architecture tests that fail if `internal/domain` imports transport/DB, or if `internal/worker` imports store.
-- Introduce schema-per-module *logically*: name schemas (`tb_core`, `tb_billing`, `tb_audit`, `tb_ai`, `tb_artifacts`) or, at minimum, document table ownership and add per-module DB roles/grants. Ensure no cross-module writes.
+- Introduce schema-per-module *logically*: name schemas (`cadelora_core`, `cadelora_billing`, `cadelora_audit`, `cadelora_ai`, `cadelora_artifacts`) or, at minimum, document table ownership and add per-module DB roles/grants. Ensure no cross-module writes.
 - Standardize the outbox → NATS relay + consumer framework: event envelope (`event_id`, `type`, `version`, `occurred_at`, `org_id`, `correlation_id`, `causation_id`, `producer`), `processed_messages` idempotency table, DLQ, retry policy, OTel trace propagation.
 - Add contract tests: `buf breaking` for protobuf; OpenAPI diff; Pact for the few sync service boundaries that already exist (worker protocol is gRPC/protobuf; console uses REST).
 - Add RLS isolation test suite (per-role, per-tenant, pool reuse) and a "no BYPASSRLS in request path" assertion.
@@ -178,7 +178,7 @@ This is the most important table in this report. If two things must be consisten
 
 **Phase 1 — Extract the edge services (3–6 months).**
 - `notifications` delivery worker (outbox/NATS consumer; email + webhooks; signing, retries, DLQ).
-- `sandbox-controller` (if sandboxes are live): provider registry/routing, TTL/reaper, cost estimates, runtime token minting, egress policy; core keeps budget reservation and `tb.sandboxes` authority (or a clean ownership split with a local projection).
+- `sandbox-controller` (if sandboxes are live): provider registry/routing, TTL/reaper, cost estimates, runtime token minting, egress policy; core keeps budget reservation and `cadelora.sandboxes` authority (or a clean ownership split with a local projection).
 - `ai-gateway` (if external LLM traffic is live): provider keys, routing/failover, rate limits, token accounting; tool execution calls core API with delegated token.
 
 **Phase 2 — Extract only if earned (6–12 months).**
@@ -227,7 +227,7 @@ Verified OWASP Multi-Tenant Security guidance **[V]** https://cheatsheetseries.o
 Supabase is a real-world proof that Postgres + RLS + JWT-based auth can be the primary tenant boundary at product scale: its architecture is Postgres at the core with GoTrue (auth/JWT), PostgREST, Realtime, Storage API, Edge Functions, Supavisor pooler, and Envoy gateway. **[V]** https://supabase.com/docs/guides/getting-started/architecture — but it also shows the operational cost of running many cooperating services, which is why Cadelora should not copy the service count.
 
 **Cadelora-specific RLS rules [I]:**
-- Request roles (`tb_api`, `tb_scheduler`, `tb_billing`, future service roles) remain `NOBYPASSRLS`; `tb_migrator` is DDL-only; `tb_audit_ro` is `SELECT`-only; break-glass is separate, audited, and time-boxed.
+- Request roles (`cadelora_api`, `cadelora_scheduler`, `cadelora_billing`, future service roles) remain `NOBYPASSRLS`; `cadelora_migrator` is DDL-only; `cadelora_audit_ro` is `SELECT`-only; break-glass is separate, audited, and time-boxed.
 - Every transaction begins with tenant context: `SELECT set_config('app.current_org', $1, true)` / `SET LOCAL app.org_id = ...`; policies use `current_setting('app.current_org', true)` and fail closed when missing.
 - Never accept `org_id`/`tenant_id` from request bodies as authority; derive from session/token and clamp scopes by role ceiling.
 - Composite indexes should lead with `org_id` (or `tenant_id`) on hot tables; test RLS query plans at expected data volume.
@@ -240,7 +240,7 @@ Supabase is a real-world proof that Postgres + RLS + JWT-based auth can be the p
 
 **Outbox (verified):** microservices.io describes storing the message in the database as part of the transaction that updates business entities; a separate message relay publishes to the broker. Benefits: no 2PC; messages sent iff the transaction commits; ordering preserved. Drawbacks: "potentially error prone since the developer might forget to publish the message/event"; relay must handle duplicates (consumers idempotent). **[V]** https://microservices.io/patterns/data/transactional-outbox.html
 
-- Cadelora already has an outbox publisher loop in `taskbrae-scheduler` (ch. 20). Keep the outbox table as the source of truth for publish; the relay should mark rows published only after broker ack, with retry/backoff and a lag metric.
+- Cadelora already has an outbox publisher loop in `cadelora-scheduler` (ch. 20). Keep the outbox table as the source of truth for publish; the relay should mark rows published only after broker ack, with retry/backoff and a lag metric.
 - **Debezium Outbox Event Router** is the Kafka-CDC variant: it reads an outbox table via CDC and routes events by aggregate type. Only relevant if Cadelora adopts Kafka; it does not remove the need for idempotent consumers. **[V]** https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html
 - Ordering: outbox rows for the same aggregate/job should be published in order (sequence/created_at); JetStream subject-per-aggregate or message-group ordering where needed; consumers must tolerate duplicates and (where relevant) out-of-order across aggregates.
 
@@ -294,8 +294,8 @@ Supabase is a real-world proof that Postgres + RLS + JWT-based auth can be the p
 |---|---|---|
 | Worker claim / start / heartbeat / complete attempt | **Sync gRPC** (`WorkerService`) | Low latency; fencing token verified on every transition; worker has no DB |
 | Job admission, cancel, replay, batch/schedule creation | **Sync REST/gRPC** + idempotency receipt | Caller needs a definite result/receipt; transaction includes receipt + job |
-| QuotaGuard admission | **In-process** in `api` (Redis atomic + PG transaction) | Cannot add a remote service hop to the admission hot path; enforcement must be local to the transaction |
-| Stripe webhook | **Sync HTTP ingress** → local `tb_billing` tx + outbox | Stripe retries; verify signature, dedup event ID, commit state+outbox |
+| RunBudget admission | **In-process** in `api` (Redis atomic + PG transaction) | Cannot add a remote service hop to the admission hot path; enforcement must be local to the transaction |
+| Stripe webhook | **Sync HTTP ingress** → local `cadelora_billing` tx + outbox | Stripe retries; verify signature, dedup event ID, commit state+outbox |
 | Email/webhook delivery, audit fan-out, quota/dunning alerts, GDPR erasure | **Async** (outbox → NATS → consumers) | Tolerates eventual consistency; isolates flaky external I/O; retries/DLQ |
 | Sandbox create/exec/pause/stop | **Sync control API** to `sandbox-controller` (or async job + watch) + provider calls | Caller needs state/cost preview; provider calls are external and compensated |
 | AI gateway → core tools | **Sync internal HTTP/gRPC** with delegated user/org token | Tool execution must run under core authz/`WithOrgTx`/RLS; gateway never gets DB access |
@@ -335,7 +335,7 @@ Verified:
 - Retry only idempotent/retry-safe operations; exponential backoff + full jitter; cap retries and total retry budget; do not retry at every layer of a call chain (retry amplification).
 - Circuit breaker + bulkhead per external provider (Stripe, each sandbox provider, each LLM provider) and per tenant tier; fail fast with clear errors; graceful degradation (e.g., sandbox provider fallback per routing rules; LLM provider failover).
 - Idempotency keys on all public mutations + command receipts; provider calls carry idempotency keys where supported; effect ledger records `effect_key` and evidence so ambiguous outcomes can be resolved (`ResolveUnknownEffect`).
-- Admission control/load shedding: `QuotaGuard` already enforces caps; add priority classes (interactive > batch) and queue-depth-based backpressure so retry storms cannot take down the control plane.
+- Admission control/load shedding: `RunBudget` already enforces caps; add priority classes (interactive > batch) and queue-depth-based backpressure so retry storms cannot take down the control plane.
 
 ### 6.5 Distributed tracing and observability
 
@@ -375,8 +375,8 @@ Verified:
 
 **Namespaces:**
 - `cadelora-system` (ingress/controllers, cert-manager, ESO, observability agents)
-- `cadelora-control` (`taskbrae-api`, `taskbrae-scheduler`, `notifications`, `ai-gateway`, `sandbox-controller` as they are extracted)
-- `cadelora-workers` (`taskbrae-worker` pools; no DB/Redis network access)
+- `cadelora-control` (`cadelora-api`, `cadelora-scheduler`, `notifications`, `ai-gateway`, `sandbox-controller` as they are extracted)
+- `cadelora-workers` (`cadelora-worker` pools; no DB/Redis network access)
 - `cadelora-sandboxes` (only if running in-cluster sandboxes; dedicated nodes; no control-plane credentials)
 - `cadelora-observability` (collector, Prometheus/Grafana or external managed backend)
 - PSS `restricted` enforced on all app namespaces; RBAC least privilege; ResourceQuota/LimitRange per namespace; no automounted SA tokens unless required.
@@ -387,7 +387,7 @@ Verified:
 |---|---|---|---|---|
 | `system` | CoreDNS, ingress, controllers, ESO | small on-demand, spread AZs | dedicated=system | normal |
 | `control` | api, scheduler, notifications, ai-gateway, sandbox-controller | on-demand + some spot, spread 3 AZs | dedicated=control | egress to RDS/Redis/NATS/Stripe/providers; ingress from ALB |
-| `workers` | taskbrae-worker | spot/on-demand mix; scale on queue depth | taint `dedicated=workers`; label `pool-isolation=workers` | egress only to api gRPC + declared handler targets; **deny** RDS/Redis/IMDS |
+| `workers` | cadelora-worker | spot/on-demand mix; scale on queue depth | taint `dedicated=workers`; label `pool-isolation=workers` | egress only to api gRPC + declared handler targets; **deny** RDS/Redis/IMDS |
 | `sandboxes` | in-cluster sandbox workloads (if any) | isolated, no host mounts, Kata/Firecracker/gVisor | taint `dedicated=sandboxes` | deny-by-default, allowlist egress; no control-plane network |
 | `gpu` (optional) | GPU sandboxes | dedicated | taint | same as sandboxes |
 
@@ -409,7 +409,7 @@ Verified:
 - Argo CD app-of-apps per env; Argo Rollouts canary/blue-green for `api`/`scheduler` with analysis on error rate/latency; automated rollback.
 - Image build/sign (cosign) + admission policy (Kyverno/OPA Gatekeeper) enforcing non-root/restricted/no `latest`; SBOM.
 - External Secrets Operator syncing AWS Secrets Manager/KMS into Kubernetes Secrets; prefer EKS Pod Identity over static keys; no secrets in env files/ConfigMaps.
-- Migrations: Argo CD pre-sync Job or Kubernetes Job running `taskbrae-admin migrate up` with `tb_migrator`; advisory lock; forward-only; schema_migrations checksum verification; rollback via expand/contract (never down-migrations in prod).
+- Migrations: Argo CD pre-sync Job or Kubernetes Job running `cadelora-admin migrate up` with `cadelora_migrator`; advisory lock; forward-only; schema_migrations checksum verification; rollback via expand/contract (never down-migrations in prod).
 
 ### 7.3 Sandbox isolation
 
@@ -422,7 +422,7 @@ Verified:
 
 - **Stripe's online migration pattern (verified):** 4 steps — (1) dual-write to old and new tables; (2) change all read paths to the new table; (3) change all write paths to only the new table; (4) remove old data/model. Stripe did this for hundreds of millions of Subscription objects without downtime. **[V]** https://stripe.com/blog/online-migrations
 - **GitHub (verified):** weekly Rails upgrades, "no big-bang migrations"; small continuous changes reduce incompatibility risk. **[V]** https://github.blog/engineering/architecture-optimization/building-github-with-ruby-and-rails/
-- **Cadelora rules [I]:** expand/contract; additive columns/events first; backfill in batches with throttling and progress metrics; dual-write/read-shadow/cutover for large changes; deploy readers before writers; destructive changes in a later release; migrations run as Jobs with `tb_migrator`, never at app startup; test on RLS-enabled tables with realistic tenant distribution; use `lock_timeout`/statement timeouts; keep `schema_migrations` checksums (already in repo).
+- **Cadelora rules [I]:** expand/contract; additive columns/events first; backfill in batches with throttling and progress metrics; dual-write/read-shadow/cutover for large changes; deploy readers before writers; destructive changes in a later release; migrations run as Jobs with `cadelora_migrator`, never at app startup; test on RLS-enabled tables with realistic tenant distribution; use `lock_timeout`/statement timeouts; keep `schema_migrations` checksums (already in repo).
 
 ### 7.5 Cost notes and pricing caveats
 
@@ -478,7 +478,7 @@ Verified:
 - **Migration to FoundationDB (Aug 2026, verified):** migrated queue off Valkey (Redis) because in-memory storage hit a memory ceiling and durability was limited by replication/persistence; when a Valkey cluster runs out of memory, the whole cluster goes down, not just the offending tenant; a queue that loses track of a run is a data-loss event. Chose FoundationDB (distributed, ACID KV). **[V]** https://www.inngest.com/blog/migration-to-foundationdb-part-1
 
 **Lessons for Cadelora [I]:**
-- Fairness/noisy-neighbor isolation is the real hard problem in multi-tenant queues — Cadelora's DRR + QuotaGuard is on the right track; keep fairness policy in the authoritative DB, not in the broker.
+- Fairness/noisy-neighbor isolation is the real hard problem in multi-tenant queues — Cadelora's DRR + RunBudget is on the right track; keep fairness policy in the authoritative DB, not in the broker.
 - Memory-bound queues (Redis/Valkey) are a scaling and durability risk; Redis should remain for atomic counters/revocation, while Postgres remains the durable queue/state store. Do not drift into "Redis is the queue."
 - Billing-tier sharding (separate queue shards) is a pragmatic enterprise isolation tool later; not needed day one.
 - Queue migrations are major projects (Inngest's series) — choose the durable substrate deliberately and keep it boring.
@@ -602,7 +602,7 @@ Weighted criteria for Cadelora's stage (early SaaS, enterprise-ready, AWS/EKS li
 | Component | Lock-in level | Why | Exit path |
 |---|---|---|---|
 | PostgreSQL (`tb` schema, RLS) | Low | Open source, standard SQL; Cadelora's schema is its own | Dump/restore; schema-per-module eases DB-per-service extraction; avoid vendor-only extensions |
-| Redis (QuotaGuard counters/revocation) | Low–Medium | Standard Redis; atomic scripts are portable | Keep counters rebuildable from Postgres usage events; avoid storing sole copy of anything in Redis |
+| Redis (RunBudget counters/revocation) | Low–Medium | Standard Redis; atomic scripts are portable | Keep counters rebuildable from Postgres usage events; avoid storing sole copy of anything in Redis |
 | NATS JetStream | Low–Medium | CNCF graduated, self-hosted, Go client; JetStream semantics (dedup window, streams) are NATS-specific | Outbox table is source of truth; can replay to Kafka/SQS via relay; abstract publisher/consumer interfaces |
 | Kafka/MSK (if adopted) | Medium | Ops/tooling/connectors; protocol is open | Keep event envelope portable; avoid Kafka-only features unless needed; dual-publish during migration |
 | EKS/Kubernetes/AWS | Medium | Managed control plane, IAM, ALB, Pod Identity, S3, RDS, ElastiCache | Standard containers + Helm/Kustomize; Terraform modules; avoid AWS-only APIs in app code; provider adapters |
@@ -629,7 +629,7 @@ Weighted criteria for Cadelora's stage (early SaaS, enterprise-ready, AWS/EKS li
 ## 11. Anti-patterns to avoid (checklist)
 
 1. **Microservice-per-bounded-context on day one** (Fowler's MonolithFirst; Segment/Prime Video evidence).
-2. **Splitting fencing/effect ledger/QuotaGuard/DRR/usage** across services or databases.
+2. **Splitting fencing/effect ledger/RunBudget/DRR/usage** across services or databases.
 3. **Shared writable tables across services** or shared DB roles; no cross-schema writes.
 4. **2PC/distributed transactions**; sagas only where eventual consistency + compensation is genuinely acceptable.
 5. **Dual writes** (DB + broker without outbox); publishing inside a transaction before commit; outbox relay that marks published before broker ack.
@@ -657,14 +657,14 @@ Target state at ~12 months:
 
 ```
 Ingress (ALB + WAF/TLS) 
-  ├─ taskbrae-api (Go, core: jobs/attempts/fencing/DRR/QuotaGuard/effect ledger/usage,
+  ├─ cadelora-api (Go, core: jobs/attempts/fencing/DRR/RunBudget/effect ledger/usage,
   │                 REST + MCP + OAuth + Stripe webhook + tool registry + console BFF)
-  ├─ taskbrae-scheduler (Go, same tb schema via tb_scheduler role: timers/reaper/reconciler/outbox relay)
+  ├─ cadelora-scheduler (Go, same tb schema via cadelora_scheduler role: timers/reaper/reconciler/outbox relay)
   ├─ notifications (delivery worker: email/webhooks; own schema; NATS consumer)
   ├─ sandbox-controller (provider registry/routing/TTL/cost/runtime tokens; own schema)
   ├─ ai-gateway (LLM provider routing/keys/egress/rate limits; stateless; delegated tool calls to core)
-  └─ taskbrae-worker (zero DB DSN; gRPC to api; dedicated node pool)
-Infra: PostgreSQL 18 (schema-per-module, FORCE RLS, roles) · Redis 7 (QuotaGuard/revocation) ·
+  └─ cadelora-worker (zero DB DSN; gRPC to api; dedicated node pool)
+Infra: PostgreSQL 18 (schema-per-module, FORCE RLS, roles) · Redis 7 (RunBudget/revocation) ·
        NATS JetStream (outbox/domain events) · S3/MinIO + provider-neutral ArtifactStore ·
        EKS (PSS restricted, default-deny NetworkPolicy, Karpenter, Argo CD/Rollouts, Terraform,
        ESO + EKS Pod Identity, OTel)
@@ -834,7 +834,7 @@ Explicitly **not** in the 12-month target: per-service databases for every conte
 - Prime Video Tech original article URL (now redirects to a general Amazon page; do not rely on it): https://www.primevideotech.com/video-streaming/scaling-up-the-prime-video-audio-video-monitoring-service-and-reducing-costs-by-90
 
 ### Cadelora repo references (not web)
-- `ARCHITECTURE.md` — service topology, invariants, RLS/QuotaGuard/effect ledger/provider-neutral layers.
+- `ARCHITECTURE.md` — service topology, invariants, RLS/RunBudget/effect ledger/provider-neutral layers.
 - `chapters/20-process-architecture-and-adrs.md` — runtime binaries, DB roles, acyclic Go import rules, worker zero-DSN ADR.
 - `chapters/81-aws-terraform-and-eks-pss-deployment.md` — AWS Terraform, EKS PSS `restricted`, NetworkPolicy, PDB, ALB gRPC readiness, 90s drain.
 - `chapters/33-five-role-pg-isolation-and-rls.md` — five-role DB isolation and RLS model.

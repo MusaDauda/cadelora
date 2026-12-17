@@ -41,7 +41,7 @@
 - **Live watch:** connection pill `Live` / `Paused` / `Reconnecting (attempt 2)` / `Offline — showing last known as of 10:42:03`; pause/resume + "N new events while paused" jump-to-latest; `aria-live="polite"` for state transitions only; reduced-motion disables pulsing; terminal state stops the stream ("Final state — live watch ended") (04 §A).
 - **Attempt/fence timeline (main column):** lifetime histogram colored by outcome with annotation markers (cancel, redrive, quota block) and click-to-filter; vertical attempt list (newest first) where each row = attempt #, fence epoch, worker, start→end, duration, outcome chip, error class, expandable; **lease epoch mini-bar**: `lease acquired → heartbeats → expiry → fence reject / completion accepted (epoch 4 ≥ 4) / rejected — stale epoch 3 < 4` (04 §A). Waterfall segments per attempt: queue wait (DRR) · admission wait (quota) · lease/dispatch · run · backoff; dashed for throttled (Buildkite) (05 §B).
 - **Evidence tabs:** Summary · Logs · Payload/Result (redacted JSON + raw toggle) · Related (same queue/worker/tenant/batch ±N s) · Events · Artifacts (deep-link).
-- **Sidebar:** provenance (idempotency key, source, redrive lineage), chronological activity with actors, QuotaGuard context.
+- **Sidebar:** provenance (idempotency key, source, redrive lineage), chronological activity with actors, RunBudget context.
 - **Log viewer:** histogram colored by level (clickable filter), search with match count, live/pause with buffering + "jump to latest", wrap toggle, download, per-line expand; explicit `no log lines yet — waiting for worker output` and `no new output for 60s — job may be hung` states (Vercel/Render/Modal/Railway log patterns — 90 §4.2, 91 §8.6).
 
 ### 2.4 `/attempts` — cross-job attempt explorer
@@ -56,7 +56,7 @@
 - Receipt: `N succeeded · M skipped · K conflicted` + audit link (02 §D.25).
 
 ### 2.6 `/queues` — queue health & DRR fairness
-- **Queue card/table:** depth **decomposed** (`Ready · Leased · Delayed · Dead-lettered · Completed(period)`) + **DRR deficit** + `QuotaGuard-held` (02 §B.6); throughput paired with backlog and **latency** (oldest waiting job age); modifier chips: `paused`, `draining`, `rate_limited`, `quota_capped`, `no_workers` (conditional only — badge must mean "act now", 02 §B.7).
+- **Queue card/table:** depth **decomposed** (`Ready · Leased · Delayed · Dead-lettered · Completed(period)`) + **DRR deficit** + `RunBudget-held` (02 §B.6); throughput paired with backlog and **latency** (oldest waiting job age); modifier chips: `paused`, `draining`, `rate_limited`, `quota_capped`, `no_workers` (conditional only — badge must mean "act now", 02 §B.7).
 - **Pause/resume top-of-page** with scope + persistence copy ("new jobs admitted durably; nothing dispatches until resume — backlog drains FIFO") (GCP Tasks via 01 §7).
 - **DRR fairness panel (novel):** per-tenant deficit table, quantum, recent service decisions, fairness sparkline + plain-language explainer (closest analog: Hatchet concurrency page).
 - **Metrics:** percentile latency chart with p90/p95/p99/p999 legend (PlanetScale 91 §13.1), drag-select zoom, auto-refresh interval selector, estimated-cost chip.
@@ -84,7 +84,7 @@
 - **Order:** state banners (grace/dispute/restricted) → current plan card (tier, state pill `ACTIVE`/`PAST_DUE_GRACE`, renewal date, estimated next invoice) → **worker-minute meter** (used/included/%, **threshold ticks 70/85/95 + 3× spike marker**, reset date, projection: "at current rate you hit the Pro cap in ~6h") → plan grid (4 cards, Monthly/Annual segmented with savings tag, current-plan accent border + disabled CTA, Team = Recommended) → payment method → invoices (status chips, PDF async states, CSV export) → danger zone (cancel via Portal) (06 §1–7, 91 §11).
 - **Plan change:** proration preview modal with 3-section breakdown (Charged today / Next invoice / Ongoing) + one-sentence summary; pending preview = skeleton; confirm → `UNKNOWN_RECONCILING` waiting page → "You are subscribed · We charged you $19.00" (Savee 91 §15.1).
 - **Top-ups:** quick presets `$10/$25/$50` + custom amount + "Completed credit purchases are confirmed after payment succeeds" (Cofounder 91 §11.6); redeem code (Base44 91 §11.1).
-- **States:** `402 QUOTA_HARD_CAP_REACHED` renders inline quota card with upgrade CTA (never a dead table); `SPENDING LIMIT` tab hosts QuotaGuard config (Cohere 91 §11.2); limit-reached rows get red banner + "Add more" (Teachable 91 §15.2); restricted mode keeps billing/export/cancel/erasure reachable with locked modules visible + tooltip.
+- **States:** `402 QUOTA_HARD_CAP_REACHED` renders inline quota card with upgrade CTA (never a dead table); `SPENDING LIMIT` tab hosts RunBudget config (Cohere 91 §11.2); limit-reached rows get red banner + "Add more" (Teachable 91 §15.2); restricted mode keeps billing/export/cancel/erasure reachable with locked modules visible + tooltip.
 - **Tabs:** `USAGE | INVOICES | SPENDING LIMIT | PAYMENT`; per-queue breakdown under the meter; "last aggregated at" freshness note.
 
 ### 2.12 `/settings/audit`, `/settings/sso`, `/settings/privacy`

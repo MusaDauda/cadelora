@@ -11,8 +11,8 @@ This chapter specifies the remaining REST v1 endpoints on `:8090` covering recur
 | `POST /api/v1/tenants/{tid}/schedules/{sid}/preview` | `schedules:read` | Dry-run returns next 10 UTC + IANA local timestamps (DST gaps/repeats marked) |
 | `POST /api/v1/tenants/{tid}/schedules/{sid}/pause` | `schedules:write` | Sets `state = 'paused'` (`expected_version`) |
 | `POST /api/v1/tenants/{tid}/schedules/{sid}/resume` | `schedules:write` | Sets `state = 'active'` and applies configured `misfire_policy` |
-| `GET /api/v1/tenants/{tid}/schedules/{sid}/occurrences` | `schedules:read` | Keyset-paginated `tb.schedule_occurrences` (`admitted`, `skipped_*`, `blocked_quota`) |
-| `POST /api/v1/tenants/{tid}/batches` | `batches:write` | Atomic `AdmitBatch` (`1..10000` jobs); checks `QuotaGuard` before admission |
+| `GET /api/v1/tenants/{tid}/schedules/{sid}/occurrences` | `schedules:read` | Keyset-paginated `cadelora.schedule_occurrences` (`admitted`, `skipped_*`, `blocked_quota`) |
+| `POST /api/v1/tenants/{tid}/batches` | `batches:write` | Atomic `AdmitBatch` (`1..10000` jobs); checks `RunBudget` before admission |
 | `GET /api/v1/tenants/{tid}/batches/{bid}` | `batches:read` | Returns incremental aggregate counters (`queued`, `running`, `succeeded`, `failed`, `unknown_effect`) |
 | `POST /api/v1/tenants/{tid}/batches/{bid}/cancel` | `batches:write` | **Never-Paywall** resumable batch cancellation (`250`-member sweep passes) |
 
@@ -87,7 +87,7 @@ This chapter specifies the remaining REST v1 endpoints on `:8090` covering recur
 |---|---|---|
 | `POST /api/v1/tenants/{tid}/artifacts/upload-intents` | `artifacts:write` | Validates `byte_count <= 10485760` (`10 MiB`) and 32-byte `declared_sha256` |
 | `PUT /api/v1/tenants/{tid}/artifacts/{aid}/content` | `artifacts:write` | Streams bytes to MinIO staging, verifies SHA-256, transitions `staging -> ready` |
-| `GET /api/v1/tenants/{tid}/artifacts/{aid}/content` | `artifacts:read` | Streams verified content from `taskbrae-api` (zero raw S3/MinIO URLs leaked) |
+| `GET /api/v1/tenants/{tid}/artifacts/{aid}/content` | `artifacts:read` | Streams verified content from `cadelora-api` (zero raw S3/MinIO URLs leaked) |
 
 ```json
 {
@@ -101,22 +101,22 @@ This chapter specifies the remaining REST v1 endpoints on `:8090` covering recur
 
 | Method & Path | Minimum Role | Purpose |
 |---|---|---|
-| `POST /api/v1/tenants/{tid}/hold` | `admin` + step-up | Places/releases `tb.tenants.state = 'held'`, gating admission & claim |
+| `POST /api/v1/tenants/{tid}/hold` | `admin` + step-up | Places/releases `cadelora.tenants.state = 'held'`, gating admission & claim |
 | `POST /api/v1/tenants/{tid}/queues/{qid}/pause` | `operator` | Pauses/resumes queue dispatch while preserving admission durability |
 | `POST /api/v1/workers` | `admin` + step-up | Registers worker Ed25519 identity + issues 15m single-use bootstrap token |
 | `PUT /api/v1/workers/{wid}/grants` | `admin` + step-up | Grants explicit `(tenant_id, queue_id, handler_id, min..max version)` scope |
 | `DELETE /api/v1/workers/{wid}/grants/{gid}` | `admin` + step-up | Revokes grant immediately; blocks future claims for that scope |
 | `POST /api/v1/org/members/{uid}/role` | `owner` / `admin` | Serializes `FOR UPDATE` on active admins; rejects `409 LAST_ADMIN_REQUIRED` |
 | `POST /api/v1/org/api-keys` | `admin` / `owner` | Issues scoped `tbk_live_...` key; raw secret displayed once, only `SHA-256` stored |
-| `POST /api/v1/session/rpc-grants` | Native session + CSRF + UV | Issues `<= 2m` `tb.rpc_operator_grants` token bound to `action` + `command_sha256` |
-| `POST /api/v1/admin/control-epoch/rotate` | `owner` + step-up MFA | Rotates `tb.installation_control.control_epoch` (`reason >= 12` chars) during failover/restore |
+| `POST /api/v1/session/rpc-grants` | Native session + CSRF + UV | Issues `<= 2m` `cadelora.rpc_operator_grants` token bound to `action` + `command_sha256` |
+| `POST /api/v1/admin/control-epoch/rotate` | `owner` + step-up MFA | Rotates `cadelora.installation_control.control_epoch` (`reason >= 12` chars) during failover/restore |
 
 ### `POST /api/v1/session/rpc-grants` Request & Response DTOs
 
 ```json
 {
   "schema_version": 1,
-  "audience": "taskbrae.v1",
+  "audience": "cadelora.v1",
   "action": "job.redrive",
   "tenant_id": "01933a10-7b2c-7000-8000-000000000001",
   "canonical_command_sha256_hex": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
@@ -128,7 +128,7 @@ This chapter specifies the remaining REST v1 endpoints on `:8090` covering recur
 {
   "grant_id": "01933a16-0001-7000-8000-000000000088",
   "grant_token": "tbog_ephemeral_runtime_only_never_logged",
-  "audience": "taskbrae.v1",
+  "audience": "cadelora.v1",
   "action": "job.redrive",
   "expires_at": "2026-11-18T17:47:00Z"
 }

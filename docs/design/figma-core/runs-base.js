@@ -48,11 +48,11 @@ function runsChrome(f, opts) {
   let tx = 236;
   for (let i = 0; i < tabs.length; i++) {
     const tb = tabs[i];
-    const active = tb.k === (opts.activeTab || 'all');
-    const lt = txt(f, 'Tab ' + tb.l, tx, active ? 187 : 187, tb.l, 11.5, active ? 'Semi Bold' : 'Medium', active ? C.ink : C.ink2);
-    const cw = Math.round(txtWidth(tb.n, 9.5)) + 10;
-    const cb = box(f, 'Count bg ' + tb.l, tx + Math.round(lt.width) + 8, 190, cw, 16, { fill: C.sunken, r: 99 });
-    txt(cb, 'Count', 0, 2, tb.n, 9.5, 'Semi Bold', C.muted, { w: cw, align: 'CENTER' });
+    const active = cadelora.k === (opts.activeTab || 'all');
+    const lt = txt(f, 'Tab ' + cadelora.l, tx, active ? 187 : 187, cadelora.l, 11.5, active ? 'Semi Bold' : 'Medium', active ? C.ink : C.ink2);
+    const cw = Math.round(txtWidth(cadelora.n, 9.5)) + 10;
+    const cb = box(f, 'Count bg ' + cadelora.l, tx + Math.round(lt.width) + 8, 190, cw, 16, { fill: C.sunken, r: 99 });
+    txt(cb, 'Count', 0, 2, cadelora.n, 9.5, 'Semi Bold', C.muted, { w: cw, align: 'CENTER' });
     if (active) box(f, 'Tab indicator', tx, 206, Math.round(lt.width) + 8 + cw, 2, { fill: C.ink, r: 1 });
     tx += Math.round(lt.width) + 8 + cw + 22;
   }
@@ -134,7 +134,7 @@ button(e19, 590, 284, 130, 34, 'Read the docs', 'default');
 const code19 = box(e19, 'Sample task', 360, 350, 456, 104, { fill: C.sunken, stroke: C.hairline, r: 8 });
 txt(code19, 'Label', 16, 14, 'Try a sample task', 11, 'Semi Bold', C.muted);
 txt(code19, 'Curl 1', 16, 36, 'curl -X POST https://api.cadelora.dev/v1/runs', 11, 'Regular', C.ink2, { mono: true });
-txt(code19, 'Curl 2', 16, 58, '  -H "Authorization: Bearer tb_live_..."', 11, 'Regular', C.ink2, { mono: true });
+txt(code19, 'Curl 2', 16, 58, '  -H "Authorization: Bearer cdlr_live_..."', 11, 'Regular', C.ink2, { mono: true });
 txt(code19, 'Curl 3', 16, 80, '  -d @payload.json', 11, 'Regular', C.ink2, { mono: true });
 
 /* CD-020 */

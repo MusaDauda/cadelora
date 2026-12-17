@@ -115,7 +115,7 @@ List endpoints (`GET /api/v1/jobs`, `GET /api/v1/events`, `GET /api/v1/audit`) u
 }
 ```
 
-## 3. OpenAPI 3.1 Job Admission Excerpt (`api/openapi/taskbrae-v1.yaml`)
+## 3. OpenAPI 3.1 Job Admission Excerpt (`api/openapi/cadelora-v1.yaml`)
 
 ```yaml
 openapi: 3.1.0
@@ -144,7 +144,7 @@ paths:
         "201":
           description: Job durably admitted
         "402":
-          description: QuotaGuard hard cap reached (QUOTA_HARD_CAP_REACHED)
+          description: RunBudget hard cap reached (QUOTA_HARD_CAP_REACHED)
         "409":
           description: Idempotency or active business key conflict
 ```

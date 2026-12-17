@@ -1,6 +1,6 @@
 # Product Contract, Paying ICPs, Commercial Wedge and 4-Rung Pricing
 
-Cadelora is a commercial, standalone durable-execution and fenced worker-orchestration platform (`taskbrae`) built for engineering organizations that require PostgreSQL-backed transactional job durability, monotonic lease fencing (`fencing_token` + `control_epoch`), Deficit Round-Robin (DRR) multi-tenant queue fairness, DST-safe calendar schedules, bounded batch fan-out, and first-class HTTP (`:8090`) + gRPC (`:18090`) SDK parity.
+Cadelora is a commercial, standalone durable-execution and fenced worker-orchestration platform (`cadelora`) built for engineering organizations that require PostgreSQL-backed transactional job durability, monotonic lease fencing (`fencing_token` + `control_epoch`), Deficit Round-Robin (DRR) multi-tenant queue fairness, DST-safe calendar schedules, bounded batch fan-out, and first-class HTTP (`:8090`) + gRPC (`:18090`) SDK parity.
 
 ## 1. Ideal Customer Profiles (ICPs) and Buyer Pain
 
@@ -11,7 +11,7 @@ Cadelora serves three concrete paying customer segments rather than generic deve
    - **Wedge:** Cadelora delivers transactional job admission inside PostgreSQL 18 (`tb` schema), monotonic `fencing_token` protection against split-brain duplicate side effects, and drop-in Go/Python/TypeScript SDKs on a single self-contained control plane.
 2. **Multi-Tenant B2B Platform & SRE Teams (`Team` & `Enterprise` Tiers):**
    - **Pain:** One noisy tenant flooding a shared worker pool starves paying customers; naive `SKIP LOCKED` queues offer zero cross-tenant weighted fairness or hard worker-minute spend ceilings.
-   - **Wedge:** Cadelora enforces PostgreSQL DRR fairness (`tb.tenant_dispatch_deficits`), explicit worker-pool tenant grants (`tb.worker_grants`), zero-DB-credential worker processes, and pre-dispatch `QuotaGuard` concurrency/minute hard caps.
+   - **Wedge:** Cadelora enforces PostgreSQL DRR fairness (`cadelora.tenant_dispatch_deficits`), explicit worker-pool tenant grants (`cadelora.worker_grants`), zero-DB-credential worker processes, and pre-dispatch `RunBudget` concurrency/minute hard caps.
 3. **AI & Document Pipeline Operators (`Pro` & `Team` Tiers):**
    - **Pain:** Long-running LLM/extraction workers stall, crash mid-run, or loop infinitely on transient upstream failures, creating runaway compute COGS without clear dead-letter redrive or per-tenant kill switches.
    - **Wedge:** Heartbeat lease renewal with cooperative `should_cancel`, synthetic downstream effect-key verification (`:19094` test harness), and automatic 70/85/95% + 3x spike quota alerts protect customer and platform margins simultaneously.
@@ -22,8 +22,8 @@ Cadelora serves three concrete paying customer segments rather than generic deve
 |---|---|---|---|---|
 | **Storage Authority** | Owned PostgreSQL 18 (`tb` schema + `FORCE RLS`) | History + Matching + Cassandra/SQL + ES | Ephemeral/AOF Redis RAM | Proprietary AWS queue + separate state DB |
 | **Fencing Against Stale Workers** | Built-in `BIGINT fencing_token` + `control_epoch` | Activity heartbeat + task token | None natively (at-least-once races) | Visibility timeout only (no monotonic token) |
-| **Multi-Tenant Fairness** | Weighted Deficit Round-Robin (`tb.tenant_dispatch_deficits`) | Task-queue partitions (Enterprise/tuned) | Manual per-tenant queues | Fair-queue limitations / noisy-neighbor risk |
-| **Runaway COGS Protection** | Pre-dispatch `QuotaGuard` (`402` Hard Cap + 70/85/95% + 3x spike) | Action-based billing (uncapped surprise spikes) | None | Account concurrency limit only |
+| **Multi-Tenant Fairness** | Weighted Deficit Round-Robin (`cadelora.tenant_dispatch_deficits`) | Task-queue partitions (Enterprise/tuned) | Manual per-tenant queues | Fair-queue limitations / noisy-neighbor risk |
+| **Runaway COGS Protection** | Pre-dispatch `RunBudget` (`402` Hard Cap + 70/85/95% + 3x spike) | Action-based billing (uncapped surprise spikes) | None | Account concurrency limit only |
 | **Enterprise SSO (`OIDC`/`SAML`)** | Included on `Team` (`$199/mo`, zero `sso.tax`) | High-tier enterprise gate | Commercial Pro add-on | AWS IAM Identity Center only |
 
 ## 3. Value Metric Validation (5-Test Pricing Gate)
@@ -32,7 +32,7 @@ Cadelora serves three concrete paying customer segments rather than generic deve
 |---|---|
 | **Value Metric** | **Executed Worker-Minutes/month** (billable run duration from `StartAttempt` to terminal completion, tracked in integer `worker_seconds`) + **Concurrency Slots & Seats** |
 | **Test 1: Buyer Alignment** | Scales directly with customer workload volume and parallel worker throughput rather than punishing idle scheduled definitions or stored job history |
-| **Test 2: Predictability** | Pre-execution `QuotaGuard` prevents surprise bills on Free/Pro (`hard_cap`) and triggers 70/85/95% + 3x spike Outbox alerts on all tiers |
+| **Test 2: Predictability** | Pre-execution `RunBudget` prevents surprise bills on Free/Pro (`hard_cap`) and triggers 70/85/95% + 3x spike Outbox alerts on all tiers |
 | **Test 3: Zero-Charge Fairness** | Duplicate retries (`idempotent_replay_free`), pre-start cancellations (`cancelled_free`), cached lookups (`cached_free`), and platform/reaper faults (`system_error_free`) bill `0` units |
 | **Test 4: Marginal Cost Track** | Directly tracks control-plane DB/API/MinIO/OTel compute (`$0.00025/worker-min` p90 COGS) |
 | **Test 5: Defensibility** | Combines PostgreSQL ACID fencing, DRR multi-tenant scheduling, and OIDC/SAML SSO without `sso.tax` surcharges |
@@ -98,7 +98,7 @@ The following capabilities MUST NEVER be blocked by plan tier, `PAST_DUE_GRACE`,
 
 - **Durable Admission Promise:** Once `AdmitJob` returns `201 Created` (HTTP) or `OK` (gRPC), the job row, payload (inline `<= 64 KiB` or verified MinIO artifact), idempotency receipt, and `job.admitted` execution event are durably committed in PostgreSQL 18.
 - **Monotonic Lease Fencing:** Every attempt receives a monotonically increasing `fencing_token` (`BIGINT`) plus installation `control_epoch` (`UUID`). Stale workers whose lease expired or whose `control_epoch` changed during failover cannot commit `CompleteAttempt` or authorize downstream effect mutations.
-- **V1 Baseline (This Blueprint):** Single-cluster PostgreSQL 18 + Go API/Scheduler/Worker + Redis 7 + NATS + MinIO + React 19 Console + Stripe Checkout/Portal/Tax/Dunning + `QuotaGuard` + Temporal comparison harness.
+- **V1 Baseline (This Blueprint):** Single-cluster PostgreSQL 18 + Go API/Scheduler/Worker + Redis 7 + NATS + MinIO + React 19 Console + Stripe Checkout/Portal/Tax/Dunning + `RunBudget` + Temporal comparison harness.
 - **V2 Roadmap (Out of Scope for V1):** Multi-region active-active Raft metadata replication, custom Rust/Wasm untrusted user-code sandboxing (covered by Day 15 Patchmere), and multi-cloud KMS BYOK federation.
 
 ## 8. Core Go Domain & Entitlement Catalog Types

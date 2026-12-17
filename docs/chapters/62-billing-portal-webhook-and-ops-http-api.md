@@ -1,6 +1,6 @@
 # Billing, Stripe Webhook, Break-Glass, Status and GDPR HTTP API
 
-This chapter defines the HTTP endpoints under `:8090` for Cadelora's sovereign monetization engine (`SOVEREIGN_BILLING_PATTERN.md`), public SLA telemetry, dual-logged 15-minute support break-glass, and verifiable multi-store GDPR erasure. All billing endpoints bypass `QuotaGuard` so customers can always inspect usage, upgrade, or cancel.
+This chapter defines the HTTP endpoints under `:8090` for Cadelora's sovereign monetization engine (`SOVEREIGN_BILLING_PATTERN.md`), public SLA telemetry, dual-logged 15-minute support break-glass, and verifiable multi-store GDPR erasure. All billing endpoints bypass `RunBudget` so customers can always inspect usage, upgrade, or cancel.
 
 ## 1. Billing, Checkout, Proration and Webhook Endpoints
 
@@ -11,7 +11,7 @@ This chapter defines the HTTP endpoints under `:8090` for Cadelora's sovereign m
 | `POST /api/v1/billing/preview-change` | `admin` / `owner` | Calls `stripe.Invoices.CreatePreview` to return exact prorated minor units + tax before upgrade |
 | `POST /api/v1/billing/portal-session` | `admin` / `owner` + CSRF | Generates short-lived Stripe Customer Portal URL for payment method, Tax ID, and self-cancel |
 | `PATCH /api/v1/billing/quota-policy` | `admin` / `owner` + CSRF | Toggles `Pro`/`Team` `cap_mode` (`hard_cap` vs `soft_cap`) and `soft_cap_minor` spend ceiling |
-| `POST /api/v1/webhooks/stripe` | Raw `Stripe-Signature` (`<=300s`) | Idempotent webhook receiver (`tb.billing_webhook_events` + `last_stripe_event_ts` guard) |
+| `POST /api/v1/webhooks/stripe` | Raw `Stripe-Signature` (`<=300s`) | Idempotent webhook receiver (`cadelora.billing_webhook_events` + `last_stripe_event_ts` guard) |
 
 ### `GET /api/v1/billing/summary` & `POST /checkout-session` DTOs
 
@@ -42,8 +42,8 @@ This chapter defines the HTTP endpoints under `:8090` for Cadelora's sovereign m
   "plan_tier": "team",
   "billing_interval": "year",
   "seat_count": 15,
-  "success_url": "https://console.taskbrae.example/billing",
-  "cancel_url": "https://console.taskbrae.example/billing?cancelled=true"
+  "success_url": "https://console.cadelora.example/billing",
+  "cancel_url": "https://console.cadelora.example/billing?cancelled=true"
 }
 ```
 
@@ -72,13 +72,13 @@ This chapter defines the HTTP endpoints under `:8090` for Cadelora's sovereign m
 | `GET /api/v1/orgs/me/audit` | `admin` / `owner` | Keyset-paginated customer audit trail including `support.breakglass.started` entries |
 | `GET /api/v1/orgs/me/exports/{kind}` | `viewer`+ (**Never-Paywall**) | Streams JSON/CSV export of `jobs`, `dead_letters`, `usage_events`, or `audit` |
 | `POST /api/v1/orgs/me/erasure-request` | `owner` + step-up MFA (`<=10m`) | Executes synchronous multi-store GDPR erasure (`Redis -> MinIO -> PG -> 7yr tax anonymize`) |
-| `POST /api/v1/admin/breakglass` | Internal Operator MFA + `reason >= 12` | Issues `<= 15m` read-only `tb_audit_ro` token and dual-logs to operator + customer audit |
+| `POST /api/v1/admin/breakglass` | Internal Operator MFA + `reason >= 12` | Issues `<= 15m` read-only `cadelora_audit_ro` token and dual-logs to operator + customer audit |
 
 ### `GET /status` Public Telemetry Payload
 
 ```json
 {
-  "service": "taskbrae",
+  "service": "cadelora",
   "overall_status": "operational",
   "observed_at": "2026-11-18T17:45:00Z",
   "uptime_30d_pct": 99.98,
@@ -207,10 +207,10 @@ type BillingOpsService interface {
 }
 
 var ServerAllowedPriceCatalog = map[string]string{
-	"pro:month":  "price_taskbrae_pro_monthly_4900",
-	"pro:year":   "price_taskbrae_pro_annual_46800",
-	"team:month": "price_taskbrae_team_monthly_19900",
-	"team:year":  "price_taskbrae_team_annual_190800",
+	"pro:month":  "price_cadelora_pro_monthly_4900",
+	"pro:year":   "price_cadelora_pro_annual_46800",
+	"team:month": "price_cadelora_team_monthly_19900",
+	"team:year":  "price_cadelora_team_annual_190800",
 }
 
 // ResolveServerCatalogPriceID rejects any attempt to supply client-side price_id or arbitrary amounts.

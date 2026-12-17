@@ -38,7 +38,7 @@ The market also consolidated sharply in 2026: **Portkey was acquired by Palo Alt
 |---|---|---|
 | **Tenant isolation** | Provider calls never mix tenant data; per-tenant budgets/keys; no cross-tenant retrieval; RLS remains authoritative | Cadelora sells multi-tenant job orchestration with `FORCE RLS`; an AI feature that leaks logs across tenants is an existential incident. |
 | **Data processing & residency** | Clear no-training terms; DPA; ZDR option; US/EU region controls; HIPAA BAA path; subprocessor list | Enterprise buyers will ask for SOC 2, GDPR DPA/SCCs, data residency, and possibly HIPAA. “We use an LLM” is not enough. |
-| **Cost attribution & caps** | Per-org/tenant/feature token accounting, hard budgets, fallback to cheaper model, prompt caching | Ask Cadelora can burn tokens on log retrieval and multi-round tool loops. AI COGS must be visible in `tb.usage_events`/QuotaGuard, not a surprise cloud bill. |
+| **Cost attribution & caps** | Per-org/tenant/feature token accounting, hard budgets, fallback to cheaper model, prompt caching | Ask Cadelora can burn tokens on log retrieval and multi-round tool loops. AI COGS must be visible in `cadelora.usage_events`/RunBudget, not a surprise cloud bill. |
 | **Latency & streaming** | SSE streaming, low TTFT, bounded tool loop (Cadelora already has ≤3 rounds / ≤12 calls / 45s), gateway overhead small | Operators use Ask Cadelora during incidents; slow answers are worse than no assistant. |
 | **Reliability** | Multi-provider fallback, retry/cooldown, rate-limit handling, regional failover, status pages/SLAs | Single-provider outages should degrade Ask Cadelora, not take down the console. |
 | **EKS operational fit** | Helm/Terraform-friendly, reuses Postgres/Redis, no unnecessary stateful services, IRSA/KMS/PrivateLink | Cadelora's control plane already runs Go/Postgres/Redis/NATS/MinIO; every new stateful service is on-call burden. |
@@ -88,7 +88,7 @@ The market also consolidated sharply in 2026: **Portkey was acquired by Palo Alt
 
 **Cadelora fit**
 - Best fit for an early SaaS on EKS: run it as an internal Deployment/Service (ClusterIP, no public ingress), with a **separate Postgres database/schema and role** for gateway spend/keys (do not reuse Cadelora tenant DB credentials), existing Redis for rate limits/caching, secrets via AWS Secrets Manager/KMS/IRSA, and Prometheus/OTel export.
-- Use virtual keys/tags per environment and per feature (assistant, embeddings, evals), and push actual token/cost records into Cadelora's `tb.usage_events`/QuotaGuard so the app remains authoritative for billing and budgets.
+- Use virtual keys/tags per environment and per feature (assistant, embeddings, evals), and push actual token/cost records into Cadelora's `cadelora.usage_events`/RunBudget so the app remains authoritative for billing and budgets.
 - Use MCP gateway only if Cadelora wants the gateway to call its own MCP server internally; the external `mcp.cadelora.dev` edge should remain in the Go API.
 
 **Caveats**
@@ -442,7 +442,7 @@ See gateway section: acquired by Experiential Labs on 2026-12-04; pricing Hobby/
 - AWS Aurora PostgreSQL production guidance: for >hundreds of thousands of vectors, use `halfvec` first, binary quantization only with a re-rank pass; tune `m=16`, `ef_construction=128`, `ef_search` per workload; partition by tenant/time/category; defer indexing for bulk loads; HNSW build memory/time is the main cost. Aurora Optimized Reads can extend cache via NVMe.
 
 **Cadelora fit**
-- Cadelora already has PostgreSQL 18 with RLS and `tb.doc_chunks`/`tb.attempt_logs`; keeping embeddings in Postgres avoids a new stateful service, keeps tenant isolation in SQL/RLS, and simplifies backups/erasure (GDPR deletion cascade).
+- Cadelora already has PostgreSQL 18 with RLS and `cadelora.doc_chunks`/`cadelora.attempt_logs`; keeping embeddings in Postgres avoids a new stateful service, keeps tenant isolation in SQL/RLS, and simplifies backups/erasure (GDPR deletion cascade).
 - Practical design: store `vector(1536)` or `halfvec(1536)`; partition `doc_chunks` by tenant (list partition) or use per-tenant partial HNSW indexes if tenant count is manageable; combine vector similarity with `tsvector` full-text rank and metadata filters; set `iterative_scan = relaxed_order` for filtered tenant queries; cap top-k and token budget; re-rank with a cheap model or cross-encoder only when needed.
 - Scale trigger: if `doc_chunks` exceeds a few million vectors, HNSW build/refresh time or p95 retrieval latency becomes a problem, or tenants need independent vector scaling, move vector search to Qdrant while keeping canonical chunks in Postgres.
 
@@ -509,7 +509,7 @@ See gateway section: acquired by Experiential Labs on 2026-12-04; pricing Hobby/
 - ClickHouse is also the storage engine behind Langfuse (self-hosted and cloud), and Langfuse is now ClickHouse-owned.
 
 **Cadelora fit**
-- Keep `tb.attempt_logs` and audit in Postgres as the transactional source of truth. If log/event volume or analytical queries (per-tenant usage, error trends, AI traces) outgrow Postgres, stream events to ClickHouse Cloud Basic (or self-host ClickHouse) and keep Postgres for OLTP. ClickHouse is not a replacement for tenant-scoped transactional state or RLS.
+- Keep `cadelora.attempt_logs` and audit in Postgres as the transactional source of truth. If log/event volume or analytical queries (per-tenant usage, error trends, AI traces) outgrow Postgres, stream events to ClickHouse Cloud Basic (or self-host ClickHouse) and keep Postgres for OLTP. ClickHouse is not a replacement for tenant-scoped transactional state or RLS.
 - Cost example: a small always-on service at 2 units × $0.2181/hr ≈ $0.436/hr ≈ $318/month plus storage; scale-to-zero makes intermittent dev/analytics cheaper. Compare with Postgres vertical scaling before adding it.
 
 **Caveats**
@@ -536,7 +536,7 @@ See gateway section: acquired by Experiential Labs on 2026-12-04; pricing Hobby/
 | **PII/sensitive data disclosure** | Logs, job env, user prompts, assistant answers, traces | Redact before LLM call and before logging; field allowlists; retention controls; no secrets in prompts/tool results |
 | **Excessive agency / tool misuse** | MCP tools (`run_task`, `cancel_run`, `replay_run`, sandbox create/delete) | OAuth scopes + role ceiling + workspace policy; confirmation tokens; `dry_run`; cost previews; audit; deny admin/billing/erasure tools |
 | **Tenant boundary escape** | Retrieval, tool args, MCP consent, assistant sessions | Bind `org_id`/`tenant_id` at consent/session; `WithOrgTx` + `FORCE RLS`; never trust model-provided tenant IDs; tests for cross-tenant queries |
-| **Unbounded consumption** | Multi-round tool loops, large retrievals, sandbox starts | QuotaGuard + per-org/feature budgets + gateway budgets; max rounds/calls/timeouts; max input tokens; rate limits |
+| **Unbounded consumption** | Multi-round tool loops, large retrievals, sandbox starts | RunBudget + per-org/feature budgets + gateway budgets; max rounds/calls/timeouts; max input tokens; rate limits |
 | **System prompt leakage** | Assistant/MCP responses | Don't put secrets in system prompts; treat prompt as non-confidential; output filtering for secrets |
 | **Vector/embedding weaknesses** | Cross-tenant retrieval, poisoned docs, embedding inversion | Tenant partitions/RLS; access controls on document ingestion; don't embed secrets; monitor retrieval quality |
 
@@ -575,7 +575,7 @@ OWASP Top 10 for LLM Applications 2025 calls out **LLM01 Prompt Injection** (inc
 Console (React) 
   → SSE /api/v1/tenants/{tid}/assistant/*
   → Go assistant service (session auth, tenant binding)
-  → policy / QuotaGuard / PII redaction (Presidio)
+  → policy / RunBudget / PII redaction (Presidio)
   → retrieval: Postgres 18 pgvector + FTS (tenant partition, RLS)
   → LiteLLM gateway (internal ClusterIP, OpenAI-compatible)
       → Anthropic Claude Sonnet 5.5 (default) / Haiku 5.5 (tier 1)
@@ -583,13 +583,13 @@ Console (React)
       → Bedrock Claude (enterprise/AWS tenants)
   → tool registry (same internal/tools; RLS; confirmation tokens)
   → citation validation / bounded loop (≤3 rounds, ≤12 calls, 45s)
-  → OTel traces + cost records → Langfuse / Phoenix + tb.usage_events
+  → OTel traces + cost records → Langfuse / Phoenix + cadelora.usage_events
 ```
 
 **Key design rules**
 - The gateway is **internal only**; never expose provider keys to the browser or MCP clients. Use IRSA/Secrets Manager for provider keys and a separate Postgres schema/role for LiteLLM.
-- Keep Cadelora's `tb.ai_provider_configs` as the tenant-facing configuration/policy layer; LiteLLM is the execution/routing layer. Map tenant/provider policy to LiteLLM model groups/virtual keys.
-- Attribute every call to `org_id`, `tenant_id`, feature (`assistant`, `embeddings`, `evals`), model, and prompt version. Enforce budgets in both gateway and `QuotaGuard` (defense in depth).
+- Keep Cadelora's `cadelora.ai_provider_configs` as the tenant-facing configuration/policy layer; LiteLLM is the execution/routing layer. Map tenant/provider policy to LiteLLM model groups/virtual keys.
+- Attribute every call to `org_id`, `tenant_id`, feature (`assistant`, `embeddings`, `evals`), model, and prompt version. Enforce budgets in both gateway and `RunBudget` (defense in depth).
 - Use prompt caching for stable prefixes: system instructions, tool schemas, help docs; keep dynamic log chunks at the end. Bound context to avoid Haiku 5.5's >100K price jump and OpenAI's >272K Long-rate cliff.
 - Use structured outputs for tool arguments and citation JSON; validate server-side and reject malformed citations.
 - Stream responses via SSE; enforce the existing 45s bound; degrade to cheaper model or shorter answer before failing.
@@ -598,11 +598,11 @@ Console (React)
 
 ```text
 Claude / ChatGPT / Codex / Cursor / Gemini
-  → POST https://mcp.cadelora.dev/mcp (Streamable HTTP, OAuth 2.1/PKCE or tbk_ai_ PAT)
-  → Go il-api: token validation, tenant binding at consent, scopes, rate limits
+  → POST https://mcp.cadelora.dev/mcp (Streamable HTTP, OAuth 2.1/PKCE or cdlr_ai_ PAT)
+  → Go cadelora-api: token validation, tenant binding at consent, scopes, rate limits
   → internal/tools registry (audience: external)
   → WithOrgTx + FORCE RLS
-  → confirmation tokens / dry_run / QuotaGuard / cost estimate
+  → confirmation tokens / dry_run / RunBudget / cost estimate
   → audit (ai_agent)
 ```
 
@@ -669,7 +669,7 @@ Claude / ChatGPT / Codex / Cursor / Gemini
 | **Observability** | SDK lock-in; trace retention too short (LangSmith 14 days); self-host Langfuse adds ClickHouse ops; Helicone acquisition transition | Use OpenTelemetry GenAI conventions; export traces; choose retention per plan; avoid new Helicone commitments |
 | **Vector store** | Pinecone proprietary APIs/unit pricing; Qdrant no public list rates; pgvector HNSW recall/tenant filtering issues | Keep canonical chunks/text in Postgres; store model/dims/hash; partition by tenant; test recall; migration path to Qdrant |
 | **Search/logs** | Elastic/OpenSearch cost/ops; ClickHouse storage costs; Typesense GPL obligations | Stay on Postgres until measured pain; use ClickHouse Cloud scale-to-zero; legal review for GPL |
-| **Security** | Indirect prompt injection via logs/docs/tool output; PII leakage; excessive agency; unbounded sandbox spend | Deterministic tool authz + confirmation tokens + RLS; Presidio redaction; eval injection corpus; QuotaGuard; audit; no secrets in prompts |
+| **Security** | Indirect prompt injection via logs/docs/tool output; PII leakage; excessive agency; unbounded sandbox spend | Deterministic tool authz + confirmation tokens + RLS; Presidio redaction; eval injection corpus; RunBudget; audit; no secrets in prompts |
 | **Vendor consolidation** | Portkey/PANW, Helicone/Experiential, Langfuse/ClickHouse may change packaging, pricing, or support | Prefer open-source cores with export paths; keep contracts short; monitor changelogs; maintain exit plan |
 | **Compliance claims** | Marketing “HIPAA/SOC2” may not cover the exact feature/region; ZDR may exclude some endpoints; beta features differ | Verify trust center reports, BAA/DPA, subprocessor list, and feature eligibility; don't claim compliance you haven't contracted |
 
@@ -707,12 +707,12 @@ Claude / ChatGPT / Codex / Cursor / Gemini
 ## 13. Final recommendation for Cadelora's stage
 
 **Build/buy now (early SaaS, AWS/EKS):**
-1. **Gateway:** LiteLLM OSS self-hosted in EKS, internal-only, OpenAI-compatible, with Postgres/Redis, budgets, fallbacks, caching, Prometheus/OTel. Use Cadelora's own `tb.ai_provider_configs` as the tenant policy layer. Do not pay for LiteLLM Enterprise until SSO/SCIM/audit/multi-region is actually required for the gateway (Cadelora's own console auth/audit may already cover it).
+1. **Gateway:** LiteLLM OSS self-hosted in EKS, internal-only, OpenAI-compatible, with Postgres/Redis, budgets, fallbacks, caching, Prometheus/OTel. Use Cadelora's own `cadelora.ai_provider_configs` as the tenant policy layer. Do not pay for LiteLLM Enterprise until SSO/SCIM/audit/multi-region is actually required for the gateway (Cadelora's own console auth/audit may already cover it).
 2. **Models:** Anthropic **Claude Sonnet 5.5** default + **Haiku 5.5** tier-1; OpenAI **GPT-6.2 Sol** + **GPT-6 Luna** fallback; **Bedrock Claude** for enterprise/AWS tenants; **Mistral Large 4** for EU/sovereign options; **Gemini 4 Hydrogen/Flash** as price/failover. Escalate to Opus 5.5/Fable 5.2/GPT-6.3 Astra only when evals fail or the user asks for deeper reasoning.
 3. **Retrieval:** **pgvector + Postgres FTS** in PostgreSQL 18, tenant-partitioned `doc_chunks`, bounded top-k, Presidio redaction, citation validation. Add Qdrant only when scale/recall demands it.
 4. **Observability/evals:** **Langfuse Cloud Core/Pro** (or Phoenix OSS) with OTel traces, golden eval set, groundedness/citation/tool-selection metrics, cost per conversation. Self-host Langfuse later if enterprise data residency requires it.
 5. **Logs/events:** stay on Postgres until analytical volume hurts; then **ClickHouse Cloud** (Basic) or self-host; it also aligns with Langfuse's ClickHouse engine.
-6. **Safety:** deterministic tool authz/RLS/confirmation tokens/QuotaGuard as the primary boundary; Presidio PII redaction; optional OpenAI moderation (free) or Bedrock Guardrails if on Bedrock; don't rely on Llama Guard/classifier alone.
+6. **Safety:** deterministic tool authz/RLS/confirmation tokens/RunBudget as the primary boundary; Presidio PII redaction; optional OpenAI moderation (free) or Bedrock Guardrails if on Bedrock; don't rely on Llama Guard/classifier alone.
 
 **Do not buy/build now:**
 - Kong AI Gateway (per-request/per-model/DCGW costs and complexity).

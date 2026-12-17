@@ -2,7 +2,7 @@
 
 **Research date / access date:** 2026-12-17
 **Scope:** Managed PostgreSQL 18-compatible databases; Redis/Valkey; event bus/streaming; secrets management; hosting/orchestration and delivery (IaC, GitOps, CI).
-**Cadelora context:** Go control plane + React console; multi-tenant PostgreSQL 18 (`tb` schema) with **5 roles + `FORCE RLS`** (`tb_api`, `tb_billing`, `tb_scheduler`, `tb_audit_ro`, `tb_migrator` — all `NOBYPASSRLS`); high-write `jobs`/`job_attempts`/`outbox`/`usage_events`; transactional outbox; Redis 7 `QuotaGuard` Lua counters; NATS JetStream; MinIO/S3-compatible artifacts; MCP/AI assistant; AWS/EKS likely; early SaaS but enterprise-ready compliance ambitions.
+**Cadelora context:** Go control plane + React console; multi-tenant PostgreSQL 18 (`tb` schema) with **5 roles + `FORCE RLS`** (`cadelora_api`, `cadelora_billing`, `cadelora_scheduler`, `cadelora_audit_ro`, `cadelora_migrator` — all `NOBYPASSRLS`); high-write `jobs`/`job_attempts`/`outbox`/`usage_events`; transactional outbox; Redis 7 `RunBudget` Lua counters; NATS JetStream; MinIO/S3-compatible artifacts; MCP/AI assistant; AWS/EKS likely; early SaaS but enterprise-ready compliance ambitions.
 
 **Method:** live vendor pricing pages, docs, release notes, security/trust pages, and AWS Price List API offer files (us-east-1) fetched on 2026-12-17. Prices below are **USD list prices** and, unless noted, exclude tax, support plans, backups beyond included allowances, I/O, egress, cross-AZ transfer, and reserved/committed-use discounts. Calculated monthly figures assume **730 hours** and are marked **(calc)**. Anything not directly verified is labeled as an inference or an open item.
 
@@ -18,7 +18,7 @@
 6. **Crunchy Bridge is a solid "Postgres specialist" alternative** (PG 16–19, superuser, `pgaudit`/`pg_cron`/`pg_partman`/`pgvector`/`pgmq`, PgBouncer included on Standard, SOC 2 Type 2, HIPAA) but **pricier than RDS** (Standard-8 2 vCPU/8 GB = **$140/mo**, HA doubles to **$280/mo**, storage **$0.10/GB-mo**).
 7. **Aurora PostgreSQL 18 is technically excellent but costlier at Cadelora's current size** (Serverless v2 **$0.12/ACU-hr**, storage **$0.10/GB-mo**, I/O **$0.20/M requests**; 2 ACU always-on ≈ **$175/mo** before I/O/storage). Consider when Cadelora needs Aurora-scale elasticity/global features, not at seed stage.
 8. **AlloyDB and Cloud SQL support PG 18 but are cross-cloud** for an AWS/EKS Cadelora; they add egress/latency and a second cloud control plane. Only make sense if Cadelora commits to GCP.
-9. **Redis/Valkey: AWS ElastiCache for Valkey (node-based, Multi-AZ, in-VPC) is the recommendation for `QuotaGuard`.** Valkey `cache.t4g.small` is **$0.0256/hr (~$18.69/mo)**, `cache.t4g.medium` **$0.052/hr (~$37.96/mo)**; Lua `EVAL`/`EVALSHA` are supported. **Upstash Redis is dev/edge-only** for this use: per-command pricing, disk-backed eviction, Lua global lock by default, and 99.99% SLA only with the Prod Pack/Enterprise. **MemoryDB** is the option if counter durability must survive Redis loss (Valkey `db.t4g.small` **$0.0336/hr**, data written **$0.04/GB**). **Redis Cloud** is the multi-cloud/Active-Active alternative.
+9. **Redis/Valkey: AWS ElastiCache for Valkey (node-based, Multi-AZ, in-VPC) is the recommendation for `RunBudget`.** Valkey `cache.t4g.small` is **$0.0256/hr (~$18.69/mo)**, `cache.t4g.medium` **$0.052/hr (~$37.96/mo)**; Lua `EVAL`/`EVALSHA` are supported. **Upstash Redis is dev/edge-only** for this use: per-command pricing, disk-backed eviction, Lua global lock by default, and 99.99% SLA only with the Prod Pack/Enterprise. **MemoryDB** is the option if counter durability must survive Redis loss (Valkey `db.t4g.small` **$0.0336/hr**, data written **$0.04/GB**). **Redis Cloud** is the multi-cloud/Active-Active alternative.
 10. **Event bus: keep self-hosted NATS JetStream** (already in Cadelora's stack; Apache-2.0, CNCF graduated 2026-11-02; streams with Limits/Interest/WorkQueue retention, durable consumers, replay, dedup via `Nats-Msg-Id` with a 2-minute default window). Synadia Cloud (Personal free, Starter **$49/mo**, Pro **$199/mo**) is the managed escape hatch. Avoid Upstash Kafka (sunset), Confluent Cloud (Basic $0 but Standard ~$385/mo, Enterprise ~$895/mo — overkill), Amazon MQ RabbitMQ (mq.m5.large single **$0.288/hr ≈ $210/mo**, 3-node **$0.864/hr ≈ $631/mo**), and Google Pub/Sub (cross-cloud). Use SQS/EventBridge only as AWS-native edge adapters for webhook fan-out, not as the outbox backbone.
 11. **Secrets: AWS Secrets Manager + KMS + External Secrets Operator (ESO)** is the recommendation. Secrets Manager is **$0.40/secret/mo + $0.05/10K API calls**; KMS keys **$1/key/mo** + requests after a 20K/month free tier. HCP Vault Dedicated starts at **~$1.58/hr (~$1,150/mo)** for a Small cluster — far too expensive now. Doppler (Developer free for 3 users; Team **$21/user/mo**) and Infisical (Free up to 5 identities; Pro **$20/identity/mo** annual) are viable UX-first alternatives, but add vendors and per-seat/per-identity cost.
 12. **Hosting: EKS is the recommendation for Cadelora's enterprise-ready AWS trajectory.** EKS is **$0.10/cluster-hr (~$73/mo)** plus worker compute (EC2 or Fargate at **$0.04048/vCPU-hr + $0.004446/GB-hr**). ECS/Fargate is the simpler alternative (no cluster fee); Northflank BYOC is an interesting "PaaS on your own AWS account" option; Fly/Render/Railway are excellent DX but not the right core for a VPC-native, RLS-isolated, HIPAA-ambitious control plane. Pair with **OpenTofu** (Linux Foundation, MPL-2.0, drop-in Terraform replacement; HCP Terraform free is capped at 500 managed resources), **Argo CD + Argo Rollouts** (free OSS; Akuity Pro starts at **$495/mo**), and **GitHub Actions + Depot** (GitHub Free includes **$12/mo** of compute ≈ 2,000 Linux minutes at $0.006/min; Depot free 500 build minutes, then **$0.006/min** 2-vCPU runner or **$0.04/min** 16-vCPU builder).
@@ -28,7 +28,7 @@
 | Category | Recommended | Alternative | Avoid (now) | Primary reason |
 |---|---|---|---|---|
 | Managed PostgreSQL 18 | **AWS RDS for PostgreSQL 18** (Multi-AZ in prod; t4g.medium → m7g.large) | **Neon** (dev/preview, bursty; Launch/Scale), **Crunchy Bridge** (Postgres specialist), **PlanetScale Postgres** (staging/cost), **Aurora** only at larger scale | **Supabase** (no PG18), **Tembo** (shut down), **AlloyDB/Cloud SQL** (cross-cloud), **TigerData** as primary (extension lock-in) | PG18 + extensions + compliance + VPC-native + RLS-safe roles |
-| Redis / Valkey | **ElastiCache for Valkey** (node-based, Multi-AZ) | **MemoryDB** (durable counters), **Redis Cloud** (multi-cloud/Active-Active) | **Upstash Redis** as `QuotaGuard` primary; self-managed Redis on EKS without HA | Sub-ms in-VPC Lua counters; predictable pricing; IAM/TLS |
+| Redis / Valkey | **ElastiCache for Valkey** (node-based, Multi-AZ) | **MemoryDB** (durable counters), **Redis Cloud** (multi-cloud/Active-Active) | **Upstash Redis** as `RunBudget` primary; self-managed Redis on EKS without HA | Sub-ms in-VPC Lua counters; predictable pricing; IAM/TLS |
 | Event bus / streaming | **NATS JetStream self-hosted on EKS** | **Synadia Cloud** (managed NATS), **SQS/SNS/EventBridge** as edge adapters | **Upstash Kafka** (sunset), **Confluent Cloud** / **Amazon MQ** / **Pub/Sub** at current stage | Already in stack, replay + durable consumers, no new vendor |
 | Secrets | **AWS Secrets Manager + KMS + ESO** | **Doppler** or **Infisical** (human/CI secrets, better UX); **Vault** later | **HCP Vault Dedicated** at seed stage; secrets in env/DB | IAM/IRSA-native, rotation, CloudTrail, lowest ops |
 | Hosting / orchestration | **AWS EKS** (Karpenter/Spot, Argo CD + Rollouts) | **ECS/Fargate** (simplicity), **Northflank BYOC** (PaaS on own AWS) | **GKE** (cross-cloud), **Fly.io / Render / Railway** as core control plane | VPC-native data access, enterprise compliance, portability |
@@ -41,8 +41,8 @@
 Weighted roughly in this order:
 
 1. **PostgreSQL 18 compatibility (hard requirement).** Cadelora's schema and tests assume PG 18; a provider stuck on 17 forces either a downgrade or a migration. PG 18 is current (18.7 as of Nov 2026; PG 19 released 2026-11-19). Verify both major and minor currency and upgrade mechanics.
-2. **RLS correctness and role model (hard requirement).** Five roles, all `NOBYPASSRLS`, tables with `FORCE ROW LEVEL SECURITY`; migrations must run as `tb_migrator` (table owner, still subject to FORCE RLS). Providers that hand out `SUPERUSER` or `BYPASSRLS` admin roles are not disqualifying by themselves, but Cadelora must (a) create app roles via SQL, (b) never use the admin role for app traffic, and (c) add a CI check that `rolbypassrls = false` and `rolsuper = false` for all five roles.
-3. **Extensions and DB-level controls.** `pg_cron`, `pg_partman`, `pgaudit`, `pgvector` are the likely set. Missing `pgaudit` shifts audit burden to app-level `tb.audit_*` tables and log pipelines; missing `pg_partman_bgw` means cron-driven partition maintenance. Avoid extensions that make exit hard (TimescaleDB hypertables, Aurora-only features) unless the value is proven.
+2. **RLS correctness and role model (hard requirement).** Five roles, all `NOBYPASSRLS`, tables with `FORCE ROW LEVEL SECURITY`; migrations must run as `cadelora_migrator` (table owner, still subject to FORCE RLS). Providers that hand out `SUPERUSER` or `BYPASSRLS` admin roles are not disqualifying by themselves, but Cadelora must (a) create app roles via SQL, (b) never use the admin role for app traffic, and (c) add a CI check that `rolbypassrls = false` and `rolsuper = false` for all five roles.
+3. **Extensions and DB-level controls.** `pg_cron`, `pg_partman`, `pgaudit`, `pgvector` are the likely set. Missing `pgaudit` shifts audit burden to app-level `cadelora.audit_*` tables and log pipelines; missing `pg_partman_bgw` means cron-driven partition maintenance. Avoid extensions that make exit hard (TimescaleDB hypertables, Aurora-only features) unless the value is proven.
 4. **Durability, HA, PITR, branching.** Multi-AZ, automated backups, PITR window, point-in-time restore testing, and (nice-to-have) copy-on-write branching for preview/staging environments.
 5. **Connection pooling and high-write behavior.** Cadelora's job/attempt/outbox tables are write-heavy and contend on leases; PgBouncer transaction pooling is the usual fit (no session state; `SET LOCAL` per transaction). Watch pooler limits, prepared-statement behavior, and failover behavior.
 6. **Price at 1x, 10x, 100x.** Entry price matters now; per-CU/ACU/ECPU/command pricing can invert rankings at steady state. Model always-on vs bursty, storage growth, backups, I/O, cross-AZ, and egress.
@@ -178,26 +178,26 @@ Weighted roughly in this order:
 
 ---
 
-## 4. Redis / Valkey (QuotaGuard atomic counters)
+## 4. Redis / Valkey (RunBudget atomic counters)
 
-**What Cadelora needs:** atomic Lua counters (`EVAL`/`EVALSHA`) for monthly worker-minute and concurrency slots, fast in-region reads/writes (sub-ms to low single-digit ms), high availability with failover, TLS/auth, persistence or reconstructability, and low cost at small scale. `QuotaGuard` is on the job dispatch hot path, so **network hops and per-command pricing matter more than raw feature breadth**.
+**What Cadelora needs:** atomic Lua counters (`EVAL`/`EVALSHA`) for monthly worker-minute and concurrency slots, fast in-region reads/writes (sub-ms to low single-digit ms), high availability with failover, TLS/auth, persistence or reconstructability, and low cost at small scale. `RunBudget` is on the job dispatch hot path, so **network hops and per-command pricing matter more than raw feature breadth**.
 
 ### 4.1 AWS ElastiCache for Valkey — **Recommended**
 
 - **Engines:** ElastiCache supports **Valkey** and **Redis OSS**. AWS positions Valkey as the lower-cost option (33% lower serverless pricing, 100 MB minimum storage vs 1 GB for Redis OSS).
-- **Lua / commands:** ElastiCache documents `EVAL`, `EVALSHA`, `EVAL_RO`, `EVALSHA_RO`, `SCRIPT LOAD/EXISTS/FLUSH/KILL` among supported commands for serverless caches; node-based clusters support standard Redis/Valkey scripting. `QuotaGuard` Lua scripts are portable as-is (no provider-specific APIs). ([Supported commands](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SupportedCommands.html))
+- **Lua / commands:** ElastiCache documents `EVAL`, `EVALSHA`, `EVAL_RO`, `EVALSHA_RO`, `SCRIPT LOAD/EXISTS/FLUSH/KILL` among supported commands for serverless caches; node-based clusters support standard Redis/Valkey scripting. `RunBudget` Lua scripts are portable as-is (no provider-specific APIs). ([Supported commands](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SupportedCommands.html))
 - **Clustering / persistence:** cluster mode with shards/replicas; Multi-AZ with automatic failover; AOF and snapshots for node-based; in-VPC deployment, KMS encryption at rest, TLS in transit, IAM auth (Valkey/Redis OSS).
 - **Pricing (us-east-1, verified via AWS Price List API, 2026-12-17):**
   - Node-based Valkey: `cache.t4g.small` **$0.0256/hr (~$18.69/mo)**, `cache.t4g.medium` **$0.052/hr (~$37.96/mo)**, `cache.m7g.large` **$0.1264/hr (~$92.27/mo)**, `cache.r7g.large` **$0.1752/hr (~$127.90/mo)**.
   - Node-based Redis OSS: `cache.t4g.small` **$0.032/hr (~$23.36/mo)**, `cache.t4g.medium` **$0.065/hr (~$47.45/mo)**, `cache.m7g.large` **$0.158/hr (~$115.34/mo)**.
   - **Serverless Valkey:** **$0.084/GB-hr** data stored (minimum **100 MB**), **$0.0023 per million ECPUs**; **Serverless Redis OSS:** **$0.125/GB-hr** (minimum **1 GB**), **$0.0034 per million ECPUs**; backups **$0.085/GB-mo**.
-- **Fit / verdict:** Best fit: same region/VPC as EKS, predictable node pricing, Multi-AZ, Lua, no data leaves AWS, and no per-command metering on node-based clusters. For production, use at least primary + replica across AZs (`cache.t4g.medium` × 2 ≈ **$75.92/mo (calc)**) with AOF; for dev, a single `cache.t4g.small` or serverless. **Caveat:** in cluster mode, multi-key Lua scripts require all keys in the same hash slot — either use a single shard (fine for QuotaGuard's small keyspace) or hash-tag keys (`{org_id}`). Test failover behavior in staging; counters are rebuildable from `tb.usage_events` if lost, so ElastiCache (not MemoryDB) is usually sufficient.
+- **Fit / verdict:** Best fit: same region/VPC as EKS, predictable node pricing, Multi-AZ, Lua, no data leaves AWS, and no per-command metering on node-based clusters. For production, use at least primary + replica across AZs (`cache.t4g.medium` × 2 ≈ **$75.92/mo (calc)**) with AOF; for dev, a single `cache.t4g.small` or serverless. **Caveat:** in cluster mode, multi-key Lua scripts require all keys in the same hash slot — either use a single shard (fine for RunBudget's small keyspace) or hash-tag keys (`{org_id}`). Test failover behavior in staging; counters are rebuildable from `cadelora.usage_events` if lost, so ElastiCache (not MemoryDB) is usually sufficient.
 
 ### 4.2 Amazon MemoryDB — **Alternative (durable counters)**
 
 - **What it is:** durable, Redis/Valkey-compatible in-memory database with a Multi-AZ transactional log; survives node/AZ failure without losing writes.
 - **Pricing (us-east-1 Price List API):** Valkey `db.t4g.small` **$0.0336/hr (~$24.53/mo)**, `db.t4g.medium` **$0.0679/hr (~$49.57/mo)**; Redis OSS `db.t4g.small` **$0.048/hr (~$35.04/mo)**, `db.t4g.medium` **$0.097/hr (~$70.81/mo)**; data written **$0.04/GB (Valkey)** vs **$0.20/GB (Redis OSS)**; snapshots **$0.021/GB-mo**.
-- **Fit / verdict:** Choose if losing QuotaGuard counters on a failover is unacceptable *and* rebuilding from Postgres is too slow. For Cadelora, `tb.usage_events` is authoritative, so MemoryDB is a nice-to-have durability upgrade, not the default. Slightly higher write latency than ElastiCache; still single-digit ms.
+- **Fit / verdict:** Choose if losing RunBudget counters on a failover is unacceptable *and* rebuilding from Postgres is too slow. For Cadelora, `cadelora.usage_events` is authoritative, so MemoryDB is a nice-to-have durability upgrade, not the default. Slightly higher write latency than ElastiCache; still single-digit ms.
 
 ### 4.3 Redis Cloud (Redis, Inc.) — **Alternative (multi-cloud / Active-Active)**
 
@@ -205,12 +205,12 @@ Weighted roughly in this order:
 - **Compliance:** Trust Center lists SOC 2 Type 2, ISO 27001, ISO 42001, HIPAA, GDPR, CCPA, PCI (verify exact scope for your plan). ([Redis Trust Center](https://trust.redis.io/))
 - **Fit / verdict:** Great if Cadelora needs Active-Active across regions or runs multi-cloud; overkill and pricier than ElastiCache for a single-region AWS/EKS deployment. Note the **$200/mo Pro minimum** — easy to miss if you only look at "$0.014/hr".
 
-### 4.4 Upstash Redis — **Avoid as QuotaGuard primary; acceptable for dev/edge**
+### 4.4 Upstash Redis — **Avoid as RunBudget primary; acceptable for dev/edge**
 
 - **Pricing (Upstash docs, 2026-12-17):** **Free:** 250 MB, **500K commands/month**, 10 GB bandwidth, 10K commands/sec, 1 DB, no credit card. **Pay-as-you-go:** **$0.20 per 100K commands**, **$0.25/GB-mo storage** (counted on every replica), 200 GB bandwidth free then **$0.03/GB**, max data 100 GB. Fixed plans exist (see upstash.com/pricing/redis). ([Upstash billing](https://upstash.com/docs/redis/overall/billing))
 - **Durability / Lua:** Upstash keeps data in memory **and** block storage (persistence always on); idle entries are evicted from memory and reloaded from disk on access. `EVAL` is supported, but **by default a script takes a global lock** (no other command runs while it executes); the `#!lua flags=allow-key-locking` shebang enables per-hash-tag locking. Scripts touching undeclared keys can stall the whole database while loading from disk. ([Upstash durable storage](https://upstash.com/docs/redis/features/durability), [Upstash EVAL](https://upstash.com/docs/redis/commands/scripting/eval))
 - **SLA:** 99.99% monthly uptime SLA **only** with the **Prod Pack add-on or Enterprise plan**; Free/PAYG have no SLA. ([Upstash SLA](https://upstash.com/docs/common/help/sla))
-- **Fit / verdict:** Excellent DX and generous free tier, but the wrong economics/latency profile for a hot-path `QuotaGuard` at scale: per-command pricing scales linearly (100M commands/month ≈ **$200/mo** just for commands), disk-backed eviction adds tail-latency risk, and the default global Lua lock serializes scripts. Use it for local/dev rate limiting, edge prototypes, or non-critical caching — not as the production concurrency gate.
+- **Fit / verdict:** Excellent DX and generous free tier, but the wrong economics/latency profile for a hot-path `RunBudget` at scale: per-command pricing scales linearly (100M commands/month ≈ **$200/mo** just for commands), disk-backed eviction adds tail-latency risk, and the default global Lua lock serializes scripts. Use it for local/dev rate limiting, edge prototypes, or non-critical caching — not as the production concurrency gate.
 
 ### 4.5 Redis/Valkey comparison
 
@@ -284,14 +284,14 @@ Weighted roughly in this order:
 
 ## 6. Secrets management
 
-**What Cadelora needs:** provider secrets (Archil/Modal/Fly/E2B/etc.) held only in `il-api`/`il-admin`, DB credentials for five roles, Stripe/webhook signing secrets, encryption keys for provider credentials at rest, rotation, audit trail, and Kubernetes injection with least privilege. Cadelora's architecture already says "vault/KMS refs"; the question is which vault.
+**What Cadelora needs:** provider secrets (Archil/Modal/Fly/E2B/etc.) held only in `cadelora-api`/`cadelora-admin`, DB credentials for five roles, Stripe/webhook signing secrets, encryption keys for provider credentials at rest, rotation, audit trail, and Kubernetes injection with least privilege. Cadelora's architecture already says "vault/KMS refs"; the question is which vault.
 
 ### 6.1 AWS Secrets Manager + AWS KMS + External Secrets Operator — **Recommended**
 
 - **AWS Secrets Manager pricing:** **$0.40 per secret per month** (prorated hourly) + **$0.05 per 10,000 API calls**; no charge for new versions created by rotation. Rotating DB credentials weekly is supported (native RDS rotation or custom Lambda rotation). ([Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/))
 - **AWS KMS pricing:** **$1/key/month** (symmetric, asymmetric, HMAC, multi-Region primary/replica, imported material); automatic/on-demand rotations add $1/month for the first and second rotation, capped; API requests **~$0.03 per 10,000** (list; first **20,000 requests/month free**). ([KMS pricing](https://aws.amazon.com/kms/pricing/))
 - **External Secrets Operator (ESO):** free open-source Kubernetes operator (CNCF incubation applicant/community project) that syncs AWS Secrets Manager, Vault, GCP/Azure secret managers into Kubernetes `Secret` objects via `ExternalSecret`/`SecretStore`/`ClusterSecretStore`; AWS provider supports IAM role assumption (`spec.provider.aws.role`) for least privilege. ([ESO intro](https://external-secrets.io/main/), [ESO AWS provider](https://external-secrets.io/latest/provider/aws-secrets-manager/), [CNCF incubation issue](https://github.com/cncf/toc/issues/1486))
-- **Fit / verdict:** Best fit for AWS/EKS: IRSA-scoped pods read only the secrets they need; CloudTrail logs access; KMS encrypts provider credentials; rotation is built in; no additional vendor or per-seat cost. Estimated cost for 10–30 secrets: **$4–$12/mo** plus negligible API calls. **Design notes:** (1) namespace-scoped `SecretStore` per service, not one cluster-wide store with broad IAM; (2) do not sync all secrets into env vars by default — mount as files or inject only what the process needs; (3) use separate KMS keys per environment/tenant tier where appropriate; (4) enable automatic rotation for DB credentials and test rollback; (5) never put secrets in `tb.*` tables, logs, or prompt context.
+- **Fit / verdict:** Best fit for AWS/EKS: IRSA-scoped pods read only the secrets they need; CloudTrail logs access; KMS encrypts provider credentials; rotation is built in; no additional vendor or per-seat cost. Estimated cost for 10–30 secrets: **$4–$12/mo** plus negligible API calls. **Design notes:** (1) namespace-scoped `SecretStore` per service, not one cluster-wide store with broad IAM; (2) do not sync all secrets into env vars by default — mount as files or inject only what the process needs; (3) use separate KMS keys per environment/tenant tier where appropriate; (4) enable automatic rotation for DB credentials and test rollback; (5) never put secrets in `cadelora.*` tables, logs, or prompt context.
 
 ### 6.2 HashiCorp Vault (IBM) — **Later / enterprise**
 
@@ -374,19 +374,19 @@ Weighted roughly in this order:
 ## 8. Risks, lock-in, and discrepancies
 
 ### 8.1 RLS and role-model traps (highest severity)
-- **Neon:** Console/API-created roles inherit `neon_superuser` with `BYPASSRLS`. If Cadelora's `tb_api`/`tb_billing`/`tb_scheduler` roles are created that way, **every RLS policy is silently bypassed**. Create roles via SQL, never use `neondb_owner` for app traffic, and add a CI assertion:
+- **Neon:** Console/API-created roles inherit `neon_superuser` with `BYPASSRLS`. If Cadelora's `cadelora_api`/`cadelora_billing`/`cadelora_scheduler` roles are created that way, **every RLS policy is silently bypassed**. Create roles via SQL, never use `neondb_owner` for app traffic, and add a CI assertion:
   ```sql
   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles
-  WHERE rolname IN ('tb_api','tb_billing','tb_scheduler','tb_audit_ro','tb_migrator');
+  WHERE rolname IN ('cadelora_api','cadelora_billing','cadelora_scheduler','cadelora_audit_ro','cadelora_migrator');
   -- expect rolsuper = false AND rolbypassrls = false for all five
   ```
 - **PlanetScale:** default `postgres` role has `BYPASSRLS`; no superuser. Same CI assertion applies.
-- **Crunchy Bridge:** `postgres` is a true superuser; `FORCE ROW LEVEL SECURITY` is required on every tenant table so table owners (`tb_migrator`) are also subject to policies. pgaudit is disabled by default for the application role — enable it explicitly.
+- **Crunchy Bridge:** `postgres` is a true superuser; `FORCE ROW LEVEL SECURITY` is required on every tenant table so table owners (`cadelora_migrator`) are also subject to policies. pgaudit is disabled by default for the application role — enable it explicitly.
 - **RDS:** master is `NOSUPERUSER` and `rds_superuser` is not `BYPASSRLS`; still verify with the CI query above. Do not grant `rds_superuser` to app roles. Avoid connecting as the master from the app.
 - **Supabase:** elevated `postgres` role; verify app roles with the same query if/when PG 18 lands.
 
 ### 8.2 Extension and feature lock-in
-- **`pgaudit` is missing on Neon and PlanetScale.** If Cadelora's compliance evidence requires DB-level audit logs (not just app `tb.audit_*` tables + CloudTrail), those providers require an external log/audit strategy. RDS, Crunchy Bridge, and (once PG 18) Supabase offer it.
+- **`pgaudit` is missing on Neon and PlanetScale.** If Cadelora's compliance evidence requires DB-level audit logs (not just app `cadelora.audit_*` tables + CloudTrail), those providers require an external log/audit strategy. RDS, Crunchy Bridge, and (once PG 18) Supabase offer it.
 - **`pg_partman` background worker** is absent on Neon (use `pg_cron`); PlanetScale has `pg_partman_bgw`; RDS supports `pg_partman` (maintenance via `pg_cron`).
 - **TimescaleDB/Aurora-specific features** (hypertables, continuous aggregates, Aurora Global Database, I/O-Optimized) increase exit cost. Keep them out of the core schema unless the business case is explicit.
 - **RDS extension versions** are tied to engine versions; don't assume the latest community extension is available on day one.
@@ -457,10 +457,10 @@ Weighted roughly in this order:
 - **Rehearsal:** use a Neon/PlanetScale branch or RDS snapshot-restored instance to test the full cutover and rollback; measure cutover downtime and pooler warm-up.
 
 ### 9.2 Redis / Valkey
-- **Lua scripts** are portable (`EVAL`/`EVALSHA`), but cluster-mode requires key hash tags or a single shard. Keep `QuotaGuard` keys in one slot (e.g., `{quota}:org:...`) or use a non-clustered primary for the counters.
-- **Migration:** RDB/AOF import where supported; or dual-write counters with a feature flag and rebuild from `tb.usage_events` (authoritative). Because counters are derivable, a cold migration with a short write freeze or dual-write is low risk.
+- **Lua scripts** are portable (`EVAL`/`EVALSHA`), but cluster-mode requires key hash tags or a single shard. Keep `RunBudget` keys in one slot (e.g., `{quota}:org:...`) or use a non-clustered primary for the counters.
+- **Migration:** RDB/AOF import where supported; or dual-write counters with a feature flag and rebuild from `cadelora.usage_events` (authoritative). Because counters are derivable, a cold migration with a short write freeze or dual-write is low risk.
 - **Upstash → ElastiCache:** scripts using undeclared keys/global-lock assumptions must be rewritten to declare all keys in `KEYS`; test EVALSHA caching and script flushing.
-- **Exit:** ElastiCache/Valkey and Redis Cloud are standard Redis APIs; MemoryDB is compatible; avoid provider-specific modules (RedisJSON/RediSearch) in `QuotaGuard`.
+- **Exit:** ElastiCache/Valkey and Redis Cloud are standard Redis APIs; MemoryDB is compatible; avoid provider-specific modules (RedisJSON/RediSearch) in `RunBudget`.
 
 ### 9.3 NATS JetStream
 - **Streams/consumers are configuration:** export stream/consumer definitions (`nats stream info`, `nats consumer info`, or declarative config), recreate on target, and replay from a known sequence/time.
@@ -489,7 +489,7 @@ Weighted roughly in this order:
 | Control plane compute | **EKS** (standard support) + Karpenter/Spot + On-Demand for critical services | VPC-native access to RDS/ElastiCache; IRSA; Argo; enterprise-ready | **$73/mo** cluster + EC2/Fargate workers (varies; model with Spot/Savings Plans) |
 | PostgreSQL 18 | **RDS for PostgreSQL 18**, Multi-AZ `db.t4g.medium` (upgrade to `m7g.large` when needed), 100 GB gp3 | PG 18, pgaudit/pg_cron/pg_partman/pgvector, HIPAA-eligible, 35-day PITR, clean role model | **~$117/mo** (`t4g.medium` Multi-AZ + 100 GB gp3); Single-AZ dev/staging **~$59/mo** |
 | Pooling | Start with PgBouncer on EKS or driver-side pooling; add **RDS Proxy** only when connection churn requires it | Avoid per-vCPU Proxy cost until measured | RDS Proxy ≈ **$21.90/mo** for 2 vCPU when enabled |
-| Redis / QuotaGuard | **ElastiCache for Valkey**, Multi-AZ (`cache.t4g.medium` primary + replica), AOF, TLS/IAM auth | Sub-ms Lua counters in-VPC; predictable node pricing | **~$75.92/mo** (2 × `t4g.medium`) |
+| Redis / RunBudget | **ElastiCache for Valkey**, Multi-AZ (`cache.t4g.medium` primary + replica), AOF, TLS/IAM auth | Sub-ms Lua counters in-VPC; predictable node pricing | **~$75.92/mo** (2 × `t4g.medium`) |
 | Event bus | **NATS JetStream** self-hosted on EKS (3 replicas, EBS PVCs) | Already in stack; replay/durable consumers; no per-message fee | Compute/EBS only (within cluster estimate) |
 | Secrets | **AWS Secrets Manager + KMS + ESO** (IRSA-scoped `SecretStore`s) | Least privilege, rotation, CloudTrail; no new vendor | **~$4–$12/mo** for 10–30 secrets + negligible API calls |
 | IaC / GitOps | **OpenTofu** (S3 state + DynamoDB lock) + **Argo CD + Argo Rollouts** | Portable, no HCP Terraform 500-resource cap, progressive delivery | Free OSS (compute only) |
@@ -504,7 +504,7 @@ Weighted roughly in this order:
 - **When DB spend > ~$1k/mo, or you need read replicas/global/elastic scale:** evaluate **Aurora PostgreSQL** (Serverless v2) or **Neon Scale**; compare actual CU/ACU usage against RDS reserved/Savings Plans. Keep RDS as fallback.
 - **When you need branch-per-PR previews or bursty dev environments:** add **Neon Launch** (not Scale) for preview branches; do not move production without re-evaluating pgaudit and PITR.
 - **When `usage_events` analytics outgrow Postgres:** add a dedicated analytics store (ClickHouse/TigerData/warehouse) rather than converting the primary DB to TimescaleDB. If TigerData is chosen, keep it as an analytics replica/ETL target, not the system of record.
-- **When QuotaGuard counter loss becomes unacceptable:** move from ElastiCache to **MemoryDB for Valkey** (or add synchronous rebuild-on-start from `tb.usage_events` + alerting). Do not make Upstash the production gate.
+- **When RunBudget counter loss becomes unacceptable:** move from ElastiCache to **MemoryDB for Valkey** (or add synchronous rebuild-on-start from `cadelora.usage_events` + alerting). Do not make Upstash the production gate.
 - **When NATS ops becomes a bottleneck or you need global multi-region:** move to **Synadia Cloud** (Starter/Pro) rather than replacing NATS with Kafka/SQS.
 - **When enterprise customers demand Vault/dynamic credentials or multi-cloud secrets:** introduce **Vault** (self-hosted Enterprise or HCP Dedicated) behind ESO, or use Doppler/Infisical for human/CI secrets only.
 - **When you commit to GCP:** revisit Cloud SQL Enterprise/AlloyDB, GKE, Memorystore, Pub/Sub as a coherent alternative stack; until then, avoid cross-cloud data planes.

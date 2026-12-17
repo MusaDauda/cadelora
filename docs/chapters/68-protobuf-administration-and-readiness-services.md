@@ -1,18 +1,18 @@
 # Protobuf Administration, Schedules, Batches and Readiness Services
 
-This chapter completes the `taskbrae.v1` `.proto` service specifications for `BatchService`, `ScheduleService`, `ArtifactService`, `AdministrationService`, and `OperationsService.Ready` (used by AWS ALB / Kubernetes gRPC health probes).
+This chapter completes the `cadelora.v1` `.proto` service specifications for `BatchService`, `ScheduleService`, `ArtifactService`, `AdministrationService`, and `OperationsService.Ready` (used by AWS ALB / Kubernetes gRPC health probes).
 
 ## 1. `BatchService`, `ScheduleService`, `ArtifactService` & `OperationsService`
 
 ```protobuf
 syntax = "proto3";
 
-package taskbrae.v1;
+package cadelora.v1;
 
-option go_package = "github.com/taskbrae/taskbrae/gen/go/taskbrae/v1;taskbraev1";
+option go_package = "github.com/cadelora/cadelora/gen/go/cadelora/v1;cadelorav1";
 
 import "google/protobuf/timestamp.proto";
-import "taskbrae/v1/common.proto";
+import "cadelora/v1/common.proto";
 
 service BatchService {
   rpc AdmitBatch(AdmitBatchRequest) returns (AdmitBatchResponse);
@@ -299,13 +299,13 @@ message ReadyResponse {
 
 ## 2. `OperationsService.Ready` and ALB gRPC Target Health Matcher
 
-Why not rely solely on TCP port checks or HTTP `/healthz` for the gRPC target group? Because HTTP/2 connections can stay open while PostgreSQL is unreachable or while `taskbrae-api` is draining during a `90s` Kubernetes `SIGTERM` window.
-- ALB gRPC target group configures `Matcher: { GrpcCode: "0" }` against `/taskbrae.v1.OperationsService/Ready`.
+Why not rely solely on TCP port checks or HTTP `/healthz` for the gRPC target group? Because HTTP/2 connections can stay open while PostgreSQL is unreachable or while `cadelora-api` is draining during a `90s` Kubernetes `SIGTERM` window.
+- ALB gRPC target group configures `Matcher: { GrpcCode: "0" }` against `/cadelora.v1.OperationsService/Ready`.
 - If `postgres_ok == false || redis_ok == false || draining == true`, the server returns gRPC status **`UNAVAILABLE`** (code `14`) **and** `status = "NOT_SERVING"`, causing the ALB to stop routing new gRPC RPCs immediately while letting existing claims finish draining.
 
 ## 3. Protobuf Breaking-Change Gate (`buf breaking`)
 
-CI enforces schema compatibility on every pull request modifying `api/proto/taskbrae/v1/`:
+CI enforces schema compatibility on every pull request modifying `api/proto/cadelora/v1/`:
 
 ```yaml
 version: v2
@@ -320,7 +320,7 @@ breaking:
 ```
 
 ```bash
-# Run after implementation from <TASKBRAE_REPO_ROOT>
+# Run after implementation from <CADELORA_REPO_ROOT>
 buf lint api/proto
 buf breaking api/proto --against api/schema/descriptor-baseline.binpb
 buf generate api/proto

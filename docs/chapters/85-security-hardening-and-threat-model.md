@@ -8,10 +8,10 @@ Cadelora applies defense-in-depth across browser transport, gRPC worker channels
 |---|---|---|
 | **Spoofing** | Worker replays public `worker_id` UUID or captured session challenge | Ed25519 signature over fresh 32-byte server nonce (`CreateSessionChallenge`), `SHA-256` session digest, `control_epoch` check |
 | **Tampering** | Buyer modifies client JSON `price_id` or `unit_amount` in Checkout request | Server ignores client pricing; maps `{plan_tier, billing_interval}` strictly in `PriceCatalog` (`Chapter 44`) |
-| **Repudiation** | Support operator inspects customer workspace silently without trace | 15m break-glass (`reason >= 12` chars + MFA) dual-writes to `tb.operator_audit_events` and customer `tb.audit_events` (`REVOKE UPDATE, DELETE`) |
+| **Repudiation** | Support operator inspects customer workspace silently without trace | 15m break-glass (`reason >= 12` chars + MFA) dual-writes to `cadelora.operator_audit_events` and customer `cadelora.audit_events` (`REVOKE UPDATE, DELETE`) |
 | **Info Disclosure** | Missing `WHERE org_id` filter in API query leaks another tenant's payloads | All 5 PG roles carry `NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY` (`app.current_org_id` via `SET LOCAL`) |
-| **Denial of Service / COGS** | Free-tier Sybil bots or retry loops burn unlimited worker-minutes | Disposable-email block, verified email gate, Redis concurrency `1`, `QuotaGuard` `402 QUOTA_HARD_CAP_REACHED`, `6 MiB` gRPC / `10 MiB` artifact limits |
-| **Elevation of Privilege** | Worker attempts to read `tb.users` or pass operator grant to escalate scope | Workers have zero DB DSN & are blocked by K8s `NetworkPolicy`; RPC grants bind `action + command_sha256 + parent_authority_version` |
+| **Denial of Service / COGS** | Free-tier Sybil bots or retry loops burn unlimited worker-minutes | Disposable-email block, verified email gate, Redis concurrency `1`, `RunBudget` `402 QUOTA_HARD_CAP_REACHED`, `6 MiB` gRPC / `10 MiB` artifact limits |
+| **Elevation of Privilege** | Worker attempts to read `cadelora.users` or pass operator grant to escalate scope | Workers have zero DB DSN & are blocked by K8s `NetworkPolicy`; RPC grants bind `action + command_sha256 + parent_authority_version` |
 
 ## 2. Secret Custody and Non-Disclosure Invariants
 
@@ -120,7 +120,7 @@ func RequireCSRFAndOriginMiddleware(cfg CSRFGuardConfig, next http.Handler) http
 
 		// If caller authenticates purely via Authorization: Bearer tbk_... with zero session cookie, skip cookie CSRF
 		authHeader := r.Header.Get("Authorization")
-		_, hasSessionCookie := r.Cookie("tb_session")
+		_, hasSessionCookie := r.Cookie("cadelora_session")
 		if strings.HasPrefix(authHeader, "Bearer tbk_") && hasSessionCookie != nil {
 			next.ServeHTTP(w, r)
 			return

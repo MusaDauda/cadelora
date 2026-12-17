@@ -1,5 +1,5 @@
 {
-  "project": "Taskbrae",
+  "project": "Cadelora",
   "day": 4,
   "review_date": "2026-11-19",
   "review_method": "single_whole_day_documentation_review",
@@ -26,7 +26,7 @@
     "chapters/36-go-live-ops-email-breakglass-and-gdpr-erasure.md": "508ca513608bd5210446ac9e48b0562340c71e1ee39116f93819e40a16a3f75a",
     "chapters/40-atomic-admission-claim-and-capacity-algorithms.md": "ddec20608e96568b781657bfd6b278aa4b55c46c45b839b626cd4d26b60a4069",
     "chapters/41-attempt-fencing-cancellation-and-reaper-algorithms.md": "7862c488d3bcf18811f8514ded0aa4757686a232a37fa075da32200470c42870",
-    "chapters/42-quotaguard-hard-cap-and-cogs-protection.md": "40dce0202f8809c2d44ab29469381e085fad9c2be029d917f691743663416740",
+    "chapters/42-runbudget-hard-cap-and-cogs-protection.md": "40dce0202f8809c2d44ab29469381e085fad9c2be029d917f691743663416740",
     "chapters/43-recurrence-batch-and-artifact-algorithms.md": "0c7fb7c5be8caf7902cde8abe72bf8f4b210d749eb09f448e2c6e48032676207",
     "chapters/44-stripe-checkout-portal-tax-and-webhook-runtime.md": "efb35811f5b77d7f546d496ef244dcfc496dbed471421752acd0fcb20524851b",
     "chapters/45-worked-execution-and-billing-traces.md": "ff3d6d1e94563f4e350f6b5df41d6149873355552ea87bd2e859e9ac0a887e4e",
@@ -73,5 +73,5 @@
     "All 15 application gates (D04-G01 through D04-G15) remain not_run during blueprint authoring.",
     "No Docker containers, PostgreSQL 18 migrations, stripe-mock webhooks, Playwright browsers, or cloud Terraform/Kubernetes resources were executed."
   ],
-  "snapshot_note": "Historical review for the earlier Taskbrae edition. The standalone Cadelora draft contains additional chapters and has not been re-certified."
+  "snapshot_note": "Historical review for the earlier Cadelora edition. The standalone Cadelora draft contains additional chapters and has not been re-certified."
 }

@@ -1,12 +1,12 @@
 # Sovereign 5-Table Stripe Billing, Entitlements and Usage DDL
 
-Cadelora implements the canonical commercial billing schema from `SOVEREIGN_BILLING_PATTERN.md` directly inside PostgreSQL 18 (`tb` schema). All monetary quantities use integer minor units (`BIGINT`) paired with `CHAR(3)` ISO-4217 currency codes. Every org-scoped billing table enforces `FORCE ROW LEVEL SECURITY` and is accessed exclusively by the `tb_billing` role (or read-only projections via `tb_api`/`tb_audit_ro`).
+Cadelora implements the canonical commercial billing schema from `SOVEREIGN_BILLING_PATTERN.md` directly inside PostgreSQL 18 (`tb` schema). All monetary quantities use integer minor units (`BIGINT`) paired with `CHAR(3)` ISO-4217 currency codes. Every org-scoped billing table enforces `FORCE ROW LEVEL SECURITY` and is accessed exclusively by the `cadelora_billing` role (or read-only projections via `cadelora_api`/`cadelora_audit_ro`).
 
 ## 1. Canonical Five Billing Tables + Webhook Inbox
 
 ```sql
-CREATE TABLE tb.billing_customers (
-  org_id               UUID PRIMARY KEY REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+CREATE TABLE cadelora.billing_customers (
+  org_id               UUID PRIMARY KEY REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   stripe_customer_id   TEXT UNIQUE NOT NULL,
   billing_email        TEXT NOT NULL,
   billing_country      CHAR(2) NULL,
@@ -23,9 +23,9 @@ CREATE TABLE tb.billing_customers (
   updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.subscriptions (
+CREATE TABLE cadelora.subscriptions (
   subscription_id        UUID PRIMARY KEY,
-  org_id                 UUID UNIQUE NOT NULL REFERENCES tb.billing_customers(org_id) ON DELETE CASCADE,
+  org_id                 UUID UNIQUE NOT NULL REFERENCES cadelora.billing_customers(org_id) ON DELETE CASCADE,
   stripe_subscription_id TEXT UNIQUE NULL,
   plan_tier              TEXT NOT NULL CHECK (plan_tier IN ('free', 'pro', 'team', 'enterprise')),
   entitlement_state      TEXT NOT NULL CHECK (entitlement_state IN (
@@ -53,11 +53,11 @@ CREATE TABLE tb.subscriptions (
   version                INT NOT NULL DEFAULT 1,
   updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_tb_subs_state_grace
-  ON tb.subscriptions (entitlement_state, grace_ends_at);
+CREATE INDEX idx_cadelora_subs_state_grace
+  ON cadelora.subscriptions (entitlement_state, grace_ends_at);
 
-CREATE TABLE tb.entitlement_quotas (
-  org_id                 UUID PRIMARY KEY REFERENCES tb.billing_customers(org_id) ON DELETE CASCADE,
+CREATE TABLE cadelora.entitlement_quotas (
+  org_id                 UUID PRIMARY KEY REFERENCES cadelora.billing_customers(org_id) ON DELETE CASCADE,
   max_seats              INT NOT NULL CHECK (max_seats >= 1),
   max_concurrency        INT NOT NULL CHECK (max_concurrency >= 1),
   included_units_month   BIGINT NOT NULL CHECK (included_units_month >= 0), -- worker-seconds (e.g. 2500 min = 150000 sec)
@@ -70,9 +70,9 @@ CREATE TABLE tb.entitlement_quotas (
 );
 
 -- Immutable metered usage events (unit = worker-seconds; 60 worker-seconds = 1 worker-minute)
-CREATE TABLE tb.usage_events (
+CREATE TABLE cadelora.usage_events (
   usage_event_id         UUID PRIMARY KEY,
-  org_id                 UUID NOT NULL REFERENCES tb.billing_customers(org_id) ON DELETE RESTRICT,
+  org_id                 UUID NOT NULL REFERENCES cadelora.billing_customers(org_id) ON DELETE RESTRICT,
   idempotency_key        TEXT NOT NULL,
   metric_code            TEXT NOT NULL DEFAULT 'worker_seconds',
   period_month           CHAR(7) NOT NULL, -- YYYY-MM
@@ -92,11 +92,11 @@ CREATE TABLE tb.usage_events (
   created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (org_id, metric_code, idempotency_key)
 );
-CREATE INDEX idx_tb_usage_org_month
-  ON tb.usage_events (org_id, metric_code, period_month);
+CREATE INDEX idx_cadelora_usage_org_month
+  ON cadelora.usage_events (org_id, metric_code, period_month);
 
-CREATE TABLE tb.usage_rollups (
-  org_id                 UUID NOT NULL REFERENCES tb.billing_customers(org_id) ON DELETE RESTRICT,
+CREATE TABLE cadelora.usage_rollups (
+  org_id                 UUID NOT NULL REFERENCES cadelora.billing_customers(org_id) ON DELETE RESTRICT,
   metric_code            TEXT NOT NULL DEFAULT 'worker_seconds',
   period_month           CHAR(7) NOT NULL,
   total_billable_units   BIGINT NOT NULL DEFAULT 0 CHECK (total_billable_units >= 0),
@@ -110,8 +110,8 @@ CREATE TABLE tb.usage_rollups (
   PRIMARY KEY (org_id, metric_code, period_month)
 );
 
--- Cluster-wide webhook inbox (no browser/tenant role access; owned by tb_billing)
-CREATE TABLE tb.billing_webhook_events (
+-- Cluster-wide webhook inbox (no browser/tenant role access; owned by cadelora_billing)
+CREATE TABLE cadelora.billing_webhook_events (
   stripe_event_id        TEXT PRIMARY KEY,
   event_type             TEXT NOT NULL,
   stripe_created_at      TIMESTAMPTZ NOT NULL,
@@ -125,34 +125,34 @@ CREATE TABLE tb.billing_webhook_events (
 ## 2. Mandatory Billing `FORCE ROW LEVEL SECURITY` Policies
 
 ```sql
-ALTER TABLE tb.billing_customers  ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tb.billing_customers  FORCE ROW LEVEL SECURITY;
-ALTER TABLE tb.subscriptions      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tb.subscriptions      FORCE ROW LEVEL SECURITY;
-ALTER TABLE tb.entitlement_quotas ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tb.entitlement_quotas FORCE ROW LEVEL SECURITY;
-ALTER TABLE tb.usage_events       ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tb.usage_events       FORCE ROW LEVEL SECURITY;
-ALTER TABLE tb.usage_rollups      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tb.usage_rollups      FORCE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.billing_customers  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.billing_customers  FORCE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.subscriptions      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.subscriptions      FORCE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.entitlement_quotas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.entitlement_quotas FORCE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.usage_events       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.usage_events       FORCE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.usage_rollups      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadelora.usage_rollups      FORCE ROW LEVEL SECURITY;
 
-CREATE POLICY org_isolation_billing_customers ON tb.billing_customers
+CREATE POLICY org_isolation_billing_customers ON cadelora.billing_customers
   USING (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
   WITH CHECK (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
-CREATE POLICY org_isolation_subscriptions ON tb.subscriptions
+CREATE POLICY org_isolation_subscriptions ON cadelora.subscriptions
   USING (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
   WITH CHECK (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
-CREATE POLICY org_isolation_entitlement_quotas ON tb.entitlement_quotas
+CREATE POLICY org_isolation_entitlement_quotas ON cadelora.entitlement_quotas
   USING (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
   WITH CHECK (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
-CREATE POLICY org_isolation_usage_events ON tb.usage_events
+CREATE POLICY org_isolation_usage_events ON cadelora.usage_events
   USING (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
   WITH CHECK (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
-CREATE POLICY org_isolation_usage_rollups ON tb.usage_rollups
+CREATE POLICY org_isolation_usage_rollups ON cadelora.usage_rollups
   USING (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
   WITH CHECK (org_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 ```
@@ -160,8 +160,8 @@ CREATE POLICY org_isolation_usage_rollups ON tb.usage_rollups
 ## 3. Worker-Second Accounting Precision, Tax Retention & Role Privileges
 
 1. **Worker-Second Granularity (`metric_code = 'worker_seconds'`):** Storing `billable_units` in integer worker-seconds (`2,500` worker-minutes = `150,000` worker-seconds; `25,000` worker-minutes = `1,500,000` worker-seconds) eliminates fractional rounding drift on sub-minute tasks while computing Stripe Billing Meter rollups cleanly via integer division.
-2. **Seven-Year Tax Reference Retention:** On GDPR account erasure (`tb.orgs.erasure_state = 'erased'`), `tb.billing_customers` strips `billing_email`, `tax_id_value`, and name while retaining `org_id`, opaque `stripe_customer_id`, `billing_country`, `currency`, and anonymized `tb.usage_events` for statutory 7-year accounting audits.
-3. **Strict Role Privileges:** `tb_worker` has zero PG credentials; `tb_api` holds `SELECT` only on `tb.subscriptions` and `tb.entitlement_quotas`; `tb_billing` exclusively writes `tb.billing_customers`, `tb.subscriptions`, `tb.entitlement_quotas`, `tb.usage_events`, `tb.usage_rollups`, and `tb.billing_webhook_events`.
+2. **Seven-Year Tax Reference Retention:** On GDPR account erasure (`cadelora.orgs.erasure_state = 'erased'`), `cadelora.billing_customers` strips `billing_email`, `tax_id_value`, and name while retaining `org_id`, opaque `stripe_customer_id`, `billing_country`, `currency`, and anonymized `cadelora.usage_events` for statutory 7-year accounting audits.
+3. **Strict Role Privileges:** `cadelora_worker` has zero PG credentials; `cadelora_api` holds `SELECT` only on `cadelora.subscriptions` and `cadelora.entitlement_quotas`; `cadelora_billing` exclusively writes `cadelora.billing_customers`, `cadelora.subscriptions`, `cadelora.entitlement_quotas`, `cadelora.usage_events`, `cadelora.usage_rollups`, and `cadelora.billing_webhook_events`.
 
 ## 4. Atomic Usage Rollup & Threshold Alert SQL (`internal/store/postgres/usage_repo.go`)
 
@@ -187,10 +187,10 @@ type UsageInsertCmd struct {
 }
 
 // RecordUsageAndRollup inserts an immutable usage event idempotently and updates
-// tb.usage_rollups only if the event was not already recorded.
+// cadelora.usage_rollups only if the event was not already recorded.
 func RecordUsageAndRollup(ctx context.Context, tx pgx.Tx, cmd UsageInsertCmd) (int64, bool, error) {
 	const insertEvent = `
-		INSERT INTO tb.usage_events (
+		INSERT INTO cadelora.usage_events (
 			usage_event_id, org_id, idempotency_key, metric_code,
 			period_month, billable_units, billed_reason, cogs_micros,
 			currency, unit_price_minor
@@ -217,14 +217,14 @@ func RecordUsageAndRollup(ctx context.Context, tx pgx.Tx, cmd UsageInsertCmd) (i
 	}
 
 	const upsertRollup = `
-		INSERT INTO tb.usage_rollups (
+		INSERT INTO cadelora.usage_rollups (
 			org_id, metric_code, period_month, total_billable_units, total_free_units, total_cogs_micros
 		)
 		VALUES ($1, 'worker_seconds', $2, $3, $4, $5)
 		ON CONFLICT (org_id, metric_code, period_month) DO UPDATE
-		SET total_billable_units = tb.usage_rollups.total_billable_units + EXCLUDED.total_billable_units,
-		    total_free_units     = tb.usage_rollups.total_free_units + EXCLUDED.total_free_units,
-		    total_cogs_micros    = tb.usage_rollups.total_cogs_micros + EXCLUDED.total_cogs_micros,
+		SET total_billable_units = cadelora.usage_rollups.total_billable_units + EXCLUDED.total_billable_units,
+		    total_free_units     = cadelora.usage_rollups.total_free_units + EXCLUDED.total_free_units,
+		    total_cogs_micros    = cadelora.usage_rollups.total_cogs_micros + EXCLUDED.total_cogs_micros,
 		    updated_at           = now()
 		RETURNING total_billable_units`
 

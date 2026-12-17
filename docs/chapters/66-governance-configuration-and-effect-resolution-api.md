@@ -18,7 +18,7 @@ Cadelora's governance API enforces strict separation between platform administra
 
 ## 2. Explicit Unknown-Effect Resolution Protocol
 
-When a worker crashes mid-handler and `taskbrae-scheduler` classifies `tb.jobs.effect_status = 'unknown'`, Cadelora refuses automatic blind replay under `non_idempotent_block_unknown` handlers. An operator inspects external downstream receipts (e.g., Stripe payment ledger or `:19094` effect sink audit) and calls `ResolveUnknownEffect`:
+When a worker crashes mid-handler and `cadelora-scheduler` classifies `cadelora.jobs.effect_status = 'unknown'`, Cadelora refuses automatic blind replay under `non_idempotent_block_unknown` handlers. An operator inspects external downstream receipts (e.g., Stripe payment ledger or `:19094` effect sink audit) and calls `ResolveUnknownEffect`:
 
 ```json
 {
@@ -31,19 +31,19 @@ When a worker crashes mid-handler and `taskbrae-scheduler` classifies `tb.jobs.e
 
 - If `resolution == "confirm_effect_applied"`, the job transitions to `succeeded` (`effect_status = 'confirmed'`) without spawning another worker attempt.
 - If `resolution == "confirm_effect_absent_redrive"`, `effect_status` resets to `'none'`, `job` transitions `dead_lettered -> queued`, and a fresh attempt increments `fencing_token`.
-- All resolutions write an immutable `tb.audit_events` entry and reject `len(reason) < 12`.
+- All resolutions write an immutable `cadelora.audit_events` entry and reject `len(reason) < 12`.
 
 ## 3. Handler Capability Compatibility and Narrowed Grants
 
 A shared worker pool never receives implicit wildcard access across tenants or handlers:
-1. Worker registration (`tb.workers`) declares `supported_handlers` (e.g. `[{"handler_name":"invoice.render","min_version":1,"max_version":3}]`).
-2. `tb.worker_grants` explicitly binds `(worker_id, tenant_id, queue_id, handler_id, min_handler_version, max_handler_version)`.
+1. Worker registration (`cadelora.workers`) declares `supported_handlers` (e.g. `[{"handler_name":"invoice.render","min_version":1,"max_version":3}]`).
+2. `cadelora.worker_grants` explicitly binds `(worker_id, tenant_id, queue_id, handler_id, min_handler_version, max_handler_version)`.
 3. During `ClaimWork`, PostgreSQL intersects **all three** constraints: `(grant active) AND (job.handler_version BETWEEN grant.min AND grant.max) AND (worker capability matches)`. Removing a grant stops all new claims for that tenant/queue immediately on the next claim transaction.
 
 ## 4. Credential Delivery and Zero-Exposure Rules
 
-1. **Bootstrap & API Key Secrets:** Raw `tbk_live_...` and `tbw_boot_...` secrets exist in memory only during the creation HTTP response (`201 Created`) and are never logged (`slog` scrubber), never stored in `tb.audit_events`, and never recoverable from `token_sha256`.
-2. **SSO Configuration Guard:** Enabling OIDC/SAML (`tb.sso_connections`) requires verified DNS domain ownership (`verified_domains`) and `Team` or `Enterprise` entitlement (`entitlement_quotas.sso_enabled = true`), preventing cross-tenant domain hijacking.
+1. **Bootstrap & API Key Secrets:** Raw `tbk_live_...` and `tbw_boot_...` secrets exist in memory only during the creation HTTP response (`201 Created`) and are never logged (`slog` scrubber), never stored in `cadelora.audit_events`, and never recoverable from `token_sha256`.
+2. **SSO Configuration Guard:** Enabling OIDC/SAML (`cadelora.sso_connections`) requires verified DNS domain ownership (`verified_domains`) and `Team` or `Enterprise` entitlement (`entitlement_quotas.sso_enabled = true`), preventing cross-tenant domain hijacking.
 3. **Go Governance Authorization Check:**
 
 ```go
@@ -143,7 +143,7 @@ func ResolveUnknownEffectTx(
 	var currentVersion int64
 	const lockJobQ = `
 		SELECT state, effect_status, version
-		FROM tb.jobs
+		FROM cadelora.jobs
 		WHERE org_id = $1 AND tenant_id = $2 AND job_id = $3
 		FOR UPDATE`
 	err := tx.QueryRow(ctx, lockJobQ, cmd.OrgID, cmd.TenantID, cmd.JobID).Scan(
@@ -173,7 +173,7 @@ func ResolveUnknownEffectTx(
 	var newVersion int64
 	var resolvedAt time.Time
 	const updateJobQ = `
-		UPDATE tb.jobs
+		UPDATE cadelora.jobs
 		SET state = $4,
 		    effect_status = $5,
 		    version = version + 1,
@@ -203,7 +203,7 @@ func ResolveUnknownEffectTx(
 		"new_version":          newVersion,
 	})
 	const insertAuditQ = `
-		INSERT INTO tb.audit_events (
+		INSERT INTO cadelora.audit_events (
 			audit_id, org_id, actor_type, actor_id, action, target_type, target_id, reason, metadata_json, created_at
 		) VALUES (
 			$1, $2, 'user', $3, 'job.unknown_effect.resolved', 'job', $4, $5, $6, now()
@@ -239,8 +239,8 @@ type WorkerGrantSpec struct {
 	MaxHandlerVersion int32     `json:"max_handler_version"`
 }
 
-// ReplaceWorkerGrantsTx atomically replaces all narrowed tb.worker_grants for a worker
-// and bumps tb.workers.policy_version so in-flight claim transactions observe revocation immediately.
+// ReplaceWorkerGrantsTx atomically replaces all narrowed cadelora.worker_grants for a worker
+// and bumps cadelora.workers.policy_version so in-flight claim transactions observe revocation immediately.
 func ReplaceWorkerGrantsTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -259,7 +259,7 @@ func ReplaceWorkerGrantsTx(
 
 	var newPolicyVersion int64
 	const lockWorkerQ = `
-		UPDATE tb.workers
+		UPDATE cadelora.workers
 		SET policy_version = policy_version + 1,
 		    updated_at = now()
 		WHERE org_id = $1 AND worker_id = $2
@@ -268,12 +268,12 @@ func ReplaceWorkerGrantsTx(
 		return 0, err
 	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM tb.worker_grants WHERE org_id = $1 AND worker_id = $2`, orgID, workerID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM cadelora.worker_grants WHERE org_id = $1 AND worker_id = $2`, orgID, workerID); err != nil {
 		return 0, err
 	}
 
 	const insertGrantQ = `
-		INSERT INTO tb.worker_grants (
+		INSERT INTO cadelora.worker_grants (
 			grant_id, org_id, worker_id, tenant_id, queue_id, handler_id,
 			min_handler_version, max_handler_version, granted_by, created_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`
@@ -299,7 +299,7 @@ func ReplaceWorkerGrantsTx(
 	return newPolicyVersion, nil
 }
 
-// SetMemberRoleWithLastOwnerGuardTx serializes role changes on tb.orgs FOR UPDATE
+// SetMemberRoleWithLastOwnerGuardTx serializes role changes on cadelora.orgs FOR UPDATE
 // so two concurrent requests cannot demote the final active owner/admin (D04-G04).
 func SetMemberRoleWithLastOwnerGuardTx(
 	ctx context.Context,
@@ -312,13 +312,13 @@ func SetMemberRoleWithLastOwnerGuardTx(
 	}
 	// Serialize all membership mutations for this org
 	var orgSlug string
-	if err := tx.QueryRow(ctx, `SELECT slug FROM tb.orgs WHERE org_id = $1 FOR UPDATE`, orgID).Scan(&orgSlug); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT slug FROM cadelora.orgs WHERE org_id = $1 FOR UPDATE`, orgID).Scan(&orgSlug); err != nil {
 		return 0, err
 	}
 
 	var currentRole string
 	const getMemberQ = `
-		SELECT role FROM tb.org_memberships
+		SELECT role FROM cadelora.org_memberships
 		WHERE org_id = $1 AND user_id = $2 AND status = 'active'
 		FOR UPDATE`
 	if err := tx.QueryRow(ctx, getMemberQ, orgID, targetUserID).Scan(&currentRole); err != nil {
@@ -329,7 +329,7 @@ func SetMemberRoleWithLastOwnerGuardTx(
 		var remainingOwners int
 		const countOwnersQ = `
 			SELECT COUNT(*)
-			FROM tb.org_memberships
+			FROM cadelora.org_memberships
 			WHERE org_id = $1 AND role = 'owner' AND status = 'active' AND user_id <> $2`
 		if err := tx.QueryRow(ctx, countOwnersQ, orgID, targetUserID).Scan(&remainingOwners); err != nil {
 			return 0, err
@@ -341,7 +341,7 @@ func SetMemberRoleWithLastOwnerGuardTx(
 
 	var newAuthorityVersion int64
 	const updateMemberQ = `
-		UPDATE tb.org_memberships
+		UPDATE cadelora.org_memberships
 		SET role = $3,
 		    authority_version = authority_version + 1,
 		    updated_at = now()

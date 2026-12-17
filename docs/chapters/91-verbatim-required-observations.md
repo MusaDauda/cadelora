@@ -3,32 +3,32 @@ Every bullet under each `D04-Gxx` heading below matches the `required_observatio
 
 ## `D04-G01` — Standalone Bootstrap & Zero Cross-Day Dependencies
 - D04-G01: Docker Compose starts PostgreSQL 18 on 55004, Redis 7 on 4379, NATS on 4422, MinIO on 4900, stripe-mock on 4111, Mailpit on 4025, OTLP on 4317, and synthetic effect-sink on 19094 without any sibling Day service.
-- D04-G01: taskbrae-api (HTTP 8090, gRPC 18090), taskbrae-scheduler, taskbrae-worker, and apps/console (5174) pass readiness probes with requires_days empty.
+- D04-G01: cadelora-api (HTTP 8090, gRPC 18090), cadelora-scheduler, cadelora-worker, and apps/console (5174) pass readiness probes with requires_days empty.
 - **Verification Harness:** `tests/integration/bootstrap_standalone_test.go` (`evidence/day-04/d04-g01/result.json`).
 
 ## `D04-G02` — Forward Migration & Checksum Refusal
-- D04-G02: taskbrae-admin migrate up installs migrations 0001 through 0008 cleanly as tb_migrator and records SHA-256 checksums in tb.schema_migrations.
+- D04-G02: cadelora-admin migrate up installs migrations 0001 through 0008 cleanly as cadelora_migrator and records SHA-256 checksums in cadelora.schema_migrations.
 - D04-G02: Modifying any applied migration SQL file causes startup to abort with MIGRATION_CHECKSUM_MISMATCH before executing runtime queries.
 - **Verification Harness:** `tests/integration/migration_checksum_test.go` (`evidence/day-04/d04-g02/result.json`).
 
 ## `D04-G03` — Five-Role PostgreSQL Isolation & `FORCE ROW LEVEL SECURITY`
-- D04-G03: Runtime roles tb_api, tb_scheduler, tb_billing, and tb_audit_ro all carry NOBYPASSRLS and fail DDL statements with permission denied.
-- D04-G03: Querying org-scoped tables without SET LOCAL app.current_org_id returns 0 rows under FORCE ROW LEVEL SECURITY, and taskbrae-worker possesses zero PostgreSQL credentials.
+- D04-G03: Runtime roles cadelora_api, cadelora_scheduler, cadelora_billing, and cadelora_audit_ro all carry NOBYPASSRLS and fail DDL statements with permission denied.
+- D04-G03: Querying org-scoped tables without SET LOCAL app.current_org_id returns 0 rows under FORCE ROW LEVEL SECURITY, and cadelora-worker possesses zero PostgreSQL credentials.
 - **Verification Harness:** `tests/integration/rls_five_role_isolation_test.go` (`evidence/day-04/d04-g03/result.json`).
 
 ## `D04-G04` — Browser Passkeys, Last-Admin Lock & Worker Ed25519 Possession
 - D04-G04: Concurrent demotions of the final active org owner serialize via FOR UPDATE and reject the second request with 409 LAST_ADMIN_REQUIRED.
-- D04-G04: Restarting taskbrae-worker allocates a new ephemeral instance_id via Ed25519 challenge-response and cannot heartbeat or complete leases from the terminated process.
+- D04-G04: Restarting cadelora-worker allocates a new ephemeral instance_id via Ed25519 challenge-response and cannot heartbeat or complete leases from the terminated process.
 - **Verification Harness:** `tests/integration/auth_worker_ed25519_test.go` (`evidence/day-04/d04-g04/result.json`).
 
 ## `D04-G05` — Narrowed Worker Grants, Tenant Hold & Queue Pause
-- D04-G05: A worker with empty tb.worker_grants claims zero jobs across all tenants; revoking an active grant halts subsequent claims immediately.
+- D04-G05: A worker with empty cadelora.worker_grants claims zero jobs across all tenants; revoking an active grant halts subsequent claims immediately.
 - D04-G05: Pausing a queue permits durable AdmitJob while halting ClaimWork dispatch; placing a tenant on hold rejects new admissions with 409 TENANT_HELD.
 - **Verification Harness:** `tests/integration/worker_grants_queue_pause_test.go` (`evidence/day-04/d04-g05/result.json`).
 
 ## `D04-G06` — Idempotent Admission, Claim Recovery & Capacity Conservation
 - D04-G06: Replaying AdmitJob with identical Idempotency-Key and canonical command returns the original receipt; altering payload bytes returns 409 IDEMPOTENCY_KEY_CONFLICT.
-- D04-G06: Retrying ClaimWork with the same claim_request_id recovers the original Assignment without allocating a second attempt or leaking tb.tenant_capacity slots.
+- D04-G06: Retrying ClaimWork with the same claim_request_id recovers the original Assignment without allocating a second attempt or leaking cadelora.tenant_capacity slots.
 - **Verification Harness:** `tests/integration/admission_claim_conservation_test.go` (`evidence/day-04/d04-g06/result.json`).
 
 ## `D04-G07` — Monotonic Lease Fencing, Reaper & Synthetic Effect Sink (`:19094`)
@@ -37,14 +37,14 @@ Every bullet under each `D04-Gxx` heading below matches the `required_observatio
 - **Verification Harness:** `tests/integration/fencing_reaper_effect_sink_test.go` (`evidence/day-04/d04-g07/result.json`).
 
 ## `D04-G08` — Cancellation Race Arbitration & Weighted DRR Fairness
-- D04-G08: CancelJob racing CompleteAttempt resolves deterministically with either succeeded (already_succeeded=true) or cancelled without corrupting tb.batches counters.
-- D04-G08: Under a 50,000-job backlog from Tenant A, Tenant B receives bounded ClaimWork dispatch within 2 claim cycles via tb.tenant_dispatch_deficits DRR weights.
+- D04-G08: CancelJob racing CompleteAttempt resolves deterministically with either succeeded (already_succeeded=true) or cancelled without corrupting cadelora.batches counters.
+- D04-G08: Under a 50,000-job backlog from Tenant A, Tenant B receives bounded ClaimWork dispatch within 2 claim cycles via cadelora.tenant_dispatch_deficits DRR weights.
 - **Verification Harness:** `tests/integration/cancel_race_drr_fairness_test.go` (`evidence/day-04/d04-g08/result.json`).
 
-## `D04-G09` — `QuotaGuard` `402` Hard Cap, Zero-Charge & 70/85/95% Alerts
+## `D04-G09` — `RunBudget` `402` Hard Cap, Zero-Charge & 70/85/95% Alerts
 - D04-G09: Exceeding Free-tier 150,000 worker-seconds triggers 402 QUOTA_HARD_CAP_REACHED on AdmitJob and throttles ClaimWork while CancelJob, billing portal, and exports return 200 OK.
-- D04-G09: Crashed/reaped attempts record billable_units=0 (system_error_free) in tb.usage_events, and 70/85/95% + 3x spike alerts deliver idempotently into Mailpit 4025.
-- **Verification Harness:** `tests/integration/quotaguard_402_zero_charge_test.go` (`evidence/day-04/d04-g09/result.json`).
+- D04-G09: Crashed/reaped attempts record billable_units=0 (system_error_free) in cadelora.usage_events, and 70/85/95% + 3x spike alerts deliver idempotently into Mailpit 4025.
+- **Verification Harness:** `tests/integration/runbudget_402_zero_charge_test.go` (`evidence/day-04/d04-g09/result.json`).
 
 ## `D04-G10` — Stripe Checkout/Tax/Portal, Monotonic Webhooks & 7-Day Dunning
 - D04-G10: Checkout creates a stripe-mock 4111 session using server-mapped price_id, automatic_tax=true, tax_id_collection=true, and txcd_10103001; success_url alone never upgrades plan_tier.
@@ -52,7 +52,7 @@ Every bullet under each `D04-Gxx` heading below matches the `required_observatio
 - **Verification Harness:** `tests/integration/stripe_webhooks_dunning_test.go` (`evidence/day-04/d04-g10/result.json`).
 
 ## `D04-G11` — Go-Live Ops: Email Outbox, 15m Break-Glass, `/status` & GDPR Erasure
-- D04-G11: Verification and dunning emails dispatch strictly via tb.outbox_events to NATS/Mailpit with zero OTP echo in HTTP responses; GET /status returns live component health.
+- D04-G11: Verification and dunning emails dispatch strictly via cadelora.outbox_events to NATS/Mailpit with zero OTP echo in HTTP responses; GET /status returns live component health.
 - D04-G11: 15-minute break-glass (reason >= 12 chars + MFA) enforces 403 BREAKGLASS_READ_ONLY on writes and writes dual logs to customer /settings/audit; GDPR erasure purges Redis/MinIO/PG while keeping 7-year anonymized tax refs.
 - **Verification Harness:** `tests/integration/golive_ops_breakglass_erasure_test.go` (`evidence/day-04/d04-g11/result.json`).
 

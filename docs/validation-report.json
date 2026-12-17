@@ -1,7 +1,7 @@
 {
   "scope": "documentation_structure_and_quality_only;no_application_execution",
   "day": 4,
-  "folder": "Day-04-Taskbrae",
+  "folder": "Day-04-Cadelora",
   "readme_lines": 10407,
   "source_chapters": 44,
   "source_chapter_lines": 10076,
@@ -41,7 +41,7 @@
     "chapters/36-go-live-ops-email-breakglass-and-gdpr-erasure.md": "508ca513608bd5210446ac9e48b0562340c71e1ee39116f93819e40a16a3f75a",
     "chapters/40-atomic-admission-claim-and-capacity-algorithms.md": "ddec20608e96568b781657bfd6b278aa4b55c46c45b839b626cd4d26b60a4069",
     "chapters/41-attempt-fencing-cancellation-and-reaper-algorithms.md": "7862c488d3bcf18811f8514ded0aa4757686a232a37fa075da32200470c42870",
-    "chapters/42-quotaguard-hard-cap-and-cogs-protection.md": "40dce0202f8809c2d44ab29469381e085fad9c2be029d917f691743663416740",
+    "chapters/42-runbudget-hard-cap-and-cogs-protection.md": "40dce0202f8809c2d44ab29469381e085fad9c2be029d917f691743663416740",
     "chapters/43-recurrence-batch-and-artifact-algorithms.md": "0c7fb7c5be8caf7902cde8abe72bf8f4b210d749eb09f448e2c6e48032676207",
     "chapters/44-stripe-checkout-portal-tax-and-webhook-runtime.md": "efb35811f5b77d7f546d496ef244dcfc496dbed471421752acd0fcb20524851b",
     "chapters/45-worked-execution-and-billing-traces.md": "ff3d6d1e94563f4e350f6b5df41d6149873355552ea87bd2e859e9ac0a887e4e",
@@ -76,5 +76,5 @@
   "readme_sha256": "6a73cc77baf0fa5f1421f357a4ef9748852556d22ba4ef2de6c308dc8c8c2833",
   "passed_structural": true,
   "passed_final": true,
-  "snapshot_note": "Historical review for the earlier Taskbrae edition. The standalone Cadelora draft contains additional chapters and has not been re-certified."
+  "snapshot_note": "Historical review for the earlier Cadelora edition. The standalone Cadelora draft contains additional chapters and has not been re-certified."
 }

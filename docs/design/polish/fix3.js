@@ -19,10 +19,10 @@ pages.forEach(function(pg){pg.children.forEach(function(f){
 
 /* CD-148 columns + buttons */
 (function(){var f=fr('CD-148'); var tb=f.children.find(function(c){return c.width>=1100&&c.height>300;});
- tb.children.forEach(function(c){
+ cadelora.children.forEach(function(c){
   if(c.type==='TEXT'){if(Math.round(c.x)===404)c.x=420;else if(Math.round(c.x)===540)c.x=560;else if(Math.round(c.x)===676)c.x=700;}
  });
- var btns=tb.children.filter(function(c){return c.type==='FRAME'&&c.name.indexOf('v3btn')===0;}).sort(function(a,b){return a.x-b.x;});
+ var btns=cadelora.children.filter(function(c){return c.type==='FRAME'&&c.name.indexOf('v3btn')===0;}).sort(function(a,b){return a.x-b.x;});
  for(var i=0;i+1<btns.length;i+=2){var b2=btns[i+1],b1=btns[i];b2.x=1156-b2.width;b1.x=b2.x-8-b1.width;}
 })();
 
@@ -106,6 +106,6 @@ pages.forEach(function(pg){pg.children.forEach(function(f){
 
 /* CD-176 shift status chips */
 (function(){var f=fr('CD-176'); var tb=topAncestor(findText(f,'PROVIDER',true),f);
- tb.children.forEach(function(c){if(c.type==='FRAME'&&c.name.indexOf('v3chip')===0&&Math.round(c.x)===590)c.x=500;});
+ cadelora.children.forEach(function(c){if(c.type==='FRAME'&&c.name.indexOf('v3chip')===0&&Math.round(c.x)===590)c.x=500;});
 })();
 return 'fix3 done';

@@ -5,36 +5,36 @@ This chapter consolidates the core distributed-systems and SaaS monetization rea
 ## 1. Distributed Execution & Fencing Proofs
 
 ### Question 1: Why does Cadelora require BOTH `fencing_token` AND `control_epoch`?
-- **Answer:** `fencing_token` (`tb.fencing_seq`) orders successive attempts of a job linearly (`104 < 105`). However, during a PostgreSQL PITR restore (`Chapter 82`), the restored database's `tb.fencing_seq` rolls back to an earlier value while surviving pre-crash workers may still hold old session tokens and old fence numbers! Rotating `tb.installation_control.control_epoch` (`UUID`) invalidates every pre-restore worker session and rejects pre-restore `CompleteAttempt` calls immediately, even if their numerical `fencing_token` collides with a newly allocated post-restore sequence number.
+- **Answer:** `fencing_token` (`cadelora.fencing_seq`) orders successive attempts of a job linearly (`104 < 105`). However, during a PostgreSQL PITR restore (`Chapter 82`), the restored database's `cadelora.fencing_seq` rolls back to an earlier value while surviving pre-crash workers may still hold old session tokens and old fence numbers! Rotating `cadelora.installation_control.control_epoch` (`UUID`) invalidates every pre-restore worker session and rejects pre-restore `CompleteAttempt` calls immediately, even if their numerical `fencing_token` collides with a newly allocated post-restore sequence number.
 
 ### Question 2: Why can `CompleteAttempt` fail with `ABORTED` after the downstream handler succeeded?
-- **Answer:** A worker may complete a downstream HTTP call (`:19094`) at `T+29.9s`, experience a TCP stall before `CompleteAttempt` reaches `taskbrae-api`, and lose its `30s` lease to the reaper at `T+31s`. When `CompleteAttempt` arrives at `T+33s`, the server MUST reject it (`ABORTED / STALE_FENCING_TOKEN`) because another worker may already hold `fencing_token + 1`. Meanwhile, `effect_evidence` and `effect_key` prevent silent duplicate downstream mutation when combined with `non_idempotent_block_unknown`.
+- **Answer:** A worker may complete a downstream HTTP call (`:19094`) at `T+29.9s`, experience a TCP stall before `CompleteAttempt` reaches `cadelora-api`, and lose its `30s` lease to the reaper at `T+31s`. When `CompleteAttempt` arrives at `T+33s`, the server MUST reject it (`ABORTED / STALE_FENCING_TOKEN`) because another worker may already hold `fencing_token + 1`. Meanwhile, `effect_evidence` and `effect_key` prevent silent duplicate downstream mutation when combined with `non_idempotent_block_unknown`.
 
 ### Question 3: Why does `SKIP LOCKED` alone fail multi-tenant fairness?
-- **Answer:** `SELECT ... FROM tb.jobs WHERE state = 'queued' ORDER BY admitted_at LIMIT 10 FOR UPDATE SKIP LOCKED` is strictly FIFO by `admitted_at`. If Tenant A enqueues 100,000 jobs at `12:00:00`, Tenant B's urgent job at `12:00:05` waits behind all 100,000 rows. Persisting `tb.tenant_dispatch_deficits` and running weighted Deficit Round-Robin across active granted queues guarantees Tenant B receives bounded dispatch slots on the very next claim cycle.
+- **Answer:** `SELECT ... FROM cadelora.jobs WHERE state = 'queued' ORDER BY admitted_at LIMIT 10 FOR UPDATE SKIP LOCKED` is strictly FIFO by `admitted_at`. If Tenant A enqueues 100,000 jobs at `12:00:00`, Tenant B's urgent job at `12:00:05` waits behind all 100,000 rows. Persisting `cadelora.tenant_dispatch_deficits` and running weighted Deficit Round-Robin across active granted queues guarantees Tenant B receives bounded dispatch slots on the very next claim cycle.
 
 ### Question 4: Why must `StartAttempt` run separately after `ClaimWork`?
 - **Answer:** Between `ClaimWork` committing a lease in PostgreSQL and the worker process beginning execution, a network stall could consume the entire `30s` lease or an operator could call `CancelJob` / `SetTenantHold`. `StartAttempt` re-verifies `lease_expires_at > now()`, `t.state = 'active'`, and `j.state = 'running'` **before** invoking user code, blocking stale execution and preventing billable worker-seconds from starting.
 
-### Question 5: Why does Cadelora split `tb.jobs` from `tb.job_payloads`?
-- **Answer:** Queue eligibility scans (`WHERE state = 'queued'`) and reaper sweeps touch hot index and metadata pages continuously. Keeping `<= 64 KiB` `BYTEA` payloads in `tb.job_payloads` prevents wide rows from bloating `tb.jobs` heap pages and enables purging expired inline payloads (`payload_purged_at`) while preserving `business_key` / `idempotency_key` deduplication anchors.
+### Question 5: Why does Cadelora split `cadelora.jobs` from `cadelora.job_payloads`?
+- **Answer:** Queue eligibility scans (`WHERE state = 'queued'`) and reaper sweeps touch hot index and metadata pages continuously. Keeping `<= 64 KiB` `BYTEA` payloads in `cadelora.job_payloads` prevents wide rows from bloating `cadelora.jobs` heap pages and enables purging expired inline payloads (`payload_purged_at`) while preserving `business_key` / `idempotency_key` deduplication anchors.
 
-### Question 6: Why does `QuotaGuard` use BOTH Redis Lua and PostgreSQL `tb.usage_rollups`?
-- **Answer:** Redis Lua (`:4379`) enforces sub-millisecond atomic concurrency slots and monthly hard-cap checks under parallel `ClaimWork` bursts without turning `tb.usage_rollups` into a hot row-lock bottleneck. PostgreSQL `tb.usage_events` + `tb.usage_rollups` provides the durable, idempotent (`UNIQUE(org_id, metric_code, idempotency_key)`) source of truth that cold-hydrates Redis after any Redis restart or eviction.
+### Question 6: Why does `RunBudget` use BOTH Redis Lua and PostgreSQL `cadelora.usage_rollups`?
+- **Answer:** Redis Lua (`:4379`) enforces sub-millisecond atomic concurrency slots and monthly hard-cap checks under parallel `ClaimWork` bursts without turning `cadelora.usage_rollups` into a hot row-lock bottleneck. PostgreSQL `cadelora.usage_events` + `cadelora.usage_rollups` provides the durable, idempotent (`UNIQUE(org_id, metric_code, idempotency_key)`) source of truth that cold-hydrates Redis after any Redis restart or eviction.
 
 ### Question 7: Why are HTTP and gRPC canonical command hashes computed over normalized domain structs instead of Protobuf wire bytes?
 - **Answer:** `proto3` deterministic serialization still differs between REST snake_case JSON and Protobuf binary frames (especially optional zero values and timestamps). Validating both transports into `CanonicalAdmitInput` (`Chapter 65`) with explicit `Has*` presence booleans and microsecond-aligned UTC integers guarantees `canonical_cmd_sha256` matches byte-for-byte across HTTP, Go, Python, and TypeScript clients.
 
-### Question 8: Why must `tb.rpc_operator_grants` expire in `<= 2` minutes and bind `command_sha256`?
-- **Answer:** Exposing native `HttpOnly` browser session cookies to CLI helpers breaks cookie custody. Minting a single-use, 2-minute `tb.rpc_operator_grants` token bound to `(action, tenant_id, command_sha256, parent_authority_version)` ensures an intercepted token cannot be replayed for a different command, tenant, or post-revocation session.
+### Question 8: Why must `cadelora.rpc_operator_grants` expire in `<= 2` minutes and bind `command_sha256`?
+- **Answer:** Exposing native `HttpOnly` browser session cookies to CLI helpers breaks cookie custody. Minting a single-use, 2-minute `cadelora.rpc_operator_grants` token bound to `(action, tenant_id, command_sha256, parent_authority_version)` ensures an intercepted token cannot be replayed for a different command, tenant, or post-revocation session.
 
-## 2. Billing, QuotaGuard & GDPR Exercises
+## 2. Billing, RunBudget & GDPR Exercises
 
 ### Exercise A: Verifying Zero-Charge Fairness Under Worker Crashes
 1. Admit 5 jobs on a `Free` workspace (`150,000` worker-seconds allowance).
 2. Let Worker W1 call `StartAttempt` on Job 1, run for `20s`, then kill W1 (`SIGKILL`).
-3. Wait `30s` for `taskbrae-scheduler` reaper to mark Attempt 1 `expired`.
-4. **Verify:** `tb.usage_events` records `billable_units = 0`, `billed_reason = 'system_error_free'` for Attempt 1; Redis `tb:usage:{org}:YYYY-MM` remains `0`; Attempt 2 on healthy Worker W2 succeeds in `12s` and records `billable_units = 12`, `billed_reason = 'included_allowance'`.
+3. Wait `30s` for `cadelora-scheduler` reaper to mark Attempt 1 `expired`.
+4. **Verify:** `cadelora.usage_events` records `billable_units = 0`, `billed_reason = 'system_error_free'` for Attempt 1; Redis `tb:usage:{org}:YYYY-MM` remains `0`; Attempt 2 on healthy Worker W2 succeeds in `12s` and records `billable_units = 12`, `billed_reason = 'included_allowance'`.
 
 ### Exercise B: Verifying Out-of-Order Webhook Monotonicity & 7-Day Grace
 1. Transition org to `ACTIVE` (`pro`) via `invoice.paid` at `stripe_created_at = T+200`.
@@ -43,14 +43,14 @@ This chapter consolidates the core distributed-systems and SaaS monetization rea
 4. Advance clock past `grace_ends_at` (or simulate Day 7 sweep). Confirm transition to `RESTRICTED_DOWNGRADED`, concurrency drops to `1`, yet `GET /api/v1/orgs/me/exports/jobs` and `POST /api/v1/billing/portal-session` still return `200 OK`.
 
 ### Exercise C: Proving 4-Store GDPR Erasure Leaves Zero Orphan Objects
-1. Upload a `128 KiB` job payload artifact (`tb.artifacts` -> MinIO `artifacts/{org_id}/...`), hold an active Redis session, and record 10 `tb.usage_events`.
+1. Upload a `128 KiB` job payload artifact (`cadelora.artifacts` -> MinIO `artifacts/{org_id}/...`), hold an active Redis session, and record 10 `cadelora.usage_events`.
 2. Owner completes WebAuthn step-up and invokes `POST /api/v1/orgs/me/erasure-request`.
-3. **Verify:** Redis session returns `nil`; MinIO `ListObjects("artifacts/" + orgID)` returns `0` objects; `tb.job_payloads.inline_bytes` is `NULL`; `tb.billing_customers.billing_email` is anonymized (`erased-<org_id>@redacted.invalid`); opaque `stripe_customer_id` and integer `tb.usage_events` rows remain intact for 7-year tax compliance.
+3. **Verify:** Redis session returns `nil`; MinIO `ListObjects("artifacts/" + orgID)` returns `0` objects; `cadelora.job_payloads.inline_bytes` is `NULL`; `cadelora.billing_customers.billing_email` is anonymized (`erased-<org_id>@redacted.invalid`); opaque `stripe_customer_id` and integer `cadelora.usage_events` rows remain intact for 7-year tax compliance.
 
 ### Exercise D: Proving Capacity Conservation Under Concurrent Complete & Reaper
 1. Launch 20 goroutines competing to `CompleteAttempt` and `RunReaperSweep` across 50 jobs with `attempt_timeout_s = 1`.
 2. After all jobs settle, execute the capacity conservation SQL query (`Chapter 40`).
-3. **Verify:** Zero tenants exhibit `recorded_in_flight <> actual_held_slots`, and `tb.attempt_capacity_slots` holds `0` rows in `'held'` state.
+3. **Verify:** Zero tenants exhibit `recorded_in_flight <> actual_held_slots`, and `cadelora.attempt_capacity_slots` holds `0` rows in `'held'` state.
 
 ## 3. Automated Proof Verification Suite (`internal/scheduling/proofs_test.go`)
 The Go test suite below provides executable mathematical proofs for Cadelora's core distributed-systems and SaaS billing invariants: (1) `control_epoch` + `fencing_token` ordering across PITR rollbacks, (2) weighted Deficit Round-Robin (DRR) non-starvation under 50,000-job noisy-neighbor backlogs, (3) capacity slot conservation under racing `CompleteAttempt` and `ReaperSweep`, and (4) `CanonicalAdmitInput` hash equivalence across HTTP and gRPC:

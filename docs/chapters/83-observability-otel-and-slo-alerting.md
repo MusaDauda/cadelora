@@ -6,14 +6,14 @@ Cadelora emits vendor-neutral OpenTelemetry (`OTel`) traces, Prometheus metrics,
 
 | Metric Name | Type | Labels (`bounded cardinality`) | Purpose & Alert Threshold |
 |---|---|---|---|
-| `taskbrae_jobs_admitted_total` | Counter | `outcome`, `transport` (`http\|grpc`) | Tracks admission rate & `402` quota rejections |
-| `taskbrae_claim_latency_ms` | Histogram | `pool_id`, `claim_state` | `p95 > 100 ms` sustained 5m triggers DB/DRR investigation |
-| `taskbrae_attempts_expired_total` | Counter | `pool_id` | Spike indicates worker crash loop or network partition |
-| `taskbrae_stale_fence_rejections_total` | Counter | `source` (`api\|effect_sink`) | Proves fencing works; sudden spike alerts on GC/clock stalls |
-| `taskbrae_scheduler_reaper_lag_ms` | Gauge | `loop` (`reaper\|schedule\|dunning\|outbox`) | `> 15,000 ms` pages on-call SRE |
-| `taskbrae_quotaguard_blocks_total` | Counter | `reason` (`hard_cap\|concurrency\|dispute_hold`) | Tracks COGS cap protection & potential abuse bursts |
-| `taskbrae_stripe_webhook_outcomes_total` | Counter | `event_type`, `outcome` | Any `FAILED` outcome triggers immediate Stripe alert |
-| `taskbrae_outbox_pending_count` | Gauge | `event_type` | `> 50` pending > 2m alerts on NATS / Postmark / SES degradation |
+| `cadelora_jobs_admitted_total` | Counter | `outcome`, `transport` (`http\|grpc`) | Tracks admission rate & `402` quota rejections |
+| `cadelora_claim_latency_ms` | Histogram | `pool_id`, `claim_state` | `p95 > 100 ms` sustained 5m triggers DB/DRR investigation |
+| `cadelora_attempts_expired_total` | Counter | `pool_id` | Spike indicates worker crash loop or network partition |
+| `cadelora_stale_fence_rejections_total` | Counter | `source` (`api\|effect_sink`) | Proves fencing works; sudden spike alerts on GC/clock stalls |
+| `cadelora_scheduler_reaper_lag_ms` | Gauge | `loop` (`reaper\|schedule\|dunning\|outbox`) | `> 15,000 ms` pages on-call SRE |
+| `cadelora_runbudget_blocks_total` | Counter | `reason` (`hard_cap\|concurrency\|dispute_hold`) | Tracks COGS cap protection & potential abuse bursts |
+| `cadelora_stripe_webhook_outcomes_total` | Counter | `event_type`, `outcome` | Any `FAILED` outcome triggers immediate Stripe alert |
+| `cadelora_outbox_pending_count` | Gauge | `event_type` | `> 50` pending > 2m alerts on NATS / Postmark / SES degradation |
 
 ## 2. OTel Collector & Prometheus Alerting Rules (`infra/otel-collector-config.yaml`)
 
@@ -54,31 +54,31 @@ service:
 
 ```yaml
 groups:
-  - name: taskbrae-sli-alerts
+  - name: cadelora-sli-alerts
     rules:
       - alert: CadeloraSchedulerReaperLagHigh
-        expr: taskbrae_scheduler_reaper_lag_ms{loop="reaper"} > 15000
+        expr: cadelora_scheduler_reaper_lag_ms{loop="reaper"} > 15000
         for: 3m
         labels:
           severity: critical
         annotations:
           summary: "Cadelora lease reaper lag exceeds 15 seconds"
       - alert: CadeloraStripeWebhookFailures
-        expr: increase(taskbrae_stripe_webhook_outcomes_total{outcome="FAILED"}[5m]) > 0
+        expr: increase(cadelora_stripe_webhook_outcomes_total{outcome="FAILED"}[5m]) > 0
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: "Stripe webhook processing failure detected"
       - alert: CadeloraOutboxDeliveryBacklog
-        expr: taskbrae_outbox_pending_count > 50
+        expr: cadelora_outbox_pending_count > 50
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Transactional email outbox backlog growing"
       - alert: CadeloraQuotaSpikeBurst
-        expr: increase(taskbrae_quotaguard_blocks_total{reason="hard_cap"}[10m]) > 100
+        expr: increase(cadelora_runbudget_blocks_total{reason="hard_cap"}[10m]) > 100
         for: 2m
         labels:
           severity: warning
@@ -121,7 +121,7 @@ func InitTracing(ctx context.Context, serviceName, endpoint string) (func(contex
 
 ## 4. Trace Context Propagation & Zero-Secret Telemetry Rules
 
-1. **W3C `traceparent` Continuity:** `AdmitJob` persists `trace_id` inside `tb.execution_events` metadata so `ClaimWork`, `StartAttempt`, `Heartbeat`, and `CompleteAttempt` emit linked child spans under the original job trace even when minutes or hours pass between admission and execution.
+1. **W3C `traceparent` Continuity:** `AdmitJob` persists `trace_id` inside `cadelora.execution_events` metadata so `ClaimWork`, `StartAttempt`, `Heartbeat`, and `CompleteAttempt` emit linked child spans under the original job trace even when minutes or hours pass between admission and execution.
 2. **Forbidden Telemetry Attributes:** OTel span attributes, metric labels, and JSON log lines MUST NEVER contain raw `org_id`/`job_id` in high-cardinality Prometheus metric labels (keep Prometheus labels bounded to `pool_id`, `outcome`, `loop`), and MUST NEVER contain `rk_`/`sk_`/`whsec_`/`tbk_`/`tbw_` secrets, WebAuthn challenges, TOTP secrets, or raw job payloads.
 
 ## 5. Production Public `/status` SLA Aggregator & Low-Cardinality Metric Recorder (`internal/ops/status_telemetry.go`)
@@ -214,7 +214,7 @@ func (a *CachedStatusAggregator) Evaluate(ctx context.Context) PublicStatusSnaps
 	}
 
 	measure("postgresql_18", a.prober.PingPostgres)
-	measure("redis_7_quotaguard", a.prober.PingRedis)
+	measure("redis_7_runbudget", a.prober.PingRedis)
 	measure("nats_jetstream_outbox", a.prober.PingNATS)
 	measure("minio_artifact_store", a.prober.PingMinIO)
 
@@ -233,7 +233,7 @@ func (a *CachedStatusAggregator) Evaluate(ctx context.Context) PublicStatusSnaps
 	})
 
 	snap := PublicStatusSnapshot{
-		Service:            "taskbrae",
+		Service:            "cadelora",
 		OverallStatus:      overall,
 		CheckedAtUTC:       time.Now().UTC().Format(time.RFC3339),
 		ReaperLagMs:        reaperLag,

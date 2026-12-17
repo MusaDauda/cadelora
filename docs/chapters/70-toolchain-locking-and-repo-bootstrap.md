@@ -6,7 +6,7 @@ Cadelora locks every compiler, runtime, code-generator, Python SDK, TypeScript S
 
 ```text
 // go.mod target pin baseline
-module github.com/taskbrae/taskbrae
+module github.com/cadelora/cadelora
 
 go 1.24.0
 
@@ -40,7 +40,7 @@ plugins:
     out: gen/go
     opt: paths=source_relative
   - remote: buf.build/protocolbuffers/python:v29.1
-    out: sdk/python/src/taskbrae_client/gen
+    out: sdk/python/src/cadelora_client/gen
   - remote: buf.build/community/stephenh-ts-proto:v2.6.1
     out: sdk/typescript/src/gen
     opt:
@@ -56,7 +56,7 @@ Notice `forceLong=bigint` in `ts-proto`! That guarantees `int64` `fencing_token`
 
 ```toml
 [project]
-name = "taskbrae-client"
+name = "cadelora-client"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -76,12 +76,12 @@ requires = ["hatchling>=1.26.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/taskbrae_client"]
+packages = ["src/cadelora_client"]
 ```
 
 ```json
 {
-  "name": "@taskbrae/sdk",
+  "name": "@cadelora/sdk",
   "version": "0.1.0",
   "type": "module",
   "exports": {
@@ -107,7 +107,7 @@ packages = ["src/taskbrae_client"]
 
 ```json
 {
-  "name": "@taskbrae/console",
+  "name": "@cadelora/console",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -143,12 +143,12 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/taskbrae-scheduler ./cmd/taskbrae-scheduler
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/cadelora-scheduler ./cmd/cadelora-scheduler
 
 FROM gcr.io/distroless/static-debian12:nonroot
 USER 65532:65532
-COPY --from=build /out/taskbrae-scheduler /usr/local/bin/taskbrae-scheduler
-ENTRYPOINT ["/usr/local/bin/taskbrae-scheduler"]
+COPY --from=build /out/cadelora-scheduler /usr/local/bin/cadelora-scheduler
+ENTRYPOINT ["/usr/local/bin/cadelora-scheduler"]
 ```
 
 ```text
@@ -158,12 +158,12 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/taskbrae-worker ./cmd/taskbrae-worker
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/cadelora-worker ./cmd/cadelora-worker
 
 FROM gcr.io/distroless/static-debian12:nonroot
 USER 65532:65532
-COPY --from=build /out/taskbrae-worker /usr/local/bin/taskbrae-worker
-ENTRYPOINT ["/usr/local/bin/taskbrae-worker"]
+COPY --from=build /out/cadelora-worker /usr/local/bin/cadelora-worker
+ENTRYPOINT ["/usr/local/bin/cadelora-worker"]
 ```
 
 ```text
@@ -183,7 +183,7 @@ EXPOSE 5174
 ## 4. CI Workflows (`.github/workflows/ci-console-e2e.yml`)
 
 ```yaml
-name: taskbrae-console-e2e
+name: cadelora-console-e2e
 on:
   pull_request:
   push:
@@ -205,7 +205,7 @@ jobs:
         run: |
           uv --directory sdk/python build
           uv venv /tmp/tb-wheel-test && /tmp/tb-wheel-test/bin/pip install sdk/python/dist/*.whl
-          /tmp/tb-wheel-test/bin/python -c "import taskbrae_client; print('wheel ok')"
+          /tmp/tb-wheel-test/bin/python -c "import cadelora_client; print('wheel ok')"
 ```
 
 ## 5. Pinned Infrastructure Container Digests & Verification Commands
@@ -213,7 +213,7 @@ jobs:
 Every container image in `infra/compose.yaml` pins explicit minor tags (`postgres:18.0-alpine`, `redis:7.4-alpine`, `nats:2.10-alpine`, `minio/minio:RELEASE.2025-01-20T14-49-07Z`, `stripe/stripe-mock:v0.194.0`, `axllent/mailpit:v1.21`).
 
 ```bash
-# Run after implementation from <TASKBRAE_REPO_ROOT>
+# Run after implementation from <CADELORA_REPO_ROOT>
 set -euo pipefail
 go mod verify
 buf generate api/proto

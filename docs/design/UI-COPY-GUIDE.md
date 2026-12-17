@@ -11,7 +11,7 @@
 
 ### Top 10 rules
 
-1. **Write the outcome, not the mechanism.** Say what the user can see, decide, or do. Keep `fencing_token`, `control_epoch`, `DRR`, `QuotaGuard`, and `RLS` out of primary UI.
+1. **Write the outcome, not the mechanism.** Say what the user can see, decide, or do. Keep `fencing_token`, `control_epoch`, `DRR`, `RunBudget`, and `RLS` out of primary UI.
 2. **Lead with the object and the action.** Buttons and titles are specific: "Replay 12 runs", "Pause queue invoices", "Create API key". Never "Submit", "Continue", or "Confirm".
 3. **Sentence case everywhere.** Headings, tabs, buttons, chips, table headers, and labels. No title case, no ALL CAPS except optional tiny eyebrow labels.
 4. **One idea per sentence. One job per paragraph.** Helper text is 1–2 short sentences. If a card needs a paragraph, the card is doing too much.
@@ -30,7 +30,7 @@
 | `control_epoch` / rotate epoch | "Worker reset" / "Reset worker access" |
 | `effect_key` / effect ledger | "Effect" / "Effects" / "Effect ID" (copyable, in Advanced) |
 | `DRR` / deficit / credits / service share | "Fair share", "Behind its fair share", "Share of runs", "Guaranteed share" |
-| `QuotaGuard` / admission / `402` | "Usage limit", "Monthly limit reached", "New runs are paused" |
+| `RunBudget` / admission / `402` | "Usage limit", "Monthly limit reached", "New runs are paused" |
 | `idempotency key` / idempotent | "Request ID", "Duplicate protection", "Safe to retry" |
 | `handler` / `run_task` | "Task" / "Run task" |
 | `dead-letter` / redrive | "Failed after 5 attempts" / "Needs attention" / "Replay" |
@@ -114,7 +114,7 @@ Use the same voice everywhere, but adjust three dials:
 - Use monospace only for IDs, keys, hashes, code, paths, error codes, and log lines.
 - Truncate long IDs in the middle with an ellipsis: `run_9f3k…c21a`. Always pair with a copy button.
 - Never put an internal ID in a sentence unless the user needs it to act or support a case: "Run `run_9f3k` failed after 5 attempts." Not "The job with id 01933a12-… failed."
-- Never show table or column names (`tb.jobs`, `state`, `tenant_id`, `created_at`) in UI.
+- Never show table or column names (`cadelora.jobs`, `state`, `tenant_id`, `created_at`) in UI.
 
 ### 1.5 Reading level and length
 
@@ -133,7 +133,7 @@ Use the same voice everywhere, but adjust three dials:
 |---|---|
 | run, task, attempt, queue, worker, schedule, batch, file, effect, workspace, tenant, customer portal | job execution, handler, DLQ, artifact, org, tenant portal (in customer-facing copy), control plane |
 | start, queue, pause, resume, replay, cancel, retry, review, approve, reject, resolve | admit, dispatch, fence, redrive, terminate (unless matching a specific product concept), execute |
-| usage limit, spend limit, monthly limit, limit reached | QuotaGuard, hard cap, soft cap, quota throttle, 402 |
+| usage limit, spend limit, monthly limit, limit reached | RunBudget, hard cap, soft cap, quota throttle, 402 |
 | fair share, guaranteed share, share of runs, waiting | DRR, deficit, quantum, service share, credits (for fairness) |
 | preview, test run, test replay | dry run, shadow execution, canary |
 | approval, approver, two-person approval | four-eyes, quorum, confirmation token, canonical command |
@@ -300,7 +300,7 @@ Ready-to-use destructive copy:
 - **Pause queue:** "Pause queue invoices? New runs stay queued and won't start until you resume. 14 running runs will finish."
 - **Replay 12 runs:** "Replay 12 runs in invoices? This creates 12 new runs from the original inputs. The original runs are unchanged."
 - **Cancel batch:** "Cancel 1,832 remaining runs in this batch? Succeeded runs are kept. Running runs stop at their next check-in. Queued runs are cancelled."
-- **Revoke API key:** "Revoke key `tbk_ai_7f3c…9a2e`? Any app using this key will lose access immediately. This can't be undone."
+- **Revoke API key:** "Revoke key `cdlr_ai_7f3c…9a2e`? Any app using this key will lose access immediately. This can't be undone."
 - **Reset worker access:** "Reset worker access? 3 workers will be disconnected. 14 runs they claimed will be released and retried. Workers must re-enroll before taking new work."
 - **Resolve effect as applied:** "Mark refund as applied? This records the refund as applied with receipt `rcpt_3a9f`. The run won't call the payment provider again."
 - **Resolve effect as absent:** "Mark refund as not applied and replay? Cadelora will start a new attempt for $420.00. The original attempt won't be changed."
@@ -437,7 +437,7 @@ Rules:
 #### Usage and spend limits
 
 **Use:** usage, plan, monthly limit, spend limit, alert, stop new runs, running runs will finish, reset date, worker-minutes, upgrade.
-**Avoid:** QuotaGuard, hard cap, soft cap, admission, 402, COGS, dunning, entitlement state.
+**Avoid:** RunBudget, hard cap, soft cap, admission, 402, COGS, dunning, entitlement state.
 
 - Meter: "1,250 of 5,000 worker-minutes used (25%). Resets Dec 1."
 - Limit explanation: "Stop new runs when this month's usage reaches the limit. Running runs will finish."
@@ -631,7 +631,7 @@ Ready-to-use labels for common surfaces:
 | `tenant` | Conditional | **Tenant** for platform admins; **Customer** in customer portal and explanatory copy; **Workspace** for the Cadelora account | Tenant filters/columns when multi-tenant; tooltip on first use; API/docs | "Tenants are the customers or environments that share this queue." "All tenants". |
 | `tenant_id` | Never | **Tenant** / **Workspace** | API; Advanced; audit export | "Workspace: Acme Production." Advanced: `tenant_id`. |
 | `org_id` / org | Advanced | **Workspace** | API; Advanced; audit export | "Workspace: Acme Production." |
-| `QuotaGuard` | Never | **Usage limits** / **Monthly limit** | Docs/internal | "Monthly limit reached. New runs are paused." |
+| `RunBudget` | Never | **Usage limits** / **Monthly limit** | Docs/internal | "Monthly limit reached. New runs are paused." |
 | `admission` / `AdmitJob` | Never | **Start** / **Queue** / **Accept** | API; docs | "New runs are paused at the monthly limit." |
 | `concurrency` / slots | Conditional | **Concurrent runs** / **Slots in use** / "runs that can run at once" | Everywhere with helper; Advanced; docs | "12 of 20 slots in use. 8 runs can start now." |
 | `worker` | Allowed | **Worker** | Everywhere | "Add a worker to claim runs from this queue." |
@@ -667,7 +667,7 @@ Ready-to-use labels for common surfaces:
 | `OAuth 2.1` / `PKCE` / `CIMD` / `DCR` | Advanced | **Connect** / **Sign in and allow** | Connection detail Advanced; security docs; API | "Claude Desktop will be able to view runs and replay them." Advanced: "OAuth 2.1 with PKCE." |
 | `JWT` / access token / refresh token | Advanced | **Connection** / **Session** | Advanced; docs/API | "This connection expires after 30 days of no use." |
 | `scopes` / scope ceiling | Conditional | **Permissions** / **Allowed actions** | Developer settings; Advanced; docs/API | "Allowed actions: view runs, replay runs, read usage." |
-| `PAT` / `tbk_ai_` token | Conditional | **Personal access token** / **CLI token** | Developer settings; Advanced; docs | "Create a CLI token for Codex. Copy it now; you won't see it again." |
+| `PAT` / `cdlr_ai_` token | Conditional | **Personal access token** / **CLI token** | Developer settings; Advanced; docs | "Create a CLI token for Codex. Copy it now; you won't see it again." |
 | `tool call` / tool invocation | Conditional | **Action** / **Recent actions** | AI connection detail Advanced; developer docs | "1,284 actions in the last 24 hours. 7 denied by policy." |
 | `policy mode` / `read_only` / `strict` | Advanced | **View only** / **Ask before changes** / **Ask for every change** / **Run approved actions automatically** | Policy detail Advanced; API; docs | "Ask before changes: safe actions run automatically. Changes that can affect customers need approval." |
 | `four-eyes` | Never | **Two-person approval** / "Requester can't approve" | Docs | "Payments always require two approvers." |
@@ -705,14 +705,14 @@ Ready-to-use labels for common surfaces:
 | Internal term | Exposure | User-facing replacement | Where technical term is allowed | Example sentence |
 |---|---|---|---|---|
 | `break-glass` | Conditional | **Emergency read-only access** | Security settings; Advanced; docs | "Emergency read-only access ends at 14:32. All views are logged." |
-| `audit log` / `tb_audit_ro` | Allowed | **Audit log** | Everywhere | "Every change is recorded in the audit log." |
+| `audit log` / `cadelora_audit_ro` | Allowed | **Audit log** | Everywhere | "Every change is recorded in the audit log." |
 | `dual-logged` | Never | **Recorded in the audit log** | Docs | "Starting and ending an emergency session are both recorded in the audit log." |
 | `erasure` / `erasure-request` | Conditional | **Erase workspace data** / **Delete workspace data** | Data & privacy; docs/API | "Erase workspace data? This removes 3,412 runs and 206 files. Billing records are kept for tax reporting." |
 | `GDPR` | Allowed | **Data & privacy** / **GDPR request** | Data & privacy; docs | "Export or erase workspace data." |
 | `DPA` / `ToS` | Conditional | **Data processing agreement** / **Terms of service** | Legal and signup surfaces; docs | "By creating a workspace, you agree to the Terms of Service and Data Processing Agreement." |
 | `webhook delivery` / `signing secret` | Allowed | **Recent deliveries** / **Signing secret** | Developer settings; docs/API | "Recent deliveries: 18 succeeded, 2 failed." |
 | `outbox` / `NATS` / `JetStream` | Never | **Email delivery** / **Queued** | Docs/internal | "Verification email queued for delivery." |
-| `feature flag` / `TASKBRAE_*` | Never | **Beta** / **Preview** / **Early access** with scope | Release notes; docs; internal | "Beta. Sandboxed execution is available for selected tasks. Trusted workers are unchanged." |
+| `feature flag` / `CADELORA_*` | Never | **Beta** / **Preview** / **Early access** with scope | Release notes; docs; internal | "Beta. Sandboxed execution is available for selected tasks. Trusted workers are unchanged." |
 | `Firecracker` / `microVM` | Never | **Sandbox** / **Isolated sandbox** | Security docs; Advanced; architecture docs | "Run untrusted or AI-generated tasks in a separate sandbox." |
 | `egress firewall` / `egress` | Advanced | **Network access** / **Allowed sites** / **Outbound access** | Advanced sandbox settings; billing details; docs | "Outbound network is blocked by default. Add the sites this task needs." |
 | `credential brokering` | Never | **Cadelora signs in for you** / "Secrets stay outside the sandbox" | Security docs; Advanced; docs | "Cadelora uses secrets on your behalf. They are never copied into the sandbox." |
@@ -733,7 +733,7 @@ Ready-to-use labels for common surfaces:
 | `tenant portal` / `portal_sessions` | Never | **Customer portal** / **Portal session** | API; docs | "Give your customers a read-only view of their runs, usage, and files." |
 | `white-label` | Never | **Your branding** / **Custom domain** | Sales docs; Enterprise settings | "Add your logo and use your own domain." |
 | `field-visibility matrix` / redaction | Advanced | **What customers can see** | Advanced; docs/API | "Hidden fields are removed on the server before the page loads." |
-| `share link` / `tb.share_links` | Allowed | **Share link** | Everywhere | "Anyone with the link can view this run until it expires." |
+| `share link` / `cadelora.share_links` | Allowed | **Share link** | Everywhere | "Anyone with the link can view this run until it expires." |
 | `overview` / `KPI` | Conditional | **Overview** is acceptable as a section name; use specific labels inside. | Everywhere | "Running 12 · Waiting 42 · Failed 3." |
 | `job` in portal | Conditional | **Run** in customer portal. | Customer portal; API/docs | "Your runs and their status." |
 
@@ -742,7 +742,7 @@ Ready-to-use labels for common surfaces:
 | Internal term | Exposure | User-facing replacement | Where technical term is allowed | Example sentence |
 |---|---|---|---|---|
 | `feature flag` / `flag` | Never | **Beta** / **Preview** / **Early access** | Docs; release notes | "Beta. Sandboxed execution is available for selected tasks." |
-| `schema` / table / column names | Never | Plain object name | Docs/API | "Run status" not `tb.jobs.state`. |
+| `schema` / table / column names | Never | Plain object name | Docs/API | "Run status" not `cadelora.jobs.state`. |
 | `payload` | Conditional | **Input** in primary UI; **Payload** acceptable in developer/Advanced views | Run detail Payload tab; API; docs | "Input: 4 fields, 2.1 KiB." Advanced: "View raw payload." |
 | `idempotency` | Advanced | **Duplicate protection** / **Request ID** | Advanced; API; docs | "This request was already sent with different details." |
 | `RLS` | Never | **Isolated per tenant** | Security docs; Advanced | "Each tenant's data is isolated." |
@@ -774,7 +774,7 @@ Ready-to-use labels for common surfaces:
 5. **Em-dash overuse.** More than one em dash on a screen is a smell. Use periods, commas, or colons.
 6. **Generic SaaS superlatives.** Seamlessly, supercharge, effortless, unlock, elevate, transform, revolutionary, game-changing, powerful, robust, best-in-class.
 7. **Research-report phrasing.** "Evidence-derived", "thesis", "moat", "proof surface", "paradigm", "in this report", "we found that". Product UI is not a strategy deck.
-8. **Internal schema in body copy.** `fencing_token`, `control_epoch`, `effect_key`, `canonical_command_sha256`, `tenant_dispatch_deficits`, `QUOTA_HARD_CAP_REACHED`, `tb.jobs`. These belong in Advanced, docs, or API.
+8. **Internal schema in body copy.** `fencing_token`, `control_epoch`, `effect_key`, `canonical_command_sha256`, `tenant_dispatch_deficits`, `QUOTA_HARD_CAP_REACHED`, `cadelora.jobs`. These belong in Advanced, docs, or API.
 9. **Giant explanatory paragraphs.** A settings card with 4 lines of prose. Split into a short helper and a docs link.
 10. **False certainty or false urgency.** "Done!" before confirmation. "Always" or "Never" when policy can change. "Immediately" when propagation takes seconds.
 11. **Cute or apologetic voice.** "Oops!", "Uh oh!", "Hang tight!", "We're sorry for the inconvenience." State the fact and the next step.
@@ -832,7 +832,7 @@ Ready-to-use labels for common surfaces:
 
 **Never use in product UI:** seamlessly, supercharge, effortless, unlock, elevate, transform, revolutionary, game-changing, best-in-class, world-class, cutting-edge, next-generation, robust, powerful, leverage, synergy, paradigm, holistic, frictionless, delight, magical, oops, uh oh, hang tight, success!, ta-da, voila.
 
-**Never use in primary UI (Advanced/docs only):** fencing_token, control_epoch, effect_key, canonical_command_sha256, tenant_dispatch_deficits, QuotaGuard, DRR, deficit, quantum, admission, AdmitJob, idempotency_key, RLS, dual-write, outbox, reaper, dead-letter, redrive, shadow (unexplained), four-eyes, quorum, confirmation token, Firecracker, microVM, egress firewall, credential brokering, CNAME (outside DNS setup), SHA-256 (outside Advanced), Archil (outside Advanced/billing), disk (outside Advanced), mount path (outside Advanced), handler (outside code/Advanced), p95 (without definition).
+**Never use in primary UI (Advanced/docs only):** fencing_token, control_epoch, effect_key, canonical_command_sha256, tenant_dispatch_deficits, RunBudget, DRR, deficit, quantum, admission, AdmitJob, idempotency_key, RLS, dual-write, outbox, reaper, dead-letter, redrive, shadow (unexplained), four-eyes, quorum, confirmation token, Firecracker, microVM, egress firewall, credential brokering, CNAME (outside DNS setup), SHA-256 (outside Advanced), Archil (outside Advanced/billing), disk (outside Advanced), mount path (outside Advanced), handler (outside code/Advanced), p95 (without definition).
 
 ### 4.4 The em-dash, contrast, and triad test
 
@@ -879,7 +879,7 @@ Run these searches across Figma text layers and copy files. Treat matches as can
 
 **Jargon regex:**
 ```
-fencing_token|control_epoch|effect_key|canonical|DRR|deficit|QuotaGuard|admission|AdmitJob|\b402\b|idempoten|RLS|CNAME|PKCE|JWT|\bPAT\b|dry_run|dry run|four-eyes|quorum|Firecracker|microVM|egress|broker|SHA-256|checksum|dual-write|feature flag|Archil|mount path|heartbeat|\blease\b|dead-letter|redrive|\bshadow\b|\boutbox\b|\breaper\b|\bp95\b|handler|tenant_id|org_id|epoch|\bfence\b|quantum|service share|credits|reconcil|authority_version|schema|tb\.
+fencing_token|control_epoch|effect_key|canonical|DRR|deficit|RunBudget|admission|AdmitJob|\b402\b|idempoten|RLS|CNAME|PKCE|JWT|\bPAT\b|dry_run|dry run|four-eyes|quorum|Firecracker|microVM|egress|broker|SHA-256|checksum|dual-write|feature flag|Archil|mount path|heartbeat|\blease\b|dead-letter|redrive|\bshadow\b|\boutbox\b|\breaper\b|\bp95\b|handler|tenant_id|org_id|epoch|\bfence\b|quantum|service share|credits|reconcil|authority_version|schema|tb\.
 ```
 
 **AI-slop regex:**
@@ -917,12 +917,12 @@ seamless|supercharge|effortless|unlock|elevate|transform|revolution|game-chang|b
 | Runs list | "No data" empty state; "Job ID" column; "Status: dead_lettered" | "No runs match these filters" + Clear filters; "Run" column; "Failed" status with "Needs attention" saved view |
 | Run detail | Raw `fencing_token` in header; "Attempt 2 leased"; "Unknown" shown as 0 | Header: "Attempt 2 of 5 · started 12s ago". Timeline: "Attempt 2 started on worker w-07". Advanced: "Fence 42 · lease expires 10:42:28 UTC". Unknown: "We couldn't confirm the result." |
 | Effects | "Prove what happened"; "Canonical command"; "Resolve unknown effect" as bare button | "Review unknown effects"; "Exact action"; buttons "Mark as applied" / "Mark as not applied and replay" |
-| Queues / Fair share | "DRR deficit 420 credits"; "p95 4m 10s"; "QuotaGuard held" | "Behind its fair share"; "95% of runs wait under 4m 10s"; "Waiting for capacity" |
+| Queues / Fair share | "DRR deficit 420 credits"; "p95 4m 10s"; "RunBudget held" | "Behind its fair share"; "95% of runs wait under 4m 10s"; "Waiting for capacity" |
 | AI connections | "MCP OAuth 2.1 CIMD"; "Scope matrix"; "Tool calls"; raw policy modes | "Connected apps"; "Permissions"; "Recent actions"; "View only / Ask before changes / Ask for every change / Run approved actions automatically" |
 | Approval policies | "Four-eyes"; "Quorum"; "Canonical command"; "Approval expired" | "Two-person approval"; "Requires 2 approvers"; "Exact action"; "The request expired" |
 | Storage & files | "Archil disk dsk-…"; "SHA-256"; "Mount path /mnt/archil" | "Storage · US East"; "Integrity check passed" + hash in Advanced; "Your files are available inside the sandbox" + mount path in Advanced |
 | Sandbox | "MicroVM", "egress firewall", "credential brokering", "Cadelora stays in control" | "Sandbox", "Network access", "Cadelora uses secrets on your behalf", "Cadelora handles retries, approvals, and limits" |
-| Billing | "402", "QuotaGuard hard cap", "dunning", "proration" | "Monthly limit reached", "Stop new runs at limit", "Payment failed", "What you'll pay today" |
+| Billing | "402", "RunBudget hard cap", "dunning", "proration" | "Monthly limit reached", "Stop new runs at limit", "Payment failed", "What you'll pay today" |
 | Workers | "Heartbeat stale", "Lease expired", "Epoch 3 quarantined" | "Last seen 12s ago", "Worker stopped responding", "Workers from before the reset are paused" |
 | Schedules | "Misfires", "DST gap", "cron expression" | "Missed runs", "Clock change", "Every weekday at 9:00 AM · Europe/Berlin" |
 | Customer portal | "Tenant portal", "RLS-scoped", "white-label", "TTL token" | "Customer portal", "Only your customers can see their data", "Your branding", "Link expires after 15 minutes" |
@@ -999,9 +999,9 @@ seamless|supercharge|effortless|unlock|elevate|transform|revolution|game-chang|b
 
 **Not this:**
 - `fencing_token`, `control_epoch`, `effect_key`, `canonical_command_sha256`, `tenant_dispatch_deficits`.
-- `QuotaGuard`, `DRR`, deficit, quantum, admission, `402`, `idempotency_key`, `RLS`.
+- `RunBudget`, `DRR`, deficit, quantum, admission, `402`, `idempotency_key`, `RLS`.
 - `dead-letter`, `redrive`, `shadow`, `dry_run`, `four-eyes`, `quorum`, `confirmation token`.
-- `handler`, `org`, `tenant_id`, `tb.jobs`, `payload` in primary UI.
+- `handler`, `org`, `tenant_id`, `cadelora.jobs`, `payload` in primary UI.
 - `Firecracker`, `microVM`, `egress firewall`, `credential brokering`, `Archil` in primary UI.
 - "Prove what happened", "Seamlessly", "Supercharge", "Oops!", "Success!", "Something went wrong", "Are you sure?", "Submit".
 

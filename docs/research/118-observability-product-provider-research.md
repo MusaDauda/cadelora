@@ -34,7 +34,7 @@ Cadelora does **not** need a large, expensive observability suite yet. It alread
 
 ## 2. Cadelora context that drives the decision
 
-- **Existing telemetry:** OTel collector, Prometheus metric names with bounded labels (`pool_id`, `outcome`, `loop`), PII/secret scrubbers, SLO alert rules for reaper lag, Stripe webhook failures, outbox backlog, and QuotaGuard blocks (chapter 83). This strongly favors OTel-compatible backends and makes vendor swaps feasible.
+- **Existing telemetry:** OTel collector, Prometheus metric names with bounded labels (`pool_id`, `outcome`, `loop`), PII/secret scrubbers, SLO alert rules for reaper lag, Stripe webhook failures, outbox backlog, and RunBudget blocks (chapter 83). This strongly favors OTel-compatible backends and makes vendor swaps feasible.
 - **Commercial tiers:** Free $0, Pro $49/mo ($39 annual), Team $199/mo ($159 annual), Enterprise $999+/mo. Vendor costs of $300+/mo matter; $15k+/yr compliance automation is a board-level decision until enterprise revenue supports it.
 - **Enterprise requirements:** SSO on Team and Enterprise, 99.95% SLA on Enterprise, DPA, GDPR erasure, multi-tenant isolation. The vendor chain must support the same promises: SOC 2 Type II, GDPR DPA, HIPAA BAA where PHI is possible, data residency (US/EU), and subprocessor disclosure.
 - **AWS/EKS path:** Prefer OTel over agents, S3 archive for logs/traces, IRSA for credentials, PrivateLink/VPC endpoints for enterprise, and Terraform-managed dashboards/alert rules. Avoid proprietary agents and query languages where possible.

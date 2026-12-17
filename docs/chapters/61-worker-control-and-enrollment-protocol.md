@@ -1,6 +1,6 @@
 # Worker Enrollment, Claim, Heartbeat and Completion Wire Protocol
 
-Workers communicate with `taskbrae-api` over authenticated gRPC (`:18090`) or equivalent worker HTTP endpoints (`:8090`). Workers hold **zero PostgreSQL credentials** and **zero tenant admin cookies**; every worker capability scope is server-owned in `tb.worker_grants`.
+Workers communicate with `cadelora-api` over authenticated gRPC (`:18090`) or equivalent worker HTTP endpoints (`:8090`). Workers hold **zero PostgreSQL credentials** and **zero tenant admin cookies**; every worker capability scope is server-owned in `cadelora.worker_grants`.
 
 ## 1. Worker Lifecycle and Control Endpoints
 
@@ -19,8 +19,8 @@ Workers communicate with `taskbrae-api` over authenticated gRPC (`:18090`) or eq
 
 1. Worker starts up, loads its local Ed25519 private key from KMS/secret mount (never committed to source or logged), and calls `CreateSessionChallenge(worker_id)`.
 2. Server generates a 32-byte random nonce stored in Redis (`TTL = 60s`) and returns `{ challenge_id, nonce_base64, control_epoch }`.
-3. Worker signs `"taskbrae-worker-session-v1:" || worker_id || ":" || challenge_id || ":" || nonce_bytes` and sends the signature to `CreateInstanceSession`.
-4. Server verifies the signature against `tb.workers.ed25519_public_key` (`state = 'active'`), inserts a fresh `tb.worker_instances` row bound to the current `control_epoch`, and returns an opaque runtime `instance_session_token` (`TTL = 15m`, auto-refreshed by healthy heartbeats).
+3. Worker signs `"cadelora-worker-session-v1:" || worker_id || ":" || challenge_id || ":" || nonce_bytes` and sends the signature to `CreateInstanceSession`.
+4. Server verifies the signature against `cadelora.workers.ed25519_public_key` (`state = 'active'`), inserts a fresh `cadelora.worker_instances` row bound to the current `control_epoch`, and returns an opaque runtime `instance_session_token` (`TTL = 15m`, auto-refreshed by healthy heartbeats).
 5. Restarting the worker process generates a **brand new** `instance_id`; the server rejects any attempt by the restarted process to claim or heartbeat leases belonging to the previous `instance_id`.
 
 ### Challenge & Session Exchange JSON Payloads

@@ -1,6 +1,6 @@
 # Category C — Modern Developer-Platform Consoles
 
-Research on how 26 developer-platform companies design their web consoles, read as a design reference for Cadelora's React 19 console (durable jobs, lease fencing, DRR fairness, QuotaGuard, Stripe billing, dead-letter redrive, schedules/batches, workers, audit, SSO, privacy, public status).
+Research on how 26 developer-platform companies design their web consoles, read as a design reference for Cadelora's React 19 console (durable jobs, lease fencing, DRR fairness, RunBudget, Stripe billing, dead-letter redrive, schedules/batches, workers, audit, SSO, privacy, public status).
 
 ## Method & source notes
 
@@ -41,7 +41,7 @@ Research on how 26 developer-platform companies design their web consoles, read 
 - **Borrow for Cadelora**:
   - Two-level IA: **Workspace/Org** (usage, billing, members, audit, SSO) vs **Project/Environment** (jobs, queues, workers, schedules, batches, artifacts, dead-letters) with the same page name at both scopes and a one-click scope switch ("Jobs" at org vs project).
   - Usage page anatomy: scope tabs → time range → filter → group-by (queue / job type / worker pool / tenant) → expandable rows → "Optimize" links → CSV export. For Cadelora: group worker-minutes by queue, tenant, job type.
-  - QuotaGuard visual language: allotment bar + projected overage + an explicit "what happens at the cap" panel (notify / throttle / pause admission) that mirrors Vercel spend management.
+  - RunBudget visual language: allotment bar + projected overage + an explicit "what happens at the cap" panel (notify / throttle / pause admission) that mirrors Vercel spend management.
   - Audit export via emailed, expiring, signed link; SIEM streaming options listed with the same names (S3, Splunk, Datadog, HTTP endpoint).
   - Role descriptions written as "can / cannot" pairs; show them inline in the role picker and on the forbidden (403) state.
   - Monospace metadata (job IDs, fence tokens, attempt numbers, commit-like hashes) against a restrained single-accent palette.
@@ -140,7 +140,7 @@ Research on how 26 developer-platform companies design their web consoles, read 
   - Usage page lives under Workspace settings; plan name visible in the account selector.
   - Status colours on service cards; deployment highlighted on the canvas.
 - **Borrow for Cadelora**:
-  - **Two-tier QuotaGuard UX**: clearly label "Alert only — nothing is throttled" vs "Hard cap — new admissions are rejected with 402"; show both on `/billing` and surface the active mode as a chip on `/jobs`.
+  - **Two-tier RunBudget UX**: clearly label "Alert only — nothing is throttled" vs "Hard cap — new admissions are rejected with 402"; show both on `/billing` and surface the active mode as a chip on `/jobs`.
   - Current / projected / cap triple for the worker-minute meter, with the formula and unit price written next to the number (transparency = never-paywall).
   - Empty observability/dead-letter/schedules pages should offer a "Start with a simple view" preset plus "Add item".
   - Environment/scope selector in the top bar of the project area; switching environment preserves the current page.
@@ -263,7 +263,7 @@ Research on how 26 developer-platform companies design their web consoles, read 
 - **Borrow for Cadelora**:
   - **Billing page = definitions + consequences**: each meter (worker-minutes, admissions, storage) gets a definition, the price per unit, a "how this is billed" link, and a plain statement of what happens at the cap.
   - **Stale state copy**: "Usage is aggregated hourly — last updated 14:05 UTC (next refresh in 22 min)" with a manual refresh button, rather than silently showing old numbers.
-  - **Spend-cap / QuotaGuard toggle with consequences spelled out on both sides**, default-protective; changing it is an audit-logged, confirm-dialog action.
+  - **Spend-cap / RunBudget toggle with consequences spelled out on both sides**, default-protective; changing it is an audit-logged, confirm-dialog action.
   - **Plan change modals that state proration/credits** — pairs with Cadelora's Stripe proration preview.
   - Log detail panel with "add value as filter" chips (job ID, tenant, worker ID, error class).
   - Credit-balance display on billing (Stripe customer balance).
@@ -449,7 +449,7 @@ Research on how 26 developer-platform companies design their web consoles, read 
   - Roadmap transparency in the launch post (light mode, analytics, anomalies listed as not-yet-done).
 - **Borrow for Cadelora**:
   - **Resource-type iconography** in `/jobs` and `/queues`: one-shot job vs scheduled vs batch child; system queue vs user queue.
-  - **Overages opt-in** wording for Cadelora's QuotaGuard "allow overage" mode, placed next to the cap, with the consequence sentence beside it.
+  - **Overages opt-in** wording for Cadelora's RunBudget "allow overage" mode, placed next to the cap, with the consequence sentence beside it.
   - **Billing in-app, self-serve**: plan, cycle, payment method, invoices, overage toggle, and portal link all on `/billing` — no redirect-only billing.
 - **Avoid / gaps**: light mode arrived late; analytics/AI insights were still roadmap. Start Cadelora with both themes and core analytics.
 - **Sources**:
@@ -503,12 +503,12 @@ Research on how 26 developer-platform companies design their web consoles, read 
 - **Notable UI patterns**:
   - **Usage vs quota framing** ("how your usage measures up to the allocated no-cost quota") rather than raw counts.
   - **Alerts bell top-right** with per-product alert preferences.
-  - **Spend cap = pause the service at 100% of budget** — a precedent for QuotaGuard's hard cap, and a warning that users need to know which resources are covered and which are not.
+  - **Spend cap = pause the service at 100% of budget** — a precedent for RunBudget's hard cap, and a warning that users need to know which resources are covered and which are not.
   - **Explicit honesty about estimate vs billed usage** (usage dashboards are estimates; billing report takes precedence; lists operations that cause discrepancies).
 - **Borrow for Cadelora**:
   - **Usage-vs-quota framing** on every meter: "412 of 1,000 worker-minutes (41%) — resets 1 Jan".
   - **"Estimate vs invoice" disclosure** on `/billing`: state that live meters are estimates and Stripe invoice is authoritative, and list what is excluded (e.g. in-flight attempts settled after close).
-  - **QuotaGuard coverage matrix**: show which limits are hard-enforced (admission rejected with 402) vs alert-only, like Firebase's "spend caps only apply to these products".
+  - **RunBudget coverage matrix**: show which limits are hard-enforced (admission rejected with 402) vs alert-only, like Firebase's "spend caps only apply to these products".
 - **Avoid / gaps**: product sprawl and split between Firebase and GCP consoles; deep links land in a different console; heavy, dated UI; mobile unsupported. Cadelora: keep every Cadelora concern in one console, one URL space.
 - **Sources**:
   - https://firebase.google.com/docs/projects/learn-more
@@ -849,7 +849,7 @@ Research on how 26 developer-platform companies design their web consoles, read 
 - **Usage page anatomy** (Vercel, Supabase, Railway, Pulumi, Appwrite, Firebase): scope tabs → period selector → filter → group-by (project / product / queue / tenant / region) → chart → expandable table rows → CSV export. Pulumi orders the billing page credits → usage by product → history chart → dimension switch → plan guidance → payment method → invoices.
 - **Every meter is documented in place**: Supabase's Usage Summary gives each metric a definition, a "how this is billed" link and a billing basis; Clerk publishes a methodology table for each metric; Firebase states that usage dashboards are estimates and the invoice prevails. This is the single strongest pattern for Cadelora's never-paywall billing transparency.
 - **Projection is expected**: Railway shows Current and Estimated cost and recommends waiting a week for a reliable estimate; Clerk has "Show incomplete period"; Vercel shows projected cost per line item; Cadelora's proration preview is the same idea for plan changes.
-- **Cost-control controls come in two tiers**: soft alert (email, webhook — Railway "custom email alert", Vercel usage notifications) vs hard cap (Vercel spend management can pause projects; Railway usage limit; Supabase Spend Cap disallows usage beyond quota; Firebase spend cap pauses the service at 100%). All of them surface **what is covered and what is not** and what happens at the boundary. QuotaGuard should copy this: alert-only vs hard cap, coverage list, consequence sentence, default-protective.
+- **Cost-control controls come in two tiers**: soft alert (email, webhook — Railway "custom email alert", Vercel usage notifications) vs hard cap (Vercel spend management can pause projects; Railway usage limit; Supabase Spend Cap disallows usage beyond quota; Firebase spend cap pauses the service at 100%). All of them surface **what is covered and what is not** and what happens at the boundary. RunBudget should copy this: alert-only vs hard cap, coverage list, consequence sentence, default-protective.
 - **Freshness/staleness is stated**: Supabase "may take up to 1 hour to refresh"; Firebase "estimate vs billed". Cadelora should show "last aggregated at", "next refresh", and a manual refresh.
 - **In-app billing is a feature**: Turso rebuilt billing in-app (plan, cycle, overages toggle, payment methods, default card); Supabase does upgrades/downgrades with modals explaining costs/credits; Railway shows plan in the account selector. Stripe Customer Portal can be linked, but plan/usage/invoices/proration must also be visible in Cadelora itself.
 - **CLI/API parity**: Railway's `railway usage` mirrors the Usage page (workspace summary, top projects, service breakdown, limits, JSON output); Vercel's `vercel billing usage`; Fly's `fly dashboard`. Operators want the same numbers from the terminal and from alerts.
@@ -934,7 +934,7 @@ No single console renders all eight states explicitly, but the building blocks a
 - **`/schedules`**: table (name, cron expression + human description in local time, timezone, next N runs preview, target queue, last run outcome, paused toggle, owner). Create/edit in a side panel with a **next-5-runs preview** and validation. Paused state clearly labelled; "Run now" with confirm.
 - **`/batches`**: table (batch ID, name, total/completed/failed/pending counts with a progress bar, created by/source, started, duration). Detail: per-item table with virtualised rows and status filter, cancel-batch with confirm showing remaining count, "retry failed items" → redrive-style review. Large batches show partial state (counts loaded, item page loading) and stale badge.
 - **`/artifacts`**: table with name, job, attempt, size, content type, created, retention/expiry, checksum; preview side panel for text/JSON; download always available (never-paywall: exports). Erasure/privacy link if artifacts contain personal data.
-- **`/billing`**: the most important "trust" screen. Sections in order: (1) **Plan & cycle** (current plan, renewal date, Stripe portal button, upgrade/downgrade); (2) **QuotaGuard** — worker-minute meter with current / projected / cap, unit price, "how this is billed" disclosure, **cap mode** (Alert only vs Hard cap; default-protective) with consequence sentence on both sides, overage toggle if applicable; (3) **Usage breakdown** — chart + table grouped by queue / tenant / job type, dimension switch (minutes / cost / jobs), period selector, CSV export; (4) **Proration preview** for plan changes (Stripe upcoming invoice line items, credit for unused time, what changes immediately vs at renewal); (5) **Payment methods & invoices**; (6) **Credit balance**; (7) "What still works at the cap" list linking to cancel/export/audit/erasure. State staleness explicitly ("usage aggregated hourly; last updated 14:05 UTC").
+- **`/billing`**: the most important "trust" screen. Sections in order: (1) **Plan & cycle** (current plan, renewal date, Stripe portal button, upgrade/downgrade); (2) **RunBudget** — worker-minute meter with current / projected / cap, unit price, "how this is billed" disclosure, **cap mode** (Alert only vs Hard cap; default-protective) with consequence sentence on both sides, overage toggle if applicable; (3) **Usage breakdown** — chart + table grouped by queue / tenant / job type, dimension switch (minutes / cost / jobs), period selector, CSV export; (4) **Proration preview** for plan changes (Stripe upcoming invoice line items, credit for unused time, what changes immediately vs at renewal); (5) **Payment methods & invoices**; (6) **Credit balance**; (7) "What still works at the cap" list linking to cancel/export/audit/erasure. State staleness explicitly ("usage aggregated hourly; last updated 14:05 UTC").
 - **`/settings/audit`**: filter bar (event type with wildcard, actor, resource, outcome allowed/denied, interface, date range, text search); table with expandable JSON rows (Appsmith anatomy); CSV/JSON export; retention notice; SIEM/webhook forwarding config; "view history for this queue/job" deep links; denied attempts (403/break-glass) included.
 - **`/settings/sso`**: connection status card (configured / not configured / verified), domain verification, IdP metadata (SAML/OIDC), enforcement toggle with consequence text ("members will be required to sign in via SSO; break-glass local admin remains"), test login, audit of SSO changes. Readable by everyone; editable by Owner only; forbidden state names the required role.
 - **`/settings/privacy`**: data map (what Cadelora stores: job payloads, logs, artifacts, audit, usage), retention windows per data type, **export** (workspace data export, always available), **GDPR erasure** (typed confirm, scope selection, async progress, completion record in audit, certificate download), sub-processors list, DPA link. Accessible to authorised roles on every plan; erasure request is logged and cannot be disabled by plan.
@@ -950,13 +950,13 @@ No single console renders all eight states explicitly, but the building blocks a
 | Stale | Data older than freshness threshold / SSE disconnected | Amber `Stale` badge on affected values + "last updated X ago" + next refresh + Resync button; charts get a subtle hatch or muted style; never silently show old numbers. |
 | Unknown | Request timed out, no definitive answer | Neutral (not red) state: "We couldn't confirm the status of this job within 10s." Show last known state with timestamp, Retry, and status-page link. Distinct from error and from stale. |
 | Error | 5xx / network failure | `ErrorState` with what failed, request ID, Retry, docs/support link; keep safe actions (export, cancel, audit) reachable. |
-| Quota hard cap (402) | QuotaGuard hard cap reached | Dedicated `QuotaCapState` (not a toast): "New job admissions are paused — worker-minute cap reached (1,000 / 1,000)." Shows current usage, reset time, what still works (read, cancel, export, billing, audit, erasure, dead-letter inspection), and actions: raise cap (billing permission) / upgrade / talk to admin. History remains visible. |
+| Quota hard cap (402) | RunBudget hard cap reached | Dedicated `QuotaCapState` (not a toast): "New job admissions are paused — worker-minute cap reached (1,000 / 1,000)." Shows current usage, reset time, what still works (read, cancel, export, billing, audit, erasure, dead-letter inspection), and actions: raise cap (billing permission) / upgrade / talk to admin. History remains visible. |
 | Conflict (409) | Stale version / fence / lease | `ConflictState` banner naming who/what changed it and when, with version/fence token, "Reload latest" and "Reapply my change" (if safe). Inline on the field for forms, top banner for actions. |
 | Forbidden (403) | RBAC or break-glass read-only | `ForbiddenState` naming the missing permission/role and who can grant it, "Request access", and in break-glass a persistent top banner "Read-only break-glass session — expires in 42 min — all access audited" with an Elevate action (reason required, logged). Never hide billing/cancel/export/erasure links; show them disabled with the reason. |
 
 ### 5. Onboarding & empty-product experience
 
-- First-run checklist (dismissible, progress persisted): **Create your first queue** → **Enqueue a sample job** (curl / SDK / CLI tabs, copyable) → **Start a worker** (docker one-liner) → **Watch it run** (deep link to the job) → **Set a QuotaGuard cap** → **Invite a teammate / configure SSO** → **Download an audit export**. Each step deep links and marks itself done on completion.
+- First-run checklist (dismissible, progress persisted): **Create your first queue** → **Enqueue a sample job** (curl / SDK / CLI tabs, copyable) → **Start a worker** (docker one-liner) → **Watch it run** (deep link to the job) → **Set a RunBudget cap** → **Invite a teammate / configure SSO** → **Download an audit export**. Each step deep links and marks itself done on completion.
 - Provide **starter templates** on empty `/queues`, `/schedules`, `/batches`: "Order processing queue with retries + dead-letter", "Nightly cron schedule", "Batch fan-out of 1,000 items", "Failing job to explore dead-letter redrive".
 - Operator role sees a different checklist: **Connect SSO**, **Configure audit export/SIEM**, **Set workspace quota caps**, **Create alert rules**, **Review break-glass policy**.
 

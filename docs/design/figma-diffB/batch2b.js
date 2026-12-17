@@ -73,8 +73,8 @@ function paintRunDetailFailed(f) {
     T(pr, prs[p][0], 14, 40 + p * 32, 10, 'Regular', C.muted);
     T(pr, prs[p][1], 14, 54 + p * 32, 10.5, prs[p][2] ? 'Mono' : 'Regular', C.ink2);
   }
-  var qg = cardBox(f, 'QuotaGuard', 1076, 340, 336, 140);
-  T(qg, 'QUOTAGUARD', 14, 14, 9.5, 'Semi Bold', C.muted, { ls: 8 });
+  var qg = cardBox(f, 'RunBudget', 1076, 340, 336, 140);
+  T(qg, 'RUNBUDGET', 14, 14, 9.5, 'Semi Bold', C.muted, { ls: 8 });
   T(qg, 'Quota impact', 14, 38, 10, 'Regular', C.muted);
   T(qg, '1.2k worker-min used · 3 attempts charged', 14, 54, 10.5, 'Regular', C.ink2);
   T(qg, 'Spend limit', 14, 82, 10, 'Regular', C.muted);

@@ -11,7 +11,7 @@ function iconOnly(btn,iconName){var oldH=btn.height,oldRight=btn.x+btn.width,cy=
 (function(){var f=fr('CD-148');
  f.children.slice().forEach(function(c){if(/^avatar/.test(c.name))c.remove();});
  var tb=tableOf(f,'ACTION');
- tb.children.slice().forEach(function(c){
+ cadelora.children.slice().forEach(function(c){
   if(c.type==='TEXT'&&c.characters==='STATUS'){c.remove();return;}
   if(c.name&&c.name.indexOf('v3chip/Needs a check')===0){c.remove();return;}
   if(c.type==='TEXT'&&Math.round(c.x)===660)c.x=540;

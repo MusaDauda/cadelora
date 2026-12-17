@@ -403,7 +403,7 @@ function provenanceCard(f, y, d) {
 }
 
 function quotaCard(f, y, d) {
-  const c = box(f, 'QuotaGuard', 1076, y, 336, 150, { fill: C.card, stroke: C.hairline, r: 10 });
+  const c = box(f, 'RunBudget', 1076, y, 336, 150, { fill: C.card, stroke: C.hairline, r: 10 });
   txt(c, 'Heading', 14, 14, d.heading || 'USAGE LIMIT', 9.5, 'Semi Bold', C.muted, { ls: 1 });
   txt(c, 'Quota label', 14, 42, 'Usage impact', 10.5, 'Regular', C.muted);
   txt(c, 'Quota value', 14, 58, d.impact, 11, 'Regular', C.ink2);

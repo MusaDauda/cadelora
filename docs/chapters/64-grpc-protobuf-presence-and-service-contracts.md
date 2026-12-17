@@ -1,24 +1,24 @@
-# gRPC, Protobuf Presence and Service Contracts (`taskbrae.v1`)
+# gRPC, Protobuf Presence and Service Contracts (`cadelora.v1`)
 
-Cadelora's gRPC server (`127.0.0.1:18090`, `internal/transport/grpc`) is a first-class transport over the exact same `internal/application` commands as REST HTTP (`:8090`). Both transports share identical idempotency hashing, authorization checks, `QuotaGuard` enforcement, and microsecond-precision timestamps.
+Cadelora's gRPC server (`127.0.0.1:18090`, `internal/transport/grpc`) is a first-class transport over the exact same `internal/application` commands as REST HTTP (`:8090`). Both transports share identical idempotency hashing, authorization checks, `RunBudget` enforcement, and microsecond-precision timestamps.
 
 ## 1. Transport Configuration, Message Ceilings and Health Checks
 
-1. **Package & Module:** `syntax = "proto3"; package taskbrae.v1;` with `option go_package = "github.com/taskbrae/taskbrae/gen/go/taskbrae/v1;taskbraev1";`.
+1. **Package & Module:** `syntax = "proto3"; package cadelora.v1;` with `option go_package = "github.com/cadelora/cadelora/gen/go/cadelora/v1;cadelorav1";`.
 2. **Message Bounds:** Server enforces `grpc.MaxRecvMsgSize(6 * 1024 * 1024)` (`6 MiB`) and disables default compression on control RPCs to prevent zip-bomb amplification. Large artifacts (`<= 10 MiB`) stream via bounded `256 KiB` chunks in `ArtifactService`.
-3. **Production Reflection Disabled:** `reflection.Register` is gated off by default in production (`TASKBRAE_GRPC_REFLECTION=false`).
-4. **ALB Readiness (`OperationsService.Ready`):** Exposes both `grpc.health.v1.Health` and `taskbrae.v1.OperationsService/Ready`, verifying PostgreSQL `tb_api` pool ping, Redis `PING`, and non-draining server state before returning `SERVING`.
+3. **Production Reflection Disabled:** `reflection.Register` is gated off by default in production (`CADELORA_GRPC_REFLECTION=false`).
+4. **ALB Readiness (`OperationsService.Ready`):** Exposes both `grpc.health.v1.Health` and `cadelora.v1.OperationsService/Ready`, verifying PostgreSQL `cadelora_api` pool ping, Redis `PING`, and non-draining server state before returning `SERVING`.
 
-## 2. Core Protobuf Schema (`api/proto/taskbrae/v1/common.proto` & `jobs.proto`)
+## 2. Core Protobuf Schema (`api/proto/cadelora/v1/common.proto` & `jobs.proto`)
 
 Note that `proto3` scalar defaults conflate omitted fields with explicit zero (`0`). Every optional override (`not_before`, `deadline_at`, `maximum_attempts`, `observed_policy_version`) MUST use `optional` explicit field presence so retries preserve exact command identity.
 
 ```protobuf
 syntax = "proto3";
 
-package taskbrae.v1;
+package cadelora.v1;
 
-option go_package = "github.com/taskbrae/taskbrae/gen/go/taskbrae/v1;taskbraev1";
+option go_package = "github.com/cadelora/cadelora/gen/go/cadelora/v1;cadelorav1";
 
 import "google/protobuf/timestamp.proto";
 
@@ -116,8 +116,8 @@ enum EffectStatus {
 ## 3. Authentication Metadata and Domain-to-gRPC Status Mapping
 
 1. **Client API Keys:** `authorization: Bearer tbk_live_...` in gRPC incoming metadata.
-2. **Worker Sessions:** `authorization: Bearer tbw_sess_...` bound to `tb.worker_instances` (`control_epoch` verified on every RPC). Workers are forbidden from calling `JobService.AdmitJob` or `AdministrationService` using a worker token.
-3. **Human Operator Delegation (`tb.rpc_operator_grants`):** Browser users acquire a 2-minute single-command grant via `POST /api/v1/session/rpc-grants` and attach `authorization: Bearer tbog_...`. Mutation grants are consumed atomically inside the accepted PostgreSQL command transaction.
+2. **Worker Sessions:** `authorization: Bearer tbw_sess_...` bound to `cadelora.worker_instances` (`control_epoch` verified on every RPC). Workers are forbidden from calling `JobService.AdmitJob` or `AdministrationService` using a worker token.
+3. **Human Operator Delegation (`cadelora.rpc_operator_grants`):** Browser users acquire a 2-minute single-command grant via `POST /api/v1/session/rpc-grants` and attach `authorization: Bearer tbog_...`. Mutation grants are consumed atomically inside the accepted PostgreSQL command transaction.
 
 | Domain Error | gRPC Status Code | `google.rpc.ErrorInfo.reason` | Retryable? |
 |---|---|---|---|
@@ -125,7 +125,7 @@ enum EffectStatus {
 | Missing/expired/revoked API key, worker token, or RPC grant | `UNAUTHENTICATED` | `UNAUTHENTICATED` | Refresh credential |
 | Missing RBAC permission or read-only break-glass write attempt | `PERMISSION_DENIED` | `FORBIDDEN` / `BREAKGLASS_READ_ONLY` | No |
 | Scoped resource absent or belongs to another org | `NOT_FOUND` | `NOT_FOUND` | No |
-| `QuotaGuard` hard cap (`402`) or org concurrency limit | `RESOURCE_EXHAUSTED` | `QUOTA_HARD_CAP_REACHED` | After plan upgrade / slot release |
+| `RunBudget` hard cap (`402`) or org concurrency limit | `RESOURCE_EXHAUSTED` | `QUOTA_HARD_CAP_REACHED` | After plan upgrade / slot release |
 | Idempotency payload mismatch or active `business_key` conflict | `ALREADY_EXISTS` | `IDEMPOTENCY_KEY_CONFLICT` / `BUSINESS_KEY_ACTIVE` | No |
 | Stale `fencing_token`, `version`, or `control_epoch` mismatch | `ABORTED` | `STALE_FENCING_TOKEN` / `STALE_VERSION` | Re-read state |
 | Tenant `held`, incompatible handler version, or `effect_status=unknown` | `FAILED_PRECONDITION` | `TENANT_HELD` / `EFFECT_OUTCOME_UNKNOWN` | Operator resolution |
@@ -185,7 +185,7 @@ func MapDomainError(err error, requestID string) error {
 	st := status.New(code, reason)
 	detailed, detErr := st.WithDetails(&errdetails.ErrorInfo{
 		Reason:   reason,
-		Domain:   "taskbrae.v1",
+		Domain:   "cadelora.v1",
 		Metadata: map[string]string{"request_id": requestID},
 	})
 	if detErr != nil {

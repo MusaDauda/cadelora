@@ -707,7 +707,7 @@ Cadelora's existing `ArtifactStore`/`SandboxProvider` interfaces are the right s
 2. **Create-time routing only; durable provider binding:**
    - Filter by hard constraints first: allowed provider policy, residency/region, compliance (SOC2/HIPAA/DPA/BAA), isolation floor, required capabilities, image compatibility, max cost.
    - Rank remaining offers by cost (normalized to Cadelora units: vCPU-seconds, GiB-seconds, exec calls, GiB-month, egress bytes), then latency/reliability, with explicit `price_ceiling` and `prefer_provider`/`pin` overrides.
-   - Persist `provider_id`, `provider_resource_id`, `region`, `price_version`, `routing_decision_id` on `tb.sandboxes`/`tb.artifacts`; never infer provider from an Archil-only column.
+   - Persist `provider_id`, `provider_resource_id`, `region`, `price_version`, `routing_decision_id` on `cadelora.sandboxes`/`cadelora.artifacts`; never infer provider from an Archil-only column.
    - **No mid-life re-routing** without snapshot/export + restore migration; mark old resource for deletion after verification. This avoids split-brain and matches OSR/Final's model.
 
 3. **Failover semantics:**
@@ -716,7 +716,7 @@ Cadelora's existing `ArtifactStore`/`SandboxProvider` interfaces are the right s
    - Circuit breaker per provider/region; health probes; status page; `DEPENDENCY_UNAVAILABLE` (retryable 503) to clients; never leak raw provider errors.
 
 4. **Cost guard before billable compute:**
-   - Server-computed cost preview from resolved provider/profile and current rate card; `QuotaGuard` + workspace/org budget + concurrency caps block before create/resume; mid-run budget hit auto-pauses/stops; 70/85/95% alerts.
+   - Server-computed cost preview from resolved provider/profile and current rate card; `RunBudget` + workspace/org budget + concurrency caps block before create/resume; mid-run budget hit auto-pauses/stops; 70/85/95% alerts.
    - Record `provider_cost_micros` vs `billed_addon_minor` vs `margin_minor` per usage event; reconcile provider invoices monthly; store price version.
 
 5. **Provider-specific options, no lowest-common-denominator loss:**
@@ -724,14 +724,14 @@ Cadelora's existing `ArtifactStore`/`SandboxProvider` interfaces are the right s
    - Do not pretend a provider supports pause when it only supports stop; expose `capabilities` on every sandbox handle (Final's handle exposes `capabilities`, `nativeState`, `nativeError`).
 
 6. **Data path and credentials:**
-   - Only `il-api`/`il-admin` hold provider secrets; `il-worker` gets short-lived scoped runtime tokens; sandboxes never receive account-wide keys.
+   - Only `cadelora-api`/`cadelora-admin` hold provider secrets; `cadelora-worker` gets short-lived scoped runtime tokens; sandboxes never receive account-wide keys.
    - Egress deny-by-default explicitly configured on every sandbox (Archil Developer+ defaults to unrestricted if no policy; E2B defaults to open internet; Modal defaults to open internet; Render defaults to open; Northflank/Cloudflare are more controlled).
    - Prefer provider credential brokering where available (Archil, Modal, E2B, Northflank, Render); otherwise Cadelora egress proxy/gateway with short-lived tokens; never put customer secrets in env/files/output.
-   - Browser downloads: authorize + audit in `il-api`, then mint short-TTL signed URL (direct provider egress) or stream through API when policy requires; measure egress path cost.
+   - Browser downloads: authorize + audit in `cadelora-api`, then mint short-TTL signed URL (direct provider egress) or stream through API when policy requires; measure egress path cost.
 
 7. **Metering normalization:**
    - Providers bill different units: Archil (vCPU-hr, GiB-hr, calls, GiB-month active/archive, GB egress), Modal (core-s, GiB-s, GiB-month volumes, GiB egress), E2B/Daytona (vCPU-s, GiB-s, disk), Northflank (vCPU-hr, GB-hr, GiB-month disk, GB egress), Fly (per-second Machine presets, rootfs GB-month, volume GB-month, GB egress), Cloudflare (vCPU-s, GiB-s, GB-s disk, GB egress), Render (active CPU-hr, provisioned GB-hr, snapshot GB-month), Railway (vCPU-min active, GB-min awake, GB egress).
-   - Normalize to Cadelora units in `tb.usage_events` (`sandbox_vcpu_seconds`, `sandbox_gib_seconds`, `sandbox_exec_calls`, `sandbox_storage_gib_seconds`, `sandbox_egress_bytes`); keep raw provider meter dimensions for invoice reconciliation.
+   - Normalize to Cadelora units in `cadelora.usage_events` (`sandbox_vcpu_seconds`, `sandbox_gib_seconds`, `sandbox_exec_calls`, `sandbox_storage_gib_seconds`, `sandbox_egress_bytes`); keep raw provider meter dimensions for invoice reconciliation.
    - Watch unit traps: Modal physical core = 2 vCPU; Cloudflare bills provisioned memory/disk and active CPU; Render bills provisioned memory and active CPU; Railway bills memory while awake; Archil active vs archive storage; Fly stopped rootfs; E2B/Daytona included disk.
 
 8. **Exit/migration primitives:**
@@ -857,7 +857,7 @@ Assumptions: 10 TiB stored (10,240 GiB), 1 million objects × 10 MiB, 1 million 
 
 **Caveats:** (1) these examples assume storage/egress are included in the plan price; if they are metered add-ons at $0.50/GiB-mo and $0.15/GB, compare those add-on revenues separately. (2) Platform COGS (PostgreSQL/API/Redis/NATS/OTel/payment fees) in Chapter 00 is separate and must be added. (3) The Free-tier example shows why per-Free-workspace Archil disks are dangerous: **1,000 Free workspaces each with 1 GiB active disk = $200/month storage COGS with $0 revenue**, plus $25/month archive if managed disks. Do not create a dedicated Archil disk per Free workspace; use a shared bucket/prefix or lazy disk creation only when a sandbox is actually requested. (4) Archil Free plan only allows 5 disks total — Cadelora cannot provision one disk per workspace on Archil Free.
 
-**Runaway compute example:** 50 concurrent sandboxes running 24/7 for 30 days = 36,000 sandbox-hours. Archil COGS = 36,000 × $0.095 = **$3,420**. Cadelora retail at $0.24/hr = **$8,640** (60.4% margin) **if metered**; if included in a $199 Team plan with no metering/cap, the loss is catastrophic. This validates Cadelora's `QuotaGuard` + metered add-on + concurrency caps; never make sandbox concurrency unmetered/unlimited.
+**Runaway compute example:** 50 concurrent sandboxes running 24/7 for 30 days = 36,000 sandbox-hours. Archil COGS = 36,000 × $0.095 = **$3,420**. Cadelora retail at $0.24/hr = **$8,640** (60.4% margin) **if metered**; if included in a $199 Team plan with no metering/cap, the loss is catastrophic. This validates Cadelora's `RunBudget` + metered add-on + concurrency caps; never make sandbox concurrency unmetered/unlimited.
 
 **Fixed-cost floors to budget:**
 
@@ -890,7 +890,7 @@ Assumptions: 10 TiB stored (10,240 GiB), 1 million objects × 10 MiB, 1 million 
 | GCS → EKS → browser (cross-cloud) | $0.12 | ~$0.09 | **~$0.21** | **−40.0%** |
 | Sandbox egress direct (provider) | Varies | — | e.g., $0.02–$0.07 | 53–87% |
 
-**Recommendation:** For large downloads, authorize/audit in `il-api` then mint a short-TTL direct signed URL (Archil share URL 1 s–7 days; S3/R2 presigned URL up to 7 days) instead of proxying bytes through EKS. If policy requires streaming through `il-api` (e.g., to avoid exposing provider endpoints, or to verify SHA-256), price egress at ≥$0.20/GB or keep artifacts in S3/R2 same region so the only egress is AWS's $0.09/GB. Never route Archil→EKS→internet at $0.15/GB.
+**Recommendation:** For large downloads, authorize/audit in `cadelora-api` then mint a short-TTL direct signed URL (Archil share URL 1 s–7 days; S3/R2 presigned URL up to 7 days) instead of proxying bytes through EKS. If policy requires streaming through `cadelora-api` (e.g., to avoid exposing provider endpoints, or to verify SHA-256), price egress at ≥$0.20/GB or keep artifacts in S3/R2 same region so the only egress is AWS's $0.09/GB. Never route Archil→EKS→internet at $0.15/GB.
 
 ---
 
@@ -943,7 +943,7 @@ Assumptions: 10 TiB stored (10,240 GiB), 1 million objects × 10 MiB, 1 million 
 
 ### 7.3 Migration/exit runbook (Cadelora-specific)
 
-1. **Artifacts:** Keep `tb.artifact_blobs` with one active + optional shadow copy per provider; dual-write new artifacts to target; backfill with provider `List`/`Copy`; verify SHA-256/size; flip `provider_id`; keep source read-only for retention window; delete after grace period; record erasure receipt.
+1. **Artifacts:** Keep `cadelora.artifact_blobs` with one active + optional shadow copy per provider; dual-write new artifacts to target; backfill with provider `List`/`Copy`; verify SHA-256/size; flip `provider_id`; keep source read-only for retention window; delete after grace period; record erasure receipt.
 2. **Sandboxes:** Keep OCI images in Cadelora-owned registry; persist durable state on mounted org disk or S3/R2 bucket; on migration, snapshot/export disk, restore to target provider, validate checksums/permissions, switch routing rule; for Archil checkpoints, copy out via S3 API/mount before deleting; test restore quarterly.
 3. **Contracts:** Negotiate data deletion, export assistance, subprocessor list, DPA/BAA, SLA/credits, price-change notice, and termination assistance. For Archil, ask specifically about DPA/BAA on Enterprise, BYOB checkpoint/branch Enterprise, SOC 2 report access on Developer vs Team, and disk quota for sandbox root disks.
 4. **Residency:** Pin data by region; never fallback cross-region; for EU use Archil `eu-west-1`/S3 `eu-*`/R2 EU jurisdiction/Tigris EU regions/Northflank EU/BYOC; for APAC, Archil public has no compute (use Northflank/AWS/EKS/E2B? E2B only US/EU; Modal APAC; Fly APAC; Cloudflare global; Render Singapore? Render sandboxes only Oregon).

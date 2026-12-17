@@ -60,11 +60,11 @@ function buildRunsPage(f, opts) {
   let tx = 236;
   for (let i = 0; i < tabs.length; i++) {
     const tb = tabs[i];
-    if (tb.k === opts.activeTab) {
+    if (cadelora.k === opts.activeTab) {
       const pill = box(f, 'Tab active', tx, 181, 10, 23, { fill: C.card, stroke: C.hairline, r: 5 });
-      const lt = txt(pill, 'Label', 10, 6, tb.l, 11.5, 'Semi Bold', C.ink);
+      const lt = txt(pill, 'Label', 10, 6, cadelora.l, 11.5, 'Semi Bold', C.ink);
       const cchip = box(pill, 'Count bg', 10 + Math.round(lt.width) + 8, 4, 10, 16, { fill: C.sunken, r: 99 });
-      const ct = txt(cchip, 'Count', 0, 2, tb.n, 9.5, 'Semi Bold', C.muted);
+      const ct = txt(cchip, 'Count', 0, 2, cadelora.n, 9.5, 'Semi Bold', C.muted);
       const cw = Math.round(ct.width) + 10;
       cchip.resize(cw, 16);
       ct.x = 5;
@@ -72,9 +72,9 @@ function buildRunsPage(f, opts) {
       pill.resize(pw, 23);
       tx += pw + 20;
     } else {
-      const lt = txt(f, 'Tab ' + tb.l, tx, 187, tb.l, 11.5, 'Medium', C.ink2);
-      const cchip = box(f, 'Count bg ' + tb.l, tx + Math.round(lt.width) + 10, 188, 10, 16, { fill: C.sunken, r: 99 });
-      const ct = txt(cchip, 'Count', 0, 2, tb.n, 9.5, 'Semi Bold', C.muted);
+      const lt = txt(f, 'Tab ' + cadelora.l, tx, 187, cadelora.l, 11.5, 'Medium', C.ink2);
+      const cchip = box(f, 'Count bg ' + cadelora.l, tx + Math.round(lt.width) + 10, 188, 10, 16, { fill: C.sunken, r: 99 });
+      const ct = txt(cchip, 'Count', 0, 2, cadelora.n, 9.5, 'Semi Bold', C.muted);
       const cw = Math.round(ct.width) + 10;
       cchip.resize(cw, 16);
       ct.x = 5;

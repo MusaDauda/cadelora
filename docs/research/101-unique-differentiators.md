@@ -13,9 +13,9 @@
 | Rank | Proposal | Type | Core Cadelora primitive | Effort | Plan placement | Horizon | Primary ICP |
 |---:|---|---|---|---|---|---|---|
 | 1 | **Effect Ledger & Certainty Inbox** | ★ Signature | `effect_key` + `fencing_token` + `effect_status` + `ResolveUnknownEffect` | M (job-level) → L (step-level) | Resolve/read all tiers (never-paywall safety); depth Team/Enterprise | **Now** | FinTech, SaaS, AI pipelines |
-| 2 | **Fair-Share Control Room** | ★ Signature | `tenant_dispatch_deficits` DRR + weights + QuotaGuard interlock | M–L | Basic Pro+; simulator/floor/reports Team+; SLA Enterprise | **Next** | Multi-tenant platforms, SRE |
+| 2 | **Fair-Share Control Room** | ★ Signature | `tenant_dispatch_deficits` DRR + weights + RunBudget interlock | M–L | Basic Pro+; simulator/floor/reports Team+; SLA Enterprise | **Next** | Multi-tenant platforms, SRE |
 | 3 | **Trusted Tenant Portal** | ★ Signature | RLS + tenant scoping + DRR + usage + artifacts + audit | L (M for share links + read-only v1) | Share links Pro+; portal Team+; white-label Enterprise | **Next** (share links **Now**) | Multi-tenant platforms |
-| 4 | **Cost Firewall & Tenant P&L** | Supporting | QuotaGuard hard cap + 70/85/95 + 3× alerts + zero-charge fairness | M | Caps/alerts/ledger all tiers; per-tenant policies + chargeback Team+ | **Now** | All, esp. AI pipelines |
+| 4 | **Cost Firewall & Tenant P&L** | Supporting | RunBudget hard cap + 70/85/95 + 3× alerts + zero-charge fairness | M | Caps/alerts/ledger all tiers; per-tenant policies + chargeback Team+ | **Now** | All, esp. AI pipelines |
 | 5 | **Approval Gates Bound to Fences** | Supporting | State machine + fence/version binding + step-up UV + audit | L | Decisions all tiers; policies/four-eyes Team+; quorum/step-up Enterprise | **Next** | AI agents, FinTech |
 | 6 | **Schedule Proof & Misfire Ledger** | Supporting | Immutable versions + occurrence ledger + DST preview | S–M | Core all tiers; proof export/multi-tz/alerts Team+ | **Now** | FinTech, SaaS, ops |
 | 7 | **Replay Lab (dry-run + shadow)** | Supporting | Versioned handlers + replay policy + effect keys + quota | M (dry-run) → L (shadow) | Dry-run all; shadow/bulk Team+ | **Next** | All |
@@ -44,7 +44,7 @@
 2. **Fairness is being acknowledged as a platform problem — but still gated or crude.** AWS launched SQS fair queues (July 2025); Inngest's multi-tenancy key-queue scheduling "requires Enterprise access on request"; Hatchet offers concurrency keys and Group Round Robin; Trigger.dev 4.7 added per-key + total concurrency. No one exposes **weighted, persisted fairness with an explanation, simulator, and per-tenant wait SLA**.
 3. **Usage-based pricing is producing loud bill-shock complaints.** Temporal Cloud is action-based ($50/M actions, Business plan greater of $500/mo or 10% of usage; schedules count as active storage); HN practitioners call it heavy/expensive and hard to self-host; Trigger.dev users publicly report $5k/month costs and migrating to VPSs; Inngest counts every run and step (50k free, Pro $99 for 1M, $50/M overage). Meanwhile adjacent infra (Railway, Koyeb, Modal, PlanetScale) set expectations for transparent per-second usage, spend controls, and even *agent-readable pricing catalogs* (PlanetScale `pricing.md` + SQL-queryable prices). **Nobody sells pre-dispatch spend firewalls with per-tenant chargeback and a zero-charge ledger.**
 4. **Human-in-the-loop approvals are hot but architecturally shallow.** Inngest documents `step.waitForEvent()` HITL; River Pro has "wait for people and events"; OpenAI's Agents SDK has approval interruptions; OWASP AISVS C09-02 requires tamper-resistant approval of high-impact actions. None bind an approval to the **attempt, lease fence, job version, and canonical command hash**, so approvals can go stale or be replayed by a different attempt.
-5. **Postgres-native durability is a real, growing camp.** Hatchet (MIT, Postgres-backed), River (Pro: workflows, global limits, batching, DLQ, waits for approvals/webhooks, per-queue retention), Oban Pro ($150/mo per app: workflows, smart engine, global limits, partitions, Oban Web), DBOS. Cadelora's differentiation inside this camp is **multi-tenant governance**: RLS, fencing, DRR fairness, QuotaGuard, break-glass.
+5. **Postgres-native durability is a real, growing camp.** Hatchet (MIT, Postgres-backed), River (Pro: workflows, global limits, batching, DLQ, waits for approvals/webhooks, per-queue retention), Oban Pro ($150/mo per app: workflows, smart engine, global limits, partitions, Oban Web), DBOS. Cadelora's differentiation inside this camp is **multi-tenant governance**: RLS, fencing, DRR fairness, RunBudget, break-glass.
 6. **Complaint themes are consistent across vendors:** opaque pricing, stale or missing misfire/DST correctness, no visible attempt/fence lineage, dead letters as a graveyard rather than a workflow, tenant support tickets ("where is my job?"), and fear of agents/automation taking destructive actions without guardrails.
 
 ### 1.2 Strategic conclusion
@@ -113,17 +113,17 @@ Everything else in this report compounds those three (cost firewall, fence-bound
 |---|---|---|
 | `effect_key = sha256(tenant‖job‖business_key‖step)`, `effect_status`, `effect_evidence`, `non_idempotent_block_unknown`, `ResolveUnknownEffect` with `external_receipt_ref` + reason ≥12 + `expected_job_version` | "We can prove whether a side effect happened — and resolve uncertainty without re-running it." | #1 Effect Ledger, #7 Replay Lab |
 | `fencing_token` (BIGINT monotonic) + installation `control_epoch` + stale-fence rejection + `:19094` effect sink | "Duplicate side effects from stale workers are structurally rejected, and you can see the rejection." | #1 Effect Ledger, #5 Approvals, #10 Epoch Quarantine |
-| `tb.tenant_dispatch_deficits` weighted DRR (weights 1..1000, cap 2000, floor 10, max slots = min(queue, entitlement)), QuotaGuard interlock, `worker_grants` | "Fairness is enforced in the same transaction as the claim — not a best-effort sidecar." | #2 Fair-Share Control Room |
+| `cadelora.tenant_dispatch_deficits` weighted DRR (weights 1..1000, cap 2000, floor 10, max slots = min(queue, entitlement)), RunBudget interlock, `worker_grants` | "Fairness is enforced in the same transaction as the claim — not a best-effort sidecar." | #2 Fair-Share Control Room |
 | `FORCE RLS`, five-role DB isolation, `tenant_id` scoping, zero-DB-credential workers, scoped API keys | "A tenant-facing portal can be safe by construction." | #3 Trusted Tenant Portal |
-| QuotaGuard pre-dispatch hard cap, soft cap, 70/85/95% + 3× spike alerts, `402 QUOTA_HARD_CAP_REACHED`, zero-charge fairness (`cancelled_free`, `system_error_free`, `idempotent_replay_free`, `cached_free`) | "You cannot get a surprise bill from a retry storm — and every zero-charge is explained." | #4 Cost Firewall |
+| RunBudget pre-dispatch hard cap, soft cap, 70/85/95% + 3× spike alerts, `402 QUOTA_HARD_CAP_REACHED`, zero-charge fairness (`cancelled_free`, `system_error_free`, `idempotent_replay_free`, `cached_free`) | "You cannot get a surprise bill from a retry storm — and every zero-charge is explained." | #4 Cost Firewall |
 | 8-state job FSM + version optimistic concurrency + `held (quota)`/`held (approval)` vocabulary + step-up UV + audit | "Approvals cannot be replayed onto a stale attempt or changed payload." | #5 Approvals |
 | Immutable `schedule_versions`, `schedule_occurrences` states (`admitted`, `skipped_dst_gap`, `skipped_misfire`, `skipped_overflow`, `blocked_quota`), preview API, misfire policies, pinned tzdata | "We can explain why a scheduled run did or did not happen, down to the DST instant." | #6 Schedule Proof |
 | Handler versions + replay version policy + replay lineage + business_key dedup | "Replays are previewable, version-aware, and effect-safe." | #7 Replay Lab |
 | Dense `batch_members`, atomic counters, 1..10k admission, resumable cancel (250/page), `completed_with_failures` | "10k fan-out with selective recovery and no accidental re-runs." | #8 Batch Ledger |
-| `tb.rpc_operator_grants` (≤2m, bound to action + `canonical_command_sha256`), break-glass read-only 15m dual-logged, immutable audit | "AI agents can operate Cadelora only through signed, expiring, single-command grants with human approval." | #9 Agent-Safe Access |
+| `cadelora.rpc_operator_grants` (≤2m, bound to action + `canonical_command_sha256`), break-glass read-only 15m dual-logged, immutable audit | "AI agents can operate Cadelora only through signed, expiring, single-command grants with human approval." | #9 Agent-Safe Access |
 | `RotateControlEpoch` (owner + step-up MFA + reason), reaper, worker re-enrollment | "Failover fences every stale worker with a previewed blast radius and a receipt." | #10 Epoch Quarantine |
 | 8-state UI matrix, SSE live watch, `UNKNOWN_RECONCILING`, 409 conflict panels | "No stale green. Ever." | #11 Freshness Contract |
-| Immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, GDPR erasure dry-run, `tb_audit_ro` | "Auditor-ready evidence, generated from the same ledger that runs production." | #12 Compliance Pack |
+| Immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, GDPR erasure dry-run, `cadelora_audit_ro` | "Auditor-ready evidence, generated from the same ledger that runs production." | #12 Compliance Pack |
 
 ---
 
@@ -184,7 +184,7 @@ Legend: ● strong / first-class · ◐ partial / adjacent · ○ absent.
 - What-if simulator before changing a weight, with projected share and waits.
 - Per-tenant "Guaranteed share" (reserved min slots) for contracted customers; exportable monthly fair-share report for QBRs.
 
-**Defensibility.** Persisted deficits + plan-tier weights + QuotaGuard interlock + claim-time enforcement is a database-native design. Stateless/Redis engines cannot reconstruct or export why a tenant was skipped. New supporting primitives are small: sampled `tb.dispatch_decisions`, per-minute `tb.fairness_snapshots`, optional `min_slots`.
+**Defensibility.** Persisted deficits + plan-tier weights + RunBudget interlock + claim-time enforcement is a database-native design. Stateless/Redis engines cannot reconstruct or export why a tenant was skipped. New supporting primitives are small: sampled `cadelora.dispatch_decisions`, per-minute `cadelora.fairness_snapshots`, optional `min_slots`.
 
 **Packaging.** Basic fairness visibility Pro+; simulator, guaranteed floor, fair-share reports Team+; contractual fairness SLA evidence + custom weights Enterprise. Never gate the ability to inspect one's own queue health.
 
@@ -223,7 +223,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Temporal retries activities; Trigger/Inngest memoize completed steps; River/Oban retry jobs. None model *external effect certainty* as a first-class durable object with an operator resolution verb that can mark a job succeeded **without re-execution**, or redrive under a fresh fence with the same effect key. Cadelora's deterministic `effect_key`, monotonic fence, `non_idempotent_block_unknown`, and optimistic-concurrency resolution are architectural, not a UI layer.
 
-**Primitive mapping.** `tb.jobs.effect_status` / `effect_evidence`; `tb.attempts.fencing_token`; `control_epoch`; `tb.audit_events`; artifacts (receipt upload); `business_key`; dead-letter view; 8-state UI; `:19094` effect sink.
+**Primitive mapping.** `cadelora.jobs.effect_status` / `effect_evidence`; `cadelora.attempts.fencing_token`; `control_epoch`; `cadelora.audit_events`; artifacts (receipt upload); `business_key`; dead-letter view; 8-state UI; `:19094` effect sink.
 
 **UI/UX surface.**
 - New console page **Effects** (`/effects`, sidebar under Runs): tabs `Needs resolution (n)` · `All` · `Confirmed` · `Absent` · `Unknown`; table columns: effect key (short mono, copy), run, tenant, handler, fence, status chip, amount/impact summary (if reported), age, last actor. Saved view `Unknown > 15m`.
@@ -245,9 +245,9 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 ### 2. Fair-Share Control Room ★
 **Problem.** One tenant's 50k-job backlog delays a small tenant's 5 jobs; platform teams cannot prove fairness, tune weights safely, answer "why is my job slow?", or contract a guaranteed share. DRR exists in the database but is a single table row set, not an operating surface.
 
-**Why competitors lack it / defensibility.** Hatchet: concurrency keys + Group Round Robin (count-based, per-key; no persisted weights/deficits/explanations). Inngest: key-queue multi-tenancy "requires Enterprise access on request"; no weighted deficit UI. Trigger 4.7: per-key + total concurrency limits; no fairness history. AWS SQS fair queues: transparent, no weights, no per-tenant wait SLA, no simulator. Temporal: task-queue partitions. Cadelora's persisted `tenant_dispatch_deficits` with weights tied to plan tier, cap 2000, floor weight 10, and QuotaGuard interlock inside the claim transaction is unique.
+**Why competitors lack it / defensibility.** Hatchet: concurrency keys + Group Round Robin (count-based, per-key; no persisted weights/deficits/explanations). Inngest: key-queue multi-tenancy "requires Enterprise access on request"; no weighted deficit UI. Trigger 4.7: per-key + total concurrency limits; no fairness history. AWS SQS fair queues: transparent, no weights, no per-tenant wait SLA, no simulator. Temporal: task-queue partitions. Cadelora's persisted `tenant_dispatch_deficits` with weights tied to plan tier, cap 2000, floor weight 10, and RunBudget interlock inside the claim transaction is unique.
 
-**Primitive mapping.** `tb.tenant_dispatch_deficits`, `tb.queues`, `tb.worker_grants`, QuotaGuard, `max_slots = min(queue_max, entitlement.max_concurrency)`, `tb.jobs.next_eligible_at`; new sampled `tb.dispatch_decisions`, per-minute `tb.fairness_snapshots`, optional `min_slots` reservation.
+**Primitive mapping.** `cadelora.tenant_dispatch_deficits`, `cadelora.queues`, `cadelora.worker_grants`, RunBudget, `max_slots = min(queue_max, entitlement.max_concurrency)`, `cadelora.jobs.next_eligible_at`; new sampled `cadelora.dispatch_decisions`, per-minute `cadelora.fairness_snapshots`, optional `min_slots` reservation.
 
 **UI/UX surface.**
 - `/queues/:id/fairness` **Fair share** tab: header explainer ("Fair share keeps one busy customer from delaying everyone else."); stacked service-share chart (actual share vs configured weight), per-tenant p95 wait, starvation-risk alert card, quota-blocked overlay.
@@ -273,7 +273,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Requires tenant-partitioned storage and safe session scoping; Cadelora has `FORCE RLS`, tenant-scoped keys, DRR fairness, usage ledger, artifacts, audit, and an 8-state design system. Also becomes embedded product surface → switching cost.
 
-**Primitive mapping.** RLS/tenant scoping, `tb.tenant_dispatch_deficits`, `tb.usage_events`, `tb.artifacts`, `tb.audit_events`, `tb.rpc_operator_grants`-style short-lived sessions, break-glass/audit patterns, 8-state components.
+**Primitive mapping.** RLS/tenant scoping, `cadelora.tenant_dispatch_deficits`, `cadelora.usage_events`, `cadelora.artifacts`, `cadelora.audit_events`, `cadelora.rpc_operator_grants`-style short-lived sessions, break-glass/audit patterns, 8-state components.
 
 **UI/UX surface.**
 - **Share links (ship first):** `/share/:token` read-only minimal page for one run/batch/schedule; expiry, revoke, optional watermark, no-index, audit `share_link.created`.
@@ -294,9 +294,9 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 ### 4. Cost Firewall & Tenant P&L
 **Problem.** Usage-based orchestration produces bill shock (Temporal actions; Trigger $5k/mo complaints; Inngest per-step). Platform teams cannot cap per-tenant or per-queue spend before dispatch, cannot explain invoice lines, and cannot pass costs through to customers. AI pipelines fear runaway retries/LLM loops.
 
-**Why competitors lack it / defensibility.** Everyone meters *after* execution; Cadelora's QuotaGuard denies dispatch **before** COGS with hard/soft caps, 70/85/95 + 3× spike alerts, and zero-charge fairness. Extending policies to tenant/queue/handler/schedule scopes with an invoice-grade ledger is a productization of existing primitives, not a new billing engine.
+**Why competitors lack it / defensibility.** Everyone meters *after* execution; Cadelora's RunBudget denies dispatch **before** COGS with hard/soft caps, 70/85/95 + 3× spike alerts, and zero-charge fairness. Extending policies to tenant/queue/handler/schedule scopes with an invoice-grade ledger is a productization of existing primitives, not a new billing engine.
 
-**Primitive mapping.** Redis QuotaGuard counters, `402 QUOTA_HARD_CAP_REACHED`, entitlement states, `tb.usage_events` (worker_seconds + zero-charge reasons), spend ceilings, Outbox alerts, `tb.tenant_dispatch_deficits`.
+**Primitive mapping.** Redis RunBudget counters, `402 QUOTA_HARD_CAP_REACHED`, entitlement states, `cadelora.usage_events` (worker_seconds + zero-charge reasons), spend ceilings, Outbox alerts, `cadelora.tenant_dispatch_deficits`.
 
 **UI/UX surface.**
 - `/billing` → **Spend controls** tab: policy tree (Org → Tenant → Queue → Handler/Schedule), create-policy drawer (scope picker, cap in minutes or $, enforcement action radio cards with consequence copy: *Hold* / *Reject at admission (402)* / *Throttle to 1 slot* / *Pause queue*, priority-floor exemption, alert thresholds chips, "What happens at cap" preview).
@@ -319,7 +319,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Inngest/River/Trigger offer waits/events; none bind approval to `(job_version, attempt, fencing_token, effect_key, canonical_command_sha256)` or invalidate on retry/change. Cadelora's versioned FSM, optimistic concurrency, step-up UV, RBAC, and audit make fence-bound approvals native.
 
-**Primitive mapping.** New `held (approval)` state/sub-state; `tb.jobs.version`; attempts/fence; `effect_key`; `tb.audit_events`; step-up UV (`RequireFreshStepUp`); RBAC roles; Outbox notifications; `tb.rpc_operator_grants`-style signed tokens.
+**Primitive mapping.** New `held (approval)` state/sub-state; `cadelora.jobs.version`; attempts/fence; `effect_key`; `cadelora.audit_events`; step-up UV (`RequireFreshStepUp`); RBAC roles; Outbox notifications; `cadelora.rpc_operator_grants`-style signed tokens.
 
 **UI/UX surface.**
 - `/approvals` inbox: `Waiting on me (n)` / `All open` / `Resolved`; cards show action summary ("Refund $420 to Acme"), tenant, requester (human/agent/worker), age, expires-in, risk badge.
@@ -342,7 +342,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Cadelora already logs `schedule_occurrences` (`admitted`, `skipped_dst_gap`, `skipped_misfire`, `skipped_overflow`, `blocked_quota`), immutable `schedule_versions`, pinned tzdata, DST repeat policy, bounded catch-up, and a preview API. Productizing the ledger + proof export + alerts is cheap and sharp.
 
-**Primitive mapping.** `tb.schedules`, `tb.schedule_versions`, `tb.schedule_occurrences`, `misfire_policy`, `max_catchup_count`, `dst_repeat_policy`, preview endpoint, QuotaGuard `blocked_quota`, schedule jobs.
+**Primitive mapping.** `cadelora.schedules`, `cadelora.schedule_versions`, `cadelora.schedule_occurrences`, `misfire_policy`, `max_catchup_count`, `dst_repeat_policy`, preview endpoint, RunBudget `blocked_quota`, schedule jobs.
 
 **UI/UX surface.**
 - **Upcoming & DST proof** on schedule detail: 12-month DST strip (spring gaps, fall repeats), next-12 local + UTC table with annotations ("02:30 does not exist on 2027-03-14 → skipped_dst_gap"), multi-timezone comparison selector, iCal export.
@@ -363,9 +363,9 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 ### 7. Replay Lab (dry-run + shadow)
 **Problem.** Replay/redrive is scary: teams don't know if the handler version changed, whether effects will re-fire, how much quota it consumes, or whether the new output is correct. Competitors offer replay with a warning; none offer previewed side-effect reuse or shadow execution.
 
-**Why competitors lack it / defensibility.** Cadelora has versioned handlers, replay version policy, deterministic effect keys, `business_key` dedup, QuotaGuard, artifacts, and the effect sink. Combining them yields replay modes competitors can't match without the effect ledger.
+**Why competitors lack it / defensibility.** Cadelora has versioned handlers, replay version policy, deterministic effect keys, `business_key` dedup, RunBudget, artifacts, and the effect sink. Combining them yields replay modes competitors can't match without the effect ledger.
 
-**Primitive mapping.** Handler version pinning; replay lineage; `effect_key` reuse; `business_key`; QuotaGuard; artifacts; batch/bulk action progress pattern; effect sink.
+**Primitive mapping.** Handler version pinning; replay lineage; `effect_key` reuse; `business_key`; RunBudget; artifacts; batch/bulk action progress pattern; effect sink.
 
 **UI/UX surface.**
 - **Replay wizard:** mode cards — *Dry run* (no execution: validates handler version/schema, quota impact, effects reused vs new, conflicts), *Shadow* (runs in a shadow queue with external effects blocked; diff output vs original), *Live* (creates a new run). Options: version policy (current vs original), reuse confirmed effects (default on), target queue, max attempts. Preview line: "2 confirmed effects will be reused; 1 new effect will execute; est. 45s / 12 worker-min; quota after: 68%." Typed confirm for bulk.
@@ -387,7 +387,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Cadelora has atomic 1..10k batches, dense `batch_members`, atomic counters, resumable cancel (250/page), `completed_with_failures`, and business_key dedup so succeeded members are never re-run. Adding `redrive-failed` + clustering + export is incremental.
 
-**Primitive mapping.** `tb.batches`, `tb.batch_members`, counters, `unknown_effect_count`, resumable cancel cursor, business_key, effect ledger, artifacts, bulk-action progress pattern.
+**Primitive mapping.** `cadelora.batches`, `cadelora.batch_members`, counters, `unknown_effect_count`, resumable cancel cursor, business_key, effect ledger, artifacts, bulk-action progress pattern.
 
 **UI/UX surface.**
 - **Batch detail ledger:** state donut + counts, failure clusters ("412 failed: upstream 429"), virtualized member table filterable by state (failed / unknown effect / cancelled / succeeded), per-member outcome/effect status/artifact link, throughput + ETA, resumable cancel progress.
@@ -408,7 +408,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 ### 9. Agent-Safe Operator Access
 **Problem.** AI coding agents increasingly operate production queues. Competitors ship broad MCP tools (Trigger 142 tools, Hatchet local MCP, Inngest MCP webhook patching, Svix MCP). Broad API keys give agents destructive power: a prompt-injected agent can replay 10k runs or cancel a queue. Teams need agent productivity with human-grade guardrails.
 
-**Why competitors lack it / defensibility.** Cadelora has `tb.rpc_operator_grants` — tokens ≤2 minutes bound to `action` + `canonical_command_sha256` — plus step-up UV, break-glass read-only, scoped API keys, and immutable audit. Wrapping MCP in **propose → human approve → signed single-command grant** is a governance moat, not a feature race.
+**Why competitors lack it / defensibility.** Cadelora has `cadelora.rpc_operator_grants` — tokens ≤2 minutes bound to `action` + `canonical_command_sha256` — plus step-up UV, break-glass read-only, scoped API keys, and immutable audit. Wrapping MCP in **propose → human approve → signed single-command grant** is a governance moat, not a feature race.
 
 **Primitive mapping.** `rpc_operator_grants`, `canonical_cmd_sha256`, step-up UV, RBAC/scoped API keys, audit actor kinds, approval holds (#5), Outbox notifications.
 
@@ -433,7 +433,7 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 
 **Why competitors lack it / defensibility.** Monotonic `control_epoch` in every attempt/effect authorization is Cadelora-specific. `RotateControlEpoch` already requires owner + step-up MFA + reason ≥12 chars.
 
-**Primitive mapping.** `tb.installation_control.control_epoch`, `RotateControlEpoch`, reaper, worker session/bootstrap tokens, `tb.audit_events`, `support_breakglass_sessions` banner pattern.
+**Primitive mapping.** `cadelora.installation_control.control_epoch`, `RotateControlEpoch`, reaper, worker session/bootstrap tokens, `cadelora.audit_events`, `support_breakglass_sessions` banner pattern.
 
 **UI/UX surface.**
 - `/settings/operations` (or **Incident tools**, owner/admin): current epoch card (epoch ID, age, active leases by epoch, workers by epoch), **Quarantine worker** action (preview leases/grants revoked), **Rotate fence epoch** wizard: (1) Quiesce (pause dispatch/drain with scope) → (2) Rotate (impact preview: "14 active leases on epoch e-1 will be fenced; 3 workers must re-enroll"; typed confirm `ROTATE EPOCH` + step-up) → (3) Verify (stale `CompleteAttempt` rejections, workers re-enrolled, jobs re-queued, unknown effects surfaced) + receipt/audit link.
@@ -472,9 +472,9 @@ Each proposal follows the required template: **Problem · Why competitors lack i
 ### 12. Compliance Evidence Pack & Auditor Mode
 **Problem.** Enterprise buyers need SOC 2/DPA/access-review evidence; teams screenshot audit logs and configs. Competitors provide raw audit logs, not packaged evidence or auditor sessions.
 
-**Why competitors lack it / defensibility.** Cadelora has immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, retention + GDPR erasure dry-run, status/uptime, and `tb_audit_ro`. Packaging these is aggregation, not new infrastructure.
+**Why competitors lack it / defensibility.** Cadelora has immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, retention + GDPR erasure dry-run, status/uptime, and `cadelora_audit_ro`. Packaging these is aggregation, not new infrastructure.
 
-**Primitive mapping.** `tb.audit_events`, `tb.operator_audit_events`, break-glass sessions, SSO connections, RBAC, retention/erasure, status/SLA, invoices/usage.
+**Primitive mapping.** `cadelora.audit_events`, `cadelora.operator_audit_events`, break-glass sessions, SSO connections, RBAC, retention/erasure, status/SLA, invoices/usage.
 
 **UI/UX surface.** `/settings/compliance`: control cards (Access · Change · Execution integrity · Data protection · Availability · Billing) with "Evidence available / Action needed"; date range; **Generate evidence pack** (async progress → signed manifest + PDF/JSON zip); **Auditor sessions** table (create time-boxed read-only session, max 7d, scope, revocable, watermarked, dual-logged); **Access review** table (members, roles, last active, SSO, API keys, agent identities); subprocessors + DPA acceptance history; retention/erasure log.
 

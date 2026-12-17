@@ -142,7 +142,7 @@ const mock = (o, modeClass) => `
     <div class="chrome" style="color:var(--ink)"><strong>${o.name}</strong><span style="color:var(--ink3)">${o.mode} · <a class="src" href="${o.link}" target="_blank" rel="noopener">${o.link.replace("https://","")}</a></span></div>
     <div class="inner" style="background:var(--page);color:var(--ink)">
       <div class="frame">
-        <aside class="rail"><div class="brand">taskbrae</div>
+        <aside class="rail"><div class="brand">cadelora</div>
           <a class="on"><span>Jobs</span><i>128</i></a><a><span>Dead letters</span><i>12</i></a><a><span>Queues</span><i>6</i></a><a><span>Workers</span><i>14</i></a><a><span>Schedules</span><i>9</i></a><a><span>Billing</span></a><a><span>Audit</span></a>
         </aside>
         <div class="main">

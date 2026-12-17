@@ -10,12 +10,12 @@
 
 **Both Archil uses are now committed.** This section supersedes the earlier "P2 / opt-in" framing in §1, §8, §9, §10, and §13.
 
-1. **Committed use #1 — artifact storage backend (P0):** unchanged. One Archil disk per org/tenant behind `internal/artifacts`, selected by `TASKBRAE_ARTIFACT_BACKEND=minio|s3|archil` (MinIO default for standalone boot); SHA-256, 10 MiB cap, staging GC, retention, GDPR erasure cascade, and no-raw-URL invariant preserved. Postgres remains authoritative.
-2. **Committed use #2 — isolated sandboxes/VMs, default-on metered paid add-on:** sandboxes are **enabled by default for every workspace**, not feature-flagged off and not strictly opt-in P2. Config default is `ARCHIL_SANDBOXES_ENABLED=true`; any workspace can create/run an isolated VM when needed — short-lived `disk.exec` (`<=5 min`) or persistent Firecracker VM (`<=24h`, pause/resume/stop/delete, default 30 min idle auto-pause). Workspace admins can restrict/disable via `tb.sandbox_policies` (Settings → Sandbox policy, CD-173); plans clamp size/concurrency/allowance. **Default-on does NOT mean unlimited free usage.** Local boot still works without Archil credentials: `/status` reports `archil.sandboxes=not_configured` and sandbox calls return `503 SANDBOX_BACKEND_NOT_CONFIGURED`.
-3. **Pricing/metering (Developer plan rates; verify actual Archil plan via `GET /api/billing/subscription`):** Archil Developer is a `$10/mo` minimum (usage counts toward minimum; Team `$500/mo` minimum; no published "Pro" tier). Archil COGS: `$0.05/1,000` `disk.exec` calls, `$0.055/vCPU-hr` + `$0.020/GiB-hr` sandbox compute (`$0.095/hr` at 1 vCPU/2 GiB), `$0.20/GiB-mo` active + `$0.025/GB-mo` archive storage, `$0.07/GB` egress. **Cadelora add-on customer rates (~2.5x COGS):** `$0.14/vCPU-hr + $0.05/GiB-hr` (`$0.24/hr` default 1 vCPU/2 GiB; `$0.48/hr` 2 vCPU/4 GiB), `$0.25/1,000` `disk.exec` calls, `$0.50/GiB-mo` sandbox/workspace storage, `$0.15/GB` egress. **Included monthly allowances:** Free `30 min` default-size + `250` exec calls, **hard-stopped** (no paid overage); Pro `2 hr` + `2,500` calls; Team `10 hr` + `25,000` calls; Enterprise custom. Overage bills as Stripe metered add-on SKU `sandbox_usage_addon`. Every start/run/resume returns a **server-computed cost preview** (rate breakdown, max cost, allowance/budget remaining, auto-pause/auto-stop) before confirmation; `QuotaGuard` + workspace/org budgets + concurrency caps block before billable compute; mid-run budget hit auto-pauses/stops; 70/85/95% + anomaly alerts; stop/pause/delete and usage visibility are Never-Paywall.
-4. **AI/MCP tool access:** external clients (ChatGPT, Claude, Codex, Cursor, Gemini, custom agents via MCP/REST) can invoke sandbox tools once granted scopes at OAuth consent/PAT creation; the in-app assistant **Ask Cadelora** uses the same registry with console-session auth. Tools: `list_sandboxes`, `create_sandbox`, `run_in_sandbox`, `get_sandbox`, `pause_sandbox`, `resume_sandbox`, `stop_sandbox`, `delete_sandbox`, `upload_sandbox_file`, `list_sandbox_files` (v2 adds download/streaming/fork). Scopes: `sandbox:read`, `sandbox:write`, `sandbox:run`. Risk classes: `costly` for `create_sandbox`/`run_in_sandbox`/`resume_sandbox`, `destructive` for `delete_sandbox` (always confirmed), `additive` for pause/stop/upload. Policy modes `read_only|standard|strict|trusted` (default `standard`): costly tools require cost-preview confirmation in `standard`/`strict`; `trusted` auto-executes only when estimate `<= auto_approve_max_cost_minor` and within budget; `dry_run` previews only. Per-token/per-org rate limits, concurrency caps, `QuotaGuard`, audit (`ai.tool.*` + `sandbox.*`, estimate vs actual cost, no output/secrets).
-5. **Security/isolation:** Firecracker microVM per sandbox; one org/tenant per sandbox; only own workspace/scratch disk mounted; egress deny-by-default + allowlist; credential brokering (`transform.headers`) and `forward_url` gateway, secrets never in env/files/output; `ARCHIL_API_KEY` only in `il-api`/`il-admin`; `il-worker` gets only short-lived scoped runtime tokens/mounts for job-bound sandboxes; Postgres (`tb.sandboxes`, `tb.sandbox_policies`, `tb.sandbox_commands`, `tb.sandbox_files`, `tb.usage_events`) authoritative; delete removes root disk; erasure cascade deletes sandboxes/disks.
-6. **Adjusted cost guardrails (because sandboxes are default-on):** small included allowances + metered overage at ~2.5x Archil COGS (never absorb persistent sandboxes into Pro worker-minute pricing); default idle auto-pause 30 min and hard 24h ceiling; prefer `disk.exec` for `<=5 min` steps; cost preview before every start; budgets + `QuotaGuard` + concurrency caps; mid-run auto-pause/stop; monitor `tb.usage_events` vs Archil `/api/billing/usage`; co-locate compute/storage in `aws-us-east-1`/`aws-us-west-2`/`aws-eu-west-1`; prefer BYOB for plain artifact retention; reconcile COGS/margin in Chapter 80.
+1. **Committed use #1 — artifact storage backend (P0):** unchanged. One Archil disk per org/tenant behind `internal/artifacts`, selected by `CADELORA_ARTIFACT_BACKEND=minio|s3|archil` (MinIO default for standalone boot); SHA-256, 10 MiB cap, staging GC, retention, GDPR erasure cascade, and no-raw-URL invariant preserved. Postgres remains authoritative.
+2. **Committed use #2 — isolated sandboxes/VMs, default-on metered paid add-on:** sandboxes are **enabled by default for every workspace**, not feature-flagged off and not strictly opt-in P2. Config default is `ARCHIL_SANDBOXES_ENABLED=true`; any workspace can create/run an isolated VM when needed — short-lived `disk.exec` (`<=5 min`) or persistent Firecracker VM (`<=24h`, pause/resume/stop/delete, default 30 min idle auto-pause). Workspace admins can restrict/disable via `cadelora.sandbox_policies` (Settings → Sandbox policy, CD-173); plans clamp size/concurrency/allowance. **Default-on does NOT mean unlimited free usage.** Local boot still works without Archil credentials: `/status` reports `archil.sandboxes=not_configured` and sandbox calls return `503 SANDBOX_BACKEND_NOT_CONFIGURED`.
+3. **Pricing/metering (Developer plan rates; verify actual Archil plan via `GET /api/billing/subscription`):** Archil Developer is a `$10/mo` minimum (usage counts toward minimum; Team `$500/mo` minimum; no published "Pro" tier). Archil COGS: `$0.05/1,000` `disk.exec` calls, `$0.055/vCPU-hr` + `$0.020/GiB-hr` sandbox compute (`$0.095/hr` at 1 vCPU/2 GiB), `$0.20/GiB-mo` active + `$0.025/GB-mo` archive storage, `$0.07/GB` egress. **Cadelora add-on customer rates (~2.5x COGS):** `$0.14/vCPU-hr + $0.05/GiB-hr` (`$0.24/hr` default 1 vCPU/2 GiB; `$0.48/hr` 2 vCPU/4 GiB), `$0.25/1,000` `disk.exec` calls, `$0.50/GiB-mo` sandbox/workspace storage, `$0.15/GB` egress. **Included monthly allowances:** Free `30 min` default-size + `250` exec calls, **hard-stopped** (no paid overage); Pro `2 hr` + `2,500` calls; Team `10 hr` + `25,000` calls; Enterprise custom. Overage bills as Stripe metered add-on SKU `sandbox_usage_addon`. Every start/run/resume returns a **server-computed cost preview** (rate breakdown, max cost, allowance/budget remaining, auto-pause/auto-stop) before confirmation; `RunBudget` + workspace/org budgets + concurrency caps block before billable compute; mid-run budget hit auto-pauses/stops; 70/85/95% + anomaly alerts; stop/pause/delete and usage visibility are Never-Paywall.
+4. **AI/MCP tool access:** external clients (ChatGPT, Claude, Codex, Cursor, Gemini, custom agents via MCP/REST) can invoke sandbox tools once granted scopes at OAuth consent/PAT creation; the in-app assistant **Ask Cadelora** uses the same registry with console-session auth. Tools: `list_sandboxes`, `create_sandbox`, `run_in_sandbox`, `get_sandbox`, `pause_sandbox`, `resume_sandbox`, `stop_sandbox`, `delete_sandbox`, `upload_sandbox_file`, `list_sandbox_files` (v2 adds download/streaming/fork). Scopes: `sandbox:read`, `sandbox:write`, `sandbox:run`. Risk classes: `costly` for `create_sandbox`/`run_in_sandbox`/`resume_sandbox`, `destructive` for `delete_sandbox` (always confirmed), `additive` for pause/stop/upload. Policy modes `read_only|standard|strict|trusted` (default `standard`): costly tools require cost-preview confirmation in `standard`/`strict`; `trusted` auto-executes only when estimate `<= auto_approve_max_cost_minor` and within budget; `dry_run` previews only. Per-token/per-org rate limits, concurrency caps, `RunBudget`, audit (`ai.tool.*` + `sandbox.*`, estimate vs actual cost, no output/secrets).
+5. **Security/isolation:** Firecracker microVM per sandbox; one org/tenant per sandbox; only own workspace/scratch disk mounted; egress deny-by-default + allowlist; credential brokering (`transform.headers`) and `forward_url` gateway, secrets never in env/files/output; `ARCHIL_API_KEY` only in `cadelora-api`/`cadelora-admin`; `cadelora-worker` gets only short-lived scoped runtime tokens/mounts for job-bound sandboxes; Postgres (`cadelora.sandboxes`, `cadelora.sandbox_policies`, `cadelora.sandbox_commands`, `cadelora.sandbox_files`, `cadelora.usage_events`) authoritative; delete removes root disk; erasure cascade deletes sandboxes/disks.
+6. **Adjusted cost guardrails (because sandboxes are default-on):** small included allowances + metered overage at ~2.5x Archil COGS (never absorb persistent sandboxes into Pro worker-minute pricing); default idle auto-pause 30 min and hard 24h ceiling; prefer `disk.exec` for `<=5 min` steps; cost preview before every start; budgets + `RunBudget` + concurrency caps; mid-run auto-pause/stop; monitor `cadelora.usage_events` vs Archil `/api/billing/usage`; co-locate compute/storage in `aws-us-east-1`/`aws-us-west-2`/`aws-eu-west-1`; prefer BYOB for plain artifact retention; reconcile COGS/margin in Chapter 80.
 
 **Superseded wording:** wherever later sections say sandboxes are "opt-in", "P2", "paid add-on/Enterprise only", or "feature-flagged", read **default-on metered paid add-on** as defined above. The detailed product contract is in `chapters/77-archil-artifact-storage.md`; tool schemas are in `chapters/76-llm-mcp-integration.md` §4.4 and `chapters/79-in-app-ai-assistant.md` §3.4; screens are CD-168..173 in `research/98-cadelora-screen-index.md`.
 
@@ -31,34 +31,34 @@
 4. **Disk services / apps** — preset single-disk services (PostgreSQL, Redis, HTTP file server, ClickHouse, Meilisearch, Qdrant) and "apps" such as managed Postgres, billed like sandboxes while active and pausing when idle.
 5. **Checkpoints, branches, workspaces, git hosting (beta), CI runners (beta), desktops** — copy-on-write snapshots/branches (~13 ms / ~33 ms), multi-disk workspaces, git repos on disks, ephemeral GitHub Actions runners.
 
-**What Archil is not:** It is not a distributed job scheduler, queue, workflow engine, or a replacement for Cadelora's authoritative PostgreSQL 18 lease/fencing/billing state machine, Redis `QuotaGuard`, or NATS JetStream. Its own docs recommend PostgreSQL for task claims/locks and describe disk services as app templates, not HA control-plane databases.
+**What Archil is not:** It is not a distributed job scheduler, queue, workflow engine, or a replacement for Cadelora's authoritative PostgreSQL 18 lease/fencing/billing state machine, Redis `RunBudget`, or NATS JetStream. Its own docs recommend PostgreSQL for task claims/locks and describe disk services as app templates, not HA control-plane databases.
 
 **Best integration path for Cadelora (ranked):**
 
 | Priority | Integration | Why |
 |---|---|---|
-| **P0** | **Artifact / large-payload storage backend** behind `internal/artifacts` (Archil disk per org/tenant, accessed over Archil's S3 API from `il-api`) | Directly maps to existing `tb.artifacts` upload-intent → SHA-256 verify → `ready` flow; strongly consistent read-after-write; per-disk credential isolation matches Cadelora's tenant model; small surface area, feature-flag rollback to MinIO/S3 |
+| **P0** | **Artifact / large-payload storage backend** behind `internal/artifacts` (Archil disk per org/tenant, accessed over Archil's S3 API from `cadelora-api`) | Directly maps to existing `cadelora.artifacts` upload-intent → SHA-256 verify → `ready` flow; strongly consistent read-after-write; per-disk credential isolation matches Cadelora's tenant model; small surface area, feature-flag rollback to MinIO/S3 |
 | **P1** | **Per-job/per-tenant durable workspaces + checkpoints/branches per attempt** | New product capability for AI/compute ICPs: retry attempts branch from a pre-attempt checkpoint instead of re-running from scratch; backend and workers share the same files via S3 API + mount/exec |
-| **P0/P1 — committed, default-on (superseded from P2/opt-in by 2026-12-17 decision)** | **Isolated sandboxes/VMs** via `disk.exec` (short ≤5 min steps) or persistent Firecracker sandboxes (≤24h, pause/resume/stop/delete), with egress firewall + credential brokering, default-on (`ARCHIL_SANDBOXES_ENABLED=true`), metered paid add-on above included allowance, cost preview, budgets, `QuotaGuard`, AI/MCP + Ask Cadelora tools | Committed second use of Archil. Lets any workspace run untrusted/AI-generated code without building Firecracker orchestration; fencing, retries, QuotaGuard, cost caps, confirmation, and effect evidence stay in Cadelora; never unlimited free compute |
+| **P0/P1 — committed, default-on (superseded from P2/opt-in by 2026-12-17 decision)** | **Isolated sandboxes/VMs** via `disk.exec` (short ≤5 min steps) or persistent Firecracker sandboxes (≤24h, pause/resume/stop/delete), with egress firewall + credential brokering, default-on (`ARCHIL_SANDBOXES_ENABLED=true`), metered paid add-on above included allowance, cost preview, budgets, `RunBudget`, AI/MCP + Ask Cadelora tools | Committed second use of Archil. Lets any workspace run untrusted/AI-generated code without building Firecracker orchestration; fencing, retries, RunBudget, cost caps, confirmation, and effect evidence stay in Cadelora; never unlimited free compute |
 | **Not recommended** | Replacing PostgreSQL 18, Redis 7, NATS, or primary queues; using disk services as control-plane DB/Redis; using branches as a tenant security boundary | Violates Cadelora invariants (`FORCE RLS` 5-role isolation, zero-DB-credential workers, standalone boot) and Archil's own guidance |
 
-**MVP steps (short version):** verify plan/key/region → create a disk → exercise S3 API with AWS SDK for Go v2 (path-style + `when_required` checksums) → exercise `disk.exec` and a Firecracker sandbox with deny-all egress → wrap in a `internal/artifacts` adapter behind `TASKBRAE_ARTIFACT_BACKEND=archil` → dual-write/shadow artifacts → add per-org disk provisioning + GDPR disk deletion → measure latency/cost and decide BYOB vs managed. Full steps/commands in §9.
+**MVP steps (short version):** verify plan/key/region → create a disk → exercise S3 API with AWS SDK for Go v2 (path-style + `when_required` checksums) → exercise `disk.exec` and a Firecracker sandbox with deny-all egress → wrap in a `internal/artifacts` adapter behind `CADELORA_ARTIFACT_BACKEND=archil` → dual-write/shadow artifacts → add per-org disk provisioning + GDPR disk deletion → measure latency/cost and decide BYOB vs managed. Full steps/commands in §9.
 
 ---
 
 ## 2. Cadelora stack context (what we are integrating with)
 
-From `ARCHITECTURE.md`, `START_TODAY.md`, `BOOK_INTRO.md`, `research/98-cadelora-screen-index.md`, and blueprint chapters 20, 32, 36, 42, 61, 63, 73, 80, 81, 85 (blueprint binaries are named `taskbrae-*`; product name in console/design is Cadelora, and the task brief refers to the Go services as `il-api`/`il-scheduler`/`il-worker`/`il-admin`):
+From `ARCHITECTURE.md`, `START_TODAY.md`, `BOOK_INTRO.md`, `research/98-cadelora-screen-index.md`, and blueprint chapters 20, 32, 36, 42, 61, 63, 73, 80, 81, 85 (blueprint binaries are named `cadelora-*`; product name in console/design is Cadelora, and the task brief refers to the Go services as `cadelora-api`/`cadelora-scheduler`/`cadelora-worker`/`cadelora-admin`):
 
-- **Go services:** `il-api` (HTTP `:8090`, gRPC `:18090`, auth/SSO, Stripe, `QuotaGuard`, worker control), `il-scheduler` (delayed promotion, recurrence, batch cancel, lease reaper, Stripe reconciler, NATS outbox publisher), `il-worker` (pull assignments over gRPC, **zero DB DSN**, executes handlers, reports effect evidence), `il-admin` (migrations, `control_epoch` rotation, projection repair, GDPR erasure CLI).
-- **Data/infra:** PostgreSQL 18 (`tb` schema, 5 non-superuser `NOBYPASSRLS` roles, `FORCE ROW LEVEL SECURITY`, `org_id` scoping), Redis 7 (atomic `QuotaGuard` counters + revocation), NATS JetStream (transactional outbox), MinIO locally / Amazon S3 in prod (bounded artifacts, 10 MiB default ceiling, 64 KiB inline threshold), Stripe + `stripe-mock`, Mailpit/SES, OTel, effect-sink.
+- **Go services:** `cadelora-api` (HTTP `:8090`, gRPC `:18090`, auth/SSO, Stripe, `RunBudget`, worker control), `cadelora-scheduler` (delayed promotion, recurrence, batch cancel, lease reaper, Stripe reconciler, NATS outbox publisher), `cadelora-worker` (pull assignments over gRPC, **zero DB DSN**, executes handlers, reports effect evidence), `cadelora-admin` (migrations, `control_epoch` rotation, projection repair, GDPR erasure CLI).
+- **Data/infra:** PostgreSQL 18 (`tb` schema, 5 non-superuser `NOBYPASSRLS` roles, `FORCE ROW LEVEL SECURITY`, `org_id` scoping), Redis 7 (atomic `RunBudget` counters + revocation), NATS JetStream (transactional outbox), MinIO locally / Amazon S3 in prod (bounded artifacts, 10 MiB default ceiling, 64 KiB inline threshold), Stripe + `stripe-mock`, Mailpit/SES, OTel, effect-sink.
 - **Artifact model (`ch. 32`, `ch. 63`, `ch. 36`, `ch. 85`):**
-  - `tb.artifacts` rows have `artifact_id`, `org_id`, `tenant_id`, `job_id`, `attempt_id`, `object_key` (server-generated `artifacts/{org_id}/{artifact_id}`), `media_type`, `declared_sha256`, `verified_sha256`, `byte_count <= 10 MiB`, `state` (`staging → ready → tombstoned/purged`), `retain_until`.
-  - Endpoints: `POST /api/v1/tenants/{tid}/artifacts/upload-intents`, `PUT .../artifacts/{aid}/content`, `GET .../artifacts/{aid}/content`. **Zero raw bucket URLs leak**; downloads stream through `il-api` after org/tenant authorization + SHA-256 verification.
-  - Staging intents older than 15 minutes are tombstoned/deleted by `il-scheduler`; GDPR erasure lists/hard-deletes every object under `artifacts/{org_id}/` and marks rows `purged`.
+  - `cadelora.artifacts` rows have `artifact_id`, `org_id`, `tenant_id`, `job_id`, `attempt_id`, `object_key` (server-generated `artifacts/{org_id}/{artifact_id}`), `media_type`, `declared_sha256`, `verified_sha256`, `byte_count <= 10 MiB`, `state` (`staging → ready → tombstoned/purged`), `retain_until`.
+  - Endpoints: `POST /api/v1/tenants/{tid}/artifacts/upload-intents`, `PUT .../artifacts/{aid}/content`, `GET .../artifacts/{aid}/content`. **Zero raw bucket URLs leak**; downloads stream through `cadelora-api` after org/tenant authorization + SHA-256 verification.
+  - Staging intents older than 15 minutes are tombstoned/deleted by `cadelora-scheduler`; GDPR erasure lists/hard-deletes every object under `artifacts/{org_id}/` and marks rows `purged`.
 - **Worker isolation:** workers never receive PG DSN/Redis/Stripe keys; they only speak `WorkerService` gRPC with Ed25519 session handshake + `fencing_token`; K8s NetworkPolicy blocks workers from RDS/Redis/IMDS.
 - **Product/ICP:** durable execution, scheduling, batches, fenced workers, multi-tenant SaaS with `Free/Pro/Team/Enterprise`; AI & compute pipeline builders are an explicit ICP (`BOOK_INTRO.md`).
-- **Local boot invariant:** `requires_days: []`, single `infra/compose.yaml` with zero external network prerequisites. Artifact storage remains behind `TASKBRAE_ARTIFACT_BACKEND=minio|s3|archil`; sandboxes are default-on (`ARCHIL_SANDBOXES_ENABLED=true`) but must degrade gracefully when Archil credentials are absent (`archil.sandboxes=not_configured`, `503 SANDBOX_BACKEND_NOT_CONFIGURED`) so local standalone boot still works without an Archil account.
+- **Local boot invariant:** `requires_days: []`, single `infra/compose.yaml` with zero external network prerequisites. Artifact storage remains behind `CADELORA_ARTIFACT_BACKEND=minio|s3|archil`; sandboxes are default-on (`ARCHIL_SANDBOXES_ENABLED=true`) but must degrade gracefully when Archil credentials are absent (`archil.sandboxes=not_configured`, `503 SANDBOX_BACKEND_NOT_CONFIGURED`) so local standalone boot still works without an Archil account.
 
 **Implication:** Archil fits Cadelora best as an **optional storage + compute execution backend**, not a new hard runtime dependency. Keep MinIO/S3 as the default/local backend and add Archil as a pluggable backend.
 
@@ -166,11 +166,11 @@ Use the returned plan + limits as source of truth. If the console labels a plan 
 ```mermaid
 flowchart LR
   subgraph "Cadelora Control Plane (unchanged authority)"
-    API["il-api :8090 / gRPC :18090<br/>artifact endpoints, QuotaGuard"]
-    SCH["il-scheduler<br/>staging GC, branch/disk GC"]
-    ADMIN["il-admin<br/>migrations, GDPR erasure, reconcile"]
-    PG[("PostgreSQL 18 tb schema<br/>tb.artifacts + archil_disk_id")]
-    REDIS[("Redis 7<br/>QuotaGuard counters")]
+    API["cadelora-api :8090 / gRPC :18090<br/>artifact endpoints, RunBudget"]
+    SCH["cadelora-scheduler<br/>staging GC, branch/disk GC"]
+    ADMIN["cadelora-admin<br/>migrations, GDPR erasure, reconcile"]
+    PG[("PostgreSQL 18 tb schema<br/>cadelora.artifacts + archil_disk_id")]
+    REDIS[("Redis 7<br/>RunBudget counters")]
     NATS["NATS JetStream"]
     MINIO[("MinIO / S3<br/>default artifact backend")]
     API --> PG
@@ -181,7 +181,7 @@ flowchart LR
   end
 
   subgraph "Cadelora Execution"
-    W["il-worker<br/>zero DB DSN, fencing_token"]
+    W["cadelora-worker<br/>zero DB DSN, fencing_token"]
     W -->|"gRPC WorkerService"| API
   end
 
@@ -201,17 +201,17 @@ flowchart LR
   API -->|"Provision disk / creds / share URL / status"| CP
   ADMIN -->|"Create/Delete disk, backfill"| CP
   SCH -->|"GC staging objects, branches"| S3
-  API -->|"Sandbox service: create/exec/pause/resume/stop/delete<br/>cost preview + QuotaGuard + metering"| CP
+  API -->|"Sandbox service: create/exec/pause/resume/stop/delete<br/>cost preview + RunBudget + metering"| CP
   W -.->|"job-bound sandbox only:<br/>short-lived scoped runtime token"| CP
   SBX -.->|"deny-by-default egress +<br/>credential brokering"| EXT["Approved external APIs"]
 ```
 
 **Design principles:**
-1. **PostgreSQL remains the source of truth** for `tb.artifacts`, org/tenant mapping, disk IDs, states, retention, and erasure receipts. Archil stores bytes (and optionally workspaces), never lease/queue/billing authority.
+1. **PostgreSQL remains the source of truth** for `cadelora.artifacts`, org/tenant mapping, disk IDs, states, retention, and erasure receipts. Archil stores bytes (and optionally workspaces), never lease/queue/billing authority.
 2. **Disk per org (or per tenant where stronger isolation is sold)** — credentials are disk-scoped; never share one disk across untrusted orgs; never treat a branch as a security boundary.
-3. **Only `il-api`/`il-admin` hold `ARCHIL_API_KEY`** (control plane). `il-worker`, console, and sandboxes never receive it. Workers get scoped disk tokens/mounts or short-lived sandbox runtime tokens only for job-bound sandboxes.
-4. **Preserve Cadelora's zero-raw-bucket-URL invariant:** browser downloads continue to stream through `il-api` after auth + SHA-256 verification, or (if product wants direct links) mint a short-TTL Archil **share URL** only after authorization and audit-log it. Never return disk S3 credentials to the browser.
-5. **Feature flag + adapter:** `TASKBRAE_ARTIFACT_BACKEND=minio|s3|archil`; local compose keeps MinIO default so standalone boot still works with no external account.
+3. **Only `cadelora-api`/`cadelora-admin` hold `ARCHIL_API_KEY`** (control plane). `cadelora-worker`, console, and sandboxes never receive it. Workers get scoped disk tokens/mounts or short-lived sandbox runtime tokens only for job-bound sandboxes.
+4. **Preserve Cadelora's zero-raw-bucket-URL invariant:** browser downloads continue to stream through `cadelora-api` after auth + SHA-256 verification, or (if product wants direct links) mint a short-TTL Archil **share URL** only after authorization and audit-log it. Never return disk S3 credentials to the browser.
+5. **Feature flag + adapter:** `CADELORA_ARTIFACT_BACKEND=minio|s3|archil`; local compose keeps MinIO default so standalone boot still works with no external account.
 
 ---
 
@@ -219,18 +219,18 @@ flowchart LR
 
 | Component | Change | Phase |
 |---|---|---|
-| `internal/artifacts/` | New `archil_store.go` implementing the existing artifact store interface (`PutStaging`, `Get`, `Delete`, `DeletePrefix`, `Head`, `List`) using AWS SDK for Go v2 against Archil S3 API; key builder stays `artifacts/{org_id}/{artifact_id}`; keep SHA-256 verification in `il-api`; add `archil_control.go` REST client (create/get/delete disk, add/remove S3 user, share URL, billing usage). | P0 |
-| `internal/application/artifact.go` | Backend selection from org config; upload-intent → stream to Archil disk → verify SHA-256 → `ready`; staging timeout deletion calls backend; download streams from Archil via `il-api`. | P0 |
-| `internal/application/gdpr_erasure.go` | Add `archil_disk_deleted` / `archil_objects_deleted` to receipt; revoke disk users then delete managed disk (or delete prefix + stop sync for BYOB); mark `tb.artifacts` purged. Update `tb.erasure_requests` check constraint if states enumerated (`ch. 36`). | P0 |
-| `internal/domain` + migration `00xx_archil_storage.sql` | `tb.orgs`/`tb.tenants`: `archil_disk_id`, `archil_region`, `archil_disk_state`; optional `tb.storage_bindings` (org/tenant, backend, disk_id, region, key_prefix, credential_secret_ref, created_at); `tb.artifacts.backend` default `'minio'`. Never store raw secrets in PG — store KMS/Secrets Manager reference or encrypted envelope. | P0 |
-| `cmd/taskbrae-api` | Config/env parsing, startup health probe (`GET /api/disks/{id}` or S3 `HeadBucket`) when enabled, `/status` component `archil`, error mapping (429/503 → retry/backoff; uniform 404 to clients). | P0 |
-| `cmd/taskbrae-scheduler` | Reuse staging-timeout sweep; add Archil disk/branch GC loop (delete expired branches/checkpoints, tombstoned objects) and reconcile loop. | P0/P1 |
-| `cmd/taskbrae-admin` | `provision-archil-disk --org-id`, `backfill-artifacts --from minio --to archil --dry-run`, `reconcile-artifacts` (extend existing PITR reconcile), `erasure --org`. | P0 |
-| `cmd/taskbrae-worker` | P0: no change. P1: optional helper to mount/checkout disk or read/write via S3 API using per-attempt scoped credentials. Sandboxes (committed default-on): `archil-exec` handler type dispatching `POST /api/disks/{id}/exec` or sandbox create/exec; map result to `CompleteAttempt` with effect evidence; enforce 5-min chunking/24h session semantics; never bypass `QuotaGuard`/fencing; worker gets only short-lived scoped runtime token, never `ARCHIL_API_KEY`. | P1 + sandbox |
-| `internal/artifacts` + DB (workspaces) | New `tb.workspaces`/`tb.workspace_branches` (job_id, attempt_id, disk_id, branch, checkpoint, state); attempt start creates branch from pre-attempt checkpoint; success can promote/merge logically; failure keeps branch for debugging; scheduler GCs. | P1 |
+| `internal/artifacts/` | New `archil_store.go` implementing the existing artifact store interface (`PutStaging`, `Get`, `Delete`, `DeletePrefix`, `Head`, `List`) using AWS SDK for Go v2 against Archil S3 API; key builder stays `artifacts/{org_id}/{artifact_id}`; keep SHA-256 verification in `cadelora-api`; add `archil_control.go` REST client (create/get/delete disk, add/remove S3 user, share URL, billing usage). | P0 |
+| `internal/application/artifact.go` | Backend selection from org config; upload-intent → stream to Archil disk → verify SHA-256 → `ready`; staging timeout deletion calls backend; download streams from Archil via `cadelora-api`. | P0 |
+| `internal/application/gdpr_erasure.go` | Add `archil_disk_deleted` / `archil_objects_deleted` to receipt; revoke disk users then delete managed disk (or delete prefix + stop sync for BYOB); mark `cadelora.artifacts` purged. Update `cadelora.erasure_requests` check constraint if states enumerated (`ch. 36`). | P0 |
+| `internal/domain` + migration `00xx_archil_storage.sql` | `cadelora.orgs`/`cadelora.tenants`: `archil_disk_id`, `archil_region`, `archil_disk_state`; optional `cadelora.storage_bindings` (org/tenant, backend, disk_id, region, key_prefix, credential_secret_ref, created_at); `cadelora.artifacts.backend` default `'minio'`. Never store raw secrets in PG — store KMS/Secrets Manager reference or encrypted envelope. | P0 |
+| `cmd/cadelora-api` | Config/env parsing, startup health probe (`GET /api/disks/{id}` or S3 `HeadBucket`) when enabled, `/status` component `archil`, error mapping (429/503 → retry/backoff; uniform 404 to clients). | P0 |
+| `cmd/cadelora-scheduler` | Reuse staging-timeout sweep; add Archil disk/branch GC loop (delete expired branches/checkpoints, tombstoned objects) and reconcile loop. | P0/P1 |
+| `cmd/cadelora-admin` | `provision-archil-disk --org-id`, `backfill-artifacts --from minio --to archil --dry-run`, `reconcile-artifacts` (extend existing PITR reconcile), `erasure --org`. | P0 |
+| `cmd/cadelora-worker` | P0: no change. P1: optional helper to mount/checkout disk or read/write via S3 API using per-attempt scoped credentials. Sandboxes (committed default-on): `archil-exec` handler type dispatching `POST /api/disks/{id}/exec` or sandbox create/exec; map result to `CompleteAttempt` with effect evidence; enforce 5-min chunking/24h session semantics; never bypass `RunBudget`/fencing; worker gets only short-lived scoped runtime token, never `ARCHIL_API_KEY`. | P1 + sandbox |
+| `internal/artifacts` + DB (workspaces) | New `cadelora.workspaces`/`cadelora.workspace_branches` (job_id, attempt_id, disk_id, branch, checkpoint, state); attempt start creates branch from pre-attempt checkpoint; success can promote/merge logically; failure keeps branch for debugging; scheduler GCs. | P1 |
 | `infra/compose.yaml` / `.env.example` | Add optional Archil env vars (all blank/disabled by default). Keep MinIO service unchanged for standalone boot. | P0 |
 | `infra/terraform/` | Add `archil-data/archil` Terraform provider (API key via env/secret) for baseline disks/tokens if desired; EKS: optionally install CSI driver Helm chart + IAM role for node mounts (only if mounting into pods; S3 API path needs no FUSE/CAP_SYS_ADMIN). | P1 |
-| `infra/kubernetes/` | If mounting disks into `il-worker` pods: CSI driver requires `/dev/fuse` + privileges, external DNS, and either IAM role or per-disk token secret. This conflicts with `restricted` PSS unless scoped to dedicated node pool — prefer S3 API / `disk.exec` for control-plane services. | P1 (optional) |
+| `infra/kubernetes/` | If mounting disks into `cadelora-worker` pods: CSI driver requires `/dev/fuse` + privileges, external DNS, and either IAM role or per-disk token secret. This conflicts with `restricted` PSS unless scoped to dedicated node pool — prefer S3 API / `disk.exec` for control-plane services. | P1 (optional) |
 | `apps/console` | Artifacts tab: show storage backend/region/retention, optional "copy share link" (short TTL, audited); settings show Archil connection status/usage; keep 8-state matrix. | P0/P1 |
 | `GET /status` + OTel | Add `archil` health/latency/error metrics; Archil billing usage polled into OTel metrics; alerts on 429/5xx/egress. | P0 |
 | Docs/runbooks (`ch. 84`) | Runbook: Archil outage fallback to MinIO/S3, rotate API key, revoke disk token/S3 creds, disk full/429, erasure verification. | P0 |
@@ -242,14 +242,14 @@ flowchart LR
 ### 7.1 Environment variables (backend only)
 
 ```bash
-# Core Archil config (il-api / il-admin only)
+# Core Archil config (cadelora-api / cadelora-admin only)
 ARCHIL_API_KEY=key-...                 # control-plane key, org+region scoped; secret manager only
 ARCHIL_REGION=aws-us-east-1            # aws-us-east-1 | aws-us-west-2 | aws-eu-west-1 | gcp-us-central1
 ARCHIL_CONTROL_ENDPOINT=https://control.green.us-east-1.aws.prod.archil.com
 ARCHIL_S3_ENDPOINT=https://s3.green.us-east-1.aws.prod.archil.com
 
 # Cadelora feature flag / backend selection
-TASKBRAE_ARTIFACT_BACKEND=minio        # minio | s3 | archil (default minio for standalone boot)
+CADELORA_ARTIFACT_BACKEND=minio        # minio | s3 | archil (default minio for standalone boot)
 ARCHIL_ARTIFACT_KEY_PREFIX=artifacts   # keys remain artifacts/{org_id}/{artifact_id}
 
 # Runtime per-disk S3 creds (issued per org/tenant, TTL-bound; fetched from secrets manager/KMS, never in .env or argv)
@@ -267,7 +267,7 @@ ARCHIL_EXEC_MAX_DURATION_SECONDS=300
 ARCHIL_SANDBOX_DEFAULT_CONCURRENCY=5
 ARCHIL_SANDBOX_MAX_COST_MINOR_DEFAULT=1000
 
-# Mount / sandbox paths only (job-bound workers only; never on il-api)
+# Mount / sandbox paths only (job-bound workers only; never on cadelora-api)
 ARCHIL_MOUNT_TOKEN=...                 # or token_file=<root-only file>
 ARCHIL_DISK_TOKEN=...                  # TS SDK mount token
 ARCHIL_MAX_THROTTLE_WAIT=10            # seconds retrying sandbox capacity 429s
@@ -534,7 +534,7 @@ func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int, error) 
 
 Key S3 client requirements from Archil docs: **path-style addressing**, **request checksums `when_required`** (Archil returns `501 NotImplemented` for `STREAMING-*`/`aws-chunked` bodies; AWS CLI/boto3/JS v3/Go SDK v2 support this), multipart for >5 GiB, no `UploadPartCopy` (raise copy threshold or use `CopyObject` ≤5 GiB), only `ListObjectsV2`, bucket = disk ID, branch = `dsk-....<branch>`. ([S3 API docs](https://docs.archil.com/protocols/s3-api))
 
-### 7.4 TypeScript/Python SDK snippets (for `il-admin` tooling or PoC scripts)
+### 7.4 TypeScript/Python SDK snippets (for `cadelora-admin` tooling or PoC scripts)
 
 ```ts
 // Node 22.19+; npm install disk
@@ -543,7 +543,7 @@ import * as archil from "disk";
 const { disk, token } = await archil.createDisk({ name: `org-${orgId}` });
 // persist disk.id (dsk-...) with the org; `token` is one-time, store encrypted if needed
 
-const creds = await disk.createS3Credentials({ nickname: "il-api", ttl: "720h", readOnly: false });
+const creds = await disk.createS3Credentials({ nickname: "cadelora-api", ttl: "720h", readOnly: false });
 // store creds.s3AccessKeyId / creds.s3SecretKey in KMS/Secrets Manager
 
 // Per-attempt workspace branch (P1): checkpoint is created from a mounted disk
@@ -566,7 +566,7 @@ import archil
 
 result = archil.create_disk(name=f"org-{org_id}")
 disk = result.disk
-creds = disk.create_s3_credentials(nickname="il-api", ttl="720h", read_only=False)
+creds = disk.create_s3_credentials(nickname="cadelora-api", ttl="720h", read_only=False)
 sandbox = archil.create_sandbox(
     name=f"job-{job_id}",
     base_image="python:3.13",
@@ -619,16 +619,16 @@ sudo --preserve-env=ARCHIL_MOUNT_TOKEN archil mount myorg/cadelora-poc /mnt/arch
 
 ## 8. Credentials, multi-tenant isolation, and security design
 
-1. **API key custody:** `ARCHIL_API_KEY` lives only in `il-api`/`il-admin` runtime secrets (AWS Secrets Manager → K8s Secret, or External Secrets). Never in `il-worker`, console, browser, logs, argv, or `.env.example`. Extend `ScrubLogString` (`ch. 85`) to redact `key-` Archil API keys, disk tokens, S3 secret keys, and share-URL tokens.
-2. **One disk per org (or tenant):** provision on org creation/first artifact write; store `archil_disk_id`/region in `tb.storage_bindings` (or `tb.orgs`). Never share a disk across orgs; never rely on POSIX permissions or subdirectories as isolation; branches/checkpoints share parent credentials and are **not** a tenant boundary.
-3. **Per-disk runtime credentials:** `il-api` requests a disk-scoped S3 credential pair per org (TTL-bound, rotate via `AddDiskUser`/`RemoveUser`), or uses IAM role auth if running on AWS in the same region. Store secret in KMS-encrypted envelope/Secrets Manager; PG stores only the credential identifier/ref. For read-only console/export paths, issue `readOnly: true` creds or share URLs (≤7 days) instead.
-4. **Browser access:** keep Cadelora's "no raw bucket URLs" rule — stream artifact downloads through `il-api` (which can read Archil via S3 API using backend creds). If direct download links are desired, mint an Archil **share URL** after org/tenant auth, log an audit event, and cap TTL (minutes–hours). Presigned S3 URLs also work but require Archil support to allowlist the console origin for CORS.
+1. **API key custody:** `ARCHIL_API_KEY` lives only in `cadelora-api`/`cadelora-admin` runtime secrets (AWS Secrets Manager → K8s Secret, or External Secrets). Never in `cadelora-worker`, console, browser, logs, argv, or `.env.example`. Extend `ScrubLogString` (`ch. 85`) to redact `key-` Archil API keys, disk tokens, S3 secret keys, and share-URL tokens.
+2. **One disk per org (or tenant):** provision on org creation/first artifact write; store `archil_disk_id`/region in `cadelora.storage_bindings` (or `cadelora.orgs`). Never share a disk across orgs; never rely on POSIX permissions or subdirectories as isolation; branches/checkpoints share parent credentials and are **not** a tenant boundary.
+3. **Per-disk runtime credentials:** `cadelora-api` requests a disk-scoped S3 credential pair per org (TTL-bound, rotate via `AddDiskUser`/`RemoveUser`), or uses IAM role auth if running on AWS in the same region. Store secret in KMS-encrypted envelope/Secrets Manager; PG stores only the credential identifier/ref. For read-only console/export paths, issue `readOnly: true` creds or share URLs (≤7 days) instead.
+4. **Browser access:** keep Cadelora's "no raw bucket URLs" rule — stream artifact downloads through `cadelora-api` (which can read Archil via S3 API using backend creds). If direct download links are desired, mint an Archil **share URL** after org/tenant auth, log an audit event, and cap TTL (minutes–hours). Presigned S3 URLs also work but require Archil support to allowlist the console origin for CORS.
 5. **Untrusted code (default-on sandboxes):** sandboxes are Firecracker microVMs (own kernel, KVM), cannot reach other sandboxes/private networks/cloud metadata. Use `default: "deny"` egress policy with explicit domain/CIDR allowlist; use **credential brokering** (`transform.headers`) so secrets are injected by Archil's proxy outside the sandbox; use `forward_url` to route model/API calls through a Cadelora gateway for logging/limits. Never put `ARCHIL_API_KEY` or tenant credentials inside the sandbox.
-6. **QuotaGuard + cost guard:** `QuotaGuard` remains the pre-dispatch gate (`402 QUOTA_HARD_CAP_REACHED`). Add workspace/org sandbox budget + concurrency guards and cost preview before billable compute starts; meter sandbox vCPU-seconds/GiB-seconds/exec calls/storage/egress into `tb.usage_events` and reconcile with Archil `/api/billing/usage`; bill overage as metered add-on `sandbox_usage_addon`; auto-pause/stop on budget hit.
-7. **GDPR erasure / retention:** erasure cascade (`ch. 36`) must revoke disk users/tokens/S3 creds, then delete the managed disk (or delete all keys under `artifacts/{org_id}/` for BYOB and stop sync), verify with `ListObjectsV2`, and record counts in the erasure receipt (`archil_disk_deleted`, `archil_objects_deleted`). Add `tb.erasure_requests` state if needed.
+6. **RunBudget + cost guard:** `RunBudget` remains the pre-dispatch gate (`402 QUOTA_HARD_CAP_REACHED`). Add workspace/org sandbox budget + concurrency guards and cost preview before billable compute starts; meter sandbox vCPU-seconds/GiB-seconds/exec calls/storage/egress into `cadelora.usage_events` and reconcile with Archil `/api/billing/usage`; bill overage as metered add-on `sandbox_usage_addon`; auto-pause/stop on budget hit.
+7. **GDPR erasure / retention:** erasure cascade (`ch. 36`) must revoke disk users/tokens/S3 creds, then delete the managed disk (or delete all keys under `artifacts/{org_id}/` for BYOB and stop sync), verify with `ListObjectsV2`, and record counts in the erasure receipt (`archil_disk_deleted`, `archil_objects_deleted`). Add `cadelora.erasure_requests` state if needed.
 8. **Compliance:** Archil is SOC 2 Type II (ongoing), GDPR/CCPA, AES-256/TLS 1.2+; DPAs/BAAs and BYOC are Enterprise. For Team/Developer, SOC 2 report via trust center/security@archil.com; document Archil as a subprocessor in Cadelora's DPA and privacy page. Choose region matching Cadelora deployment (eu-west-1 for EU residency; note compute only in AWS regions).
 9. **Availability / failure isolation:** treat Archil as optional dependency with circuit breaker + timeout; on failure, artifacts endpoints return retryable 503 (or fall back to MinIO/S3 if dual-write enabled). Keep MinIO/S3 path working locally and in disaster recovery. Do not make local boot require Archil.
-10. **Supply chain / key rotation:** rotate API keys via `POST /api/tokens` + delete old; rotate per-disk S3 creds with TTL; revoke on offboarding; audit all disk create/delete/share actions in `tb.audit_events`.
+10. **Supply chain / key rotation:** rotate API keys via `POST /api/tokens` + delete old; rotate per-disk S3 creds with TTL; revoke on offboarding; audit all disk create/delete/share actions in `cadelora.audit_events`.
 
 ---
 
@@ -645,10 +645,10 @@ sudo --preserve-env=ARCHIL_MOUNT_TOKEN archil mount myorg/cadelora-poc /mnt/arch
 | **Same 25,000 min via serverless exec** | 1 call per job-minute (or 1 call per 5-min job) | 25,000 calls = **$1.25** (or 5,000 calls = **$0.25**) + storage | **$1.25–$10** | — |
 
 **Unit-economics warning:** Cadelora's Pro plan is $49/mo with 25,000 included worker-minutes and modeled infra COGS of `$0.00025/min` = $6.25 (`ch. 80`). Running **all** Pro worker-minutes on Archil persistent sandboxes at $0.095/hr would cost ~$39.58 (1 vCPU/2 GiB) — ~81% of Pro revenue — destroying the 83% gross-margin target. **Serverless `disk.exec` is dramatically cheaper per short command** (execution included in $0.05/1,000 calls; 5-min cap), so:
-- Use `disk.exec` for short (≤5 min) untrusted/code steps; chunk longer work or use persistent sandboxes as a **default-on metered paid add-on above included allowance** (small plan allowances: Free 30 min hard-stop, Pro 2 hr, Team 10 hr; overage at ~2.5x COGS) with cost preview, `QuotaGuard` budgets, concurrency caps, and idle auto-pause/24h ceiling — never absorbed into Pro worker-minute pricing.
+- Use `disk.exec` for short (≤5 min) untrusted/code steps; chunk longer work or use persistent sandboxes as a **default-on metered paid add-on above included allowance** (small plan allowances: Free 30 min hard-stop, Pro 2 hr, Team 10 hr; overage at ~2.5x COGS) with cost preview, `RunBudget` budgets, concurrency caps, and idle auto-pause/24h ceiling — never absorbed into Pro worker-minute pricing.
 - Avoid persistent sandboxes idling (default 30-min idle pause; stop/pause explicitly after jobs).
 - Prefer managed storage only for checkpoint/branch features; use **BYOB** (own S3/MinIO bucket) for plain artifact retention to avoid the $0.025/GB-mo archive fee and keep data portable (note BYOB checkpoints require Enterprise).
-- Watch egress ($0.07/GB) — keep `il-api`/workers in same region as disks (`aws-us-east-1`, `aws-us-west-2`, `aws-eu-west-1`); reads to external compute/mounts count as egress, while Archil-internal exec/sandbox traffic is free.
+- Watch egress ($0.07/GB) — keep `cadelora-api`/workers in same region as disks (`aws-us-east-1`, `aws-us-west-2`, `aws-eu-west-1`); reads to external compute/mounts count as egress, while Archil-internal exec/sandbox traffic is free.
 - Monitor `/api/billing/usage` + `/api/billing/summary`; set internal per-org Archil budget counters.
 
 ---
@@ -657,27 +657,27 @@ sudo --preserve-env=ARCHIL_MOUNT_TOKEN archil mount myorg/cadelora-poc /mnt/arch
 
 ### Phase 0 — Verify account & baseline (0.5 day)
 - Confirm plan/limits via `/api/billing/subscription`; confirm region; create dev org/API key; run PoC (§11).
-- Decide artifact backend default: keep MinIO/S3; Archil opt-in per org (`TASKBRAE_ARTIFACT_BACKEND=archil` or per-org binding).
+- Decide artifact backend default: keep MinIO/S3; Archil opt-in per org (`CADELORA_ARTIFACT_BACKEND=archil` or per-org binding).
 
 ### Phase 1 — Artifact storage adapter (P0, ~3–5 days)
-- Add `internal/artifacts/archil_store.go` + `archil_control.go`; env/config; `/status` probe; migration adding `tb.artifacts.backend` + `tb.storage_bindings`/org disk columns.
-- Wire upload-intent → Archil PUT → SHA-256 verify → `ready`; download stream via `il-api`; staging timeout → DELETE.
+- Add `internal/artifacts/archil_store.go` + `archil_control.go`; env/config; `/status` probe; migration adding `cadelora.artifacts.backend` + `cadelora.storage_bindings`/org disk columns.
+- Wire upload-intent → Archil PUT → SHA-256 verify → `ready`; download stream via `cadelora-api`; staging timeout → DELETE.
 - Feature flag + shadow mode: dual-write new artifacts to MinIO and Archil, verify checksums/reads, compare latency; keep MinIO authoritative until parity proven.
-- Extend GDPR erasure (`il-admin` + API) and audit logs; add `archil` health/metrics/alerts.
+- Extend GDPR erasure (`cadelora-admin` + API) and audit logs; add `archil` health/metrics/alerts.
 - Rollback: flip flag back to MinIO; no data loss (dual-write or backfill reverse).
 
 ### Phase 2 — Per-org provisioning + backfill (~2–4 days)
-- `il-admin provision-archil-disk --org-id` (or lazy provision on first upload); store disk ID/region; issue per-org S3 creds into secrets manager with TTL/rotation; revoke on offboarding.
-- Backfill existing `tb.artifacts` objects from MinIO/S3 → Archil (`il-admin backfill-artifacts --dry-run` then `--apply`), verify SHA-256, switch reads org-by-org; keep MinIO read fallback during migration.
+- `cadelora-admin provision-archil-disk --org-id` (or lazy provision on first upload); store disk ID/region; issue per-org S3 creds into secrets manager with TTL/rotation; revoke on offboarding.
+- Backfill existing `cadelora.artifacts` objects from MinIO/S3 → Archil (`cadelora-admin backfill-artifacts --dry-run` then `--apply`), verify SHA-256, switch reads org-by-org; keep MinIO read fallback during migration.
 - Choose managed vs BYOB per deployment: for prod artifact retention with portability, point each org disk at the existing S3/MinIO bucket via data source (`bucketPrefix` per org or separate buckets; note one data source per disk, async sync to bucket, strongly consistent reads via Archil S3 API). Keep managed disks for workspace/checkpoint features.
 
 ### Phase 3 — Workspaces + checkpoints/branches per attempt (P1, ~1 week)
-- New `tb.workspaces`/`tb.workspace_branches`; on attempt start create branch from pre-attempt checkpoint; workers read/write via S3 API or mount/exec; scheduler GCs expired branches/checkpoints (note: individual branch/checkpoint deletion currently unsupported by Archil — plan disk lifecycle accordingly, e.g., workspace disks with bounded retention or delete whole disk).
+- New `cadelora.workspaces`/`cadelora.workspace_branches`; on attempt start create branch from pre-attempt checkpoint; workers read/write via S3 API or mount/exec; scheduler GCs expired branches/checkpoints (note: individual branch/checkpoint deletion currently unsupported by Archil — plan disk lifecycle accordingly, e.g., workspace disks with bounded retention or delete whole disk).
 - Console surfaces artifacts/workspaces with existing 8-state matrix; audit actions.
 
 ### Phase 4 — Sandboxes default-on metered add-on (committed; superseded from P2/opt-in)
-- Ship sandbox service + `tb.sandboxes`/`tb.sandbox_policies`/`tb.sandbox_commands`/`tb.sandbox_files`/usage meters; `ARCHIL_SANDBOXES_ENABLED=true` default with graceful not-configured degrade; workspace policy can disable/restrict; plan allowances + Cadelora add-on rates + Stripe metered SKU `sandbox_usage_addon`; server-computed cost preview before start; `QuotaGuard` + workspace/org budgets + concurrency caps; mid-run auto-pause/stop.
-- Add `archil-exec` / `archil-sandbox` handler mode in `il-worker` (or a separate `il-runner`): `QuotaGuard` pre-check → dispatch `disk.exec` (≤5 min) or sandbox create/exec with per-attempt disk mount + deny-by-default egress + credential brokering → report result/effect evidence with existing fencing token; workers get only short-lived scoped runtime tokens, never `ARCHIL_API_KEY`; enforce timeouts/chunking and cleanup (stop/pause/delete).
+- Ship sandbox service + `cadelora.sandboxes`/`cadelora.sandbox_policies`/`cadelora.sandbox_commands`/`cadelora.sandbox_files`/usage meters; `ARCHIL_SANDBOXES_ENABLED=true` default with graceful not-configured degrade; workspace policy can disable/restrict; plan allowances + Cadelora add-on rates + Stripe metered SKU `sandbox_usage_addon`; server-computed cost preview before start; `RunBudget` + workspace/org budgets + concurrency caps; mid-run auto-pause/stop.
+- Add `archil-exec` / `archil-sandbox` handler mode in `cadelora-worker` (or a separate `il-runner`): `RunBudget` pre-check → dispatch `disk.exec` (≤5 min) or sandbox create/exec with per-attempt disk mount + deny-by-default egress + credential brokering → report result/effect evidence with existing fencing token; workers get only short-lived scoped runtime tokens, never `ARCHIL_API_KEY`; enforce timeouts/chunking and cleanup (stop/pause/delete).
 - Expose AI/MCP + Ask Cadelora sandbox tools (`list_sandboxes`, `create_sandbox`, `run_in_sandbox`, `get_sandbox`, `pause_sandbox`, `resume_sandbox`, `stop_sandbox`, `delete_sandbox`, `upload_sandbox_file`, `list_sandbox_files`) with scopes `sandbox:read|write|run`, cost-preview confirmation, caps, and audit; console screens CD-168..173; keep default trusted workers unchanged.
 
 ### Phase 5 — Production hardening & exit plan
@@ -774,8 +774,8 @@ npx disk delete "$DISK_ID"
 | Risk | Impact | Mitigation |
 |---|---|---|
 | **"Pro" plan doesn't exist publicly / plan limits unknown** | Wrong capacity/cost assumptions | Call `/api/billing/subscription`; map actual limits; budget for Developer ($10 min, 20 sandboxes, 1,000 disks) or Team ($500 min, 250 sandboxes, 25k disks) |
-| **Persistent sandbox cost vs Cadelora COGS** | Margin loss on Pro ($49) | Sandboxes are default-on but metered paid add-on above small included allowance (Free hard-stop; Pro 2 hr + 2,500 calls; Team 10 hr + 25,000 calls; overage ~2.5x COGS); cost preview before start; use `disk.exec` for ≤5-min steps; idle auto-pause 30 min + 24h ceiling; `QuotaGuard` + workspace/org budgets + concurrency caps; stop/pause/delete Never-Paywall |
-| **Egress $0.07/GB + archive $0.025/GB-mo** | Surprise bill, especially external mounts / cross-region workers | Co-locate `il-api`/workers in disk region; use BYOB for artifact retention (no archive fee, data stays in your bucket); monitor usage API |
+| **Persistent sandbox cost vs Cadelora COGS** | Margin loss on Pro ($49) | Sandboxes are default-on but metered paid add-on above small included allowance (Free hard-stop; Pro 2 hr + 2,500 calls; Team 10 hr + 25,000 calls; overage ~2.5x COGS); cost preview before start; use `disk.exec` for ≤5-min steps; idle auto-pause 30 min + 24h ceiling; `RunBudget` + workspace/org budgets + concurrency caps; stop/pause/delete Never-Paywall |
+| **Egress $0.07/GB + archive $0.025/GB-mo** | Surprise bill, especially external mounts / cross-region workers | Co-locate `cadelora-api`/workers in disk region; use BYOB for artifact retention (no archive fee, data stays in your bucket); monitor usage API |
 | **No Go SDK** | Build/maintenance of REST client | Thin internal client (§7.2) with contract tests against live API; use AWS SDK Go v2 for S3; pin API behavior via PoC |
 | **S3 API limitations** (no bucket policies/lifecycle/versioning, no `UploadPartCopy`, path-style only, `when_required` checksums, CORS allowlist via support, no `ListBuckets`, 5 GiB PutObject) | Feature gaps for generic S3 use | Keep Cadelora's own auth/streaming/retention logic; use `PutObject`/multipart/`DeleteObjects`; avoid server-side multipart copy; test checksum env in CI; request CORS allowlist if browser presigned URLs needed |
 | **Branches/checkpoints share credentials; no branch/checkpoint delete yet** | Tenant isolation risk; storage accumulation | One disk per tenant/org; branches only within tenant for attempts; bounded workspace disk lifecycle/whole-disk deletion; track retention |
@@ -798,26 +798,26 @@ npx disk delete "$DISK_ID"
 - [ ] Run PoC (§11): disk create, S3 put/get/list/delete with `when_required`, `disk.exec`, share URL, sandbox deny-egress + mount, cleanup.
 - [ ] Decide managed vs BYOB per environment (managed for checkpoints/branches; BYOB S3/MinIO for artifact portability).
 - [ ] Add `internal/artifacts/archil_store.go` (AWS SDK Go v2, path-style, checksum when_required) + `archil_control.go` REST client.
-- [ ] Add config/env (`TASKBRAE_ARTIFACT_BACKEND`, `ARCHIL_*`), keep MinIO default; update `.env.example`.
-- [ ] Migration: `tb.artifacts.backend`, `tb.storage_bindings`/`tb.orgs.archil_disk_id`, region/state; never store raw secrets in PG.
-- [ ] Wire upload-intent → PUT → SHA-256 verify → `ready`; download stream via `il-api`; staging timeout delete.
+- [ ] Add config/env (`CADELORA_ARTIFACT_BACKEND`, `ARCHIL_*`), keep MinIO default; update `.env.example`.
+- [ ] Migration: `cadelora.artifacts.backend`, `cadelora.storage_bindings`/`cadelora.orgs.archil_disk_id`, region/state; never store raw secrets in PG.
+- [ ] Wire upload-intent → PUT → SHA-256 verify → `ready`; download stream via `cadelora-api`; staging timeout delete.
 - [ ] Extend GDPR erasure: revoke creds, delete disk/prefix, receipt counts; audit log.
 - [ ] `/status` Archil probe + OTel metrics/alerts; scrub Archil secrets in logs.
 - [ ] Shadow/dual-write artifacts, verify checksum/latency parity, then flip feature flag per org.
 - [ ] Add rollback runbook (flag back to MinIO/S3).
 
 ### P1 — Per-org provisioning, backfill, workspaces
-- [ ] Per-org disk provisioning (`il-admin provision-archil-disk` or lazy) + S3 credential rotation/TTL + revoke on offboarding.
-- [ ] `il-admin backfill-artifacts --dry-run/--apply` from MinIO/S3 → Archil with SHA-256 verification; reverse rollback path.
-- [ ] `tb.workspaces`/`tb.workspace_branches`; branch per attempt from checkpoint; scheduler GC/retention (mind no branch/checkpoint delete API).
+- [ ] Per-org disk provisioning (`cadelora-admin provision-archil-disk` or lazy) + S3 credential rotation/TTL + revoke on offboarding.
+- [ ] `cadelora-admin backfill-artifacts --dry-run/--apply` from MinIO/S3 → Archil with SHA-256 verification; reverse rollback path.
+- [ ] `cadelora.workspaces`/`cadelora.workspace_branches`; branch per attempt from checkpoint; scheduler GC/retention (mind no branch/checkpoint delete API).
 - [ ] Console artifacts/workspaces states + audited short-TTL share links (or stream-only).
 - [ ] Optional Terraform provider for baseline disks/tokens; optional CSI only on dedicated node pool.
 
 ### P1/P2 — Sandboxes default-on metered add-on (committed; superseded from opt-in)
-- [ ] `ARCHIL_SANDBOXES_ENABLED=true` default; workspace `tb.sandbox_policies` (enable/AI/images/egress/budget/concurrency/size/session); plan allowances (Free 30 min + 250 calls hard-stop, Pro 2 hr + 2,500, Team 10 hr + 25,000, Enterprise custom) and Cadelora add-on rates (`$0.14/vCPU-hr + $0.05/GiB-hr`, `$0.25/1,000` exec calls, `$0.50/GiB-mo` storage, `$0.15/GB` egress) + Stripe metered SKU `sandbox_usage_addon`.
-- [ ] `archil-exec`/`archil-sandbox` handler mode in `il-worker`/`il-runner`; `QuotaGuard` + budget/concurrency pre-check; 5-min `disk.exec` or 24h persistent session; default 30 min idle pause; cost preview before start.
+- [ ] `ARCHIL_SANDBOXES_ENABLED=true` default; workspace `cadelora.sandbox_policies` (enable/AI/images/egress/budget/concurrency/size/session); plan allowances (Free 30 min + 250 calls hard-stop, Pro 2 hr + 2,500, Team 10 hr + 25,000, Enterprise custom) and Cadelora add-on rates (`$0.14/vCPU-hr + $0.05/GiB-hr`, `$0.25/1,000` exec calls, `$0.50/GiB-mo` storage, `$0.15/GB` egress) + Stripe metered SKU `sandbox_usage_addon`.
+- [ ] `archil-exec`/`archil-sandbox` handler mode in `cadelora-worker`/`il-runner`; `RunBudget` + budget/concurrency pre-check; 5-min `disk.exec` or 24h persistent session; default 30 min idle pause; cost preview before start.
 - [ ] Deny-by-default egress + credential brokering/`forward_url` to Cadelora gateway; never expose `ARCHIL_API_KEY`/tenant creds in sandbox; worker gets only short-lived scoped runtime token.
-- [ ] Map sandbox vCPU-seconds/GiB-seconds/exec calls/storage/egress into `tb.usage_events`/COGS; workspace/org budget caps; mid-run auto-pause/stop; 70/85/95% alerts; reconcile with Archil billing usage.
+- [ ] Map sandbox vCPU-seconds/GiB-seconds/exec calls/storage/egress into `cadelora.usage_events`/COGS; workspace/org budget caps; mid-run auto-pause/stop; 70/85/95% alerts; reconcile with Archil billing usage.
 - [ ] AI/MCP + Ask Cadelora sandbox tools with scopes `sandbox:read|write|run`, cost-preview confirmation, caps, audit; screens CD-168..173; stop/pause/delete cleanup; orphan GC; failure/resume handling; effect evidence + fencing preserved; stop/pause/delete Never-Paywall.
 
 ### P3 — Hardening & scale
@@ -856,9 +856,9 @@ npx disk delete "$DISK_ID"
 **Cadelora repo references**
 - `ARCHITECTURE.md`, `START_TODAY.md`, `BOOK_INTRO.md`, `research/98-cadelora-screen-index.md`
 - `chapters/20-process-architecture-and-adrs.md` (binaries, ADRs, invariants)
-- `chapters/32-schedule-batch-and-artifact-ddl.md` (`tb.artifacts`, staging/ready/purged lifecycle)
+- `chapters/32-schedule-batch-and-artifact-ddl.md` (`cadelora.artifacts`, staging/ready/purged lifecycle)
 - `chapters/36-go-live-ops-email-breakglass-and-gdpr-erasure.md` (GDPR multi-store erasure, `/status`)
-- `chapters/42-quotaguard-hard-cap-and-cogs-protection.md` (`QuotaGuard` `402`, Redis Lua)
+- `chapters/42-runbudget-hard-cap-and-cogs-protection.md` (`RunBudget` `402`, Redis Lua)
 - `chapters/61-worker-control-and-enrollment-protocol.md` (zero-DB-DSN workers, gRPC/fencing)
 - `chapters/63-batch-schedule-artifact-and-governance-api.md` (artifact upload-intent/download endpoints)
 - `chapters/73-local-compose-stripe-mock-and-mailpit-setup.md` (MinIO local, `.env.example`, standalone boot)
@@ -871,13 +871,13 @@ npx disk delete "$DISK_ID"
 
 ## Decision update 2 (2026-12-17) — provider-agnostic storage and sandboxes
 
-**Archil is now the reference/default provider, not the only provider.** This supersedes the single-provider framing in the sections above (and the earlier Decision update) wherever it implies Archil-only storage/sandbox selection or `TASKBRAE_ARTIFACT_BACKEND`/`ARCHIL_SANDBOXES_ENABLED` as the only switch.
+**Archil is now the reference/default provider, not the only provider.** This supersedes the single-provider framing in the sections above (and the earlier Decision update) wherever it implies Archil-only storage/sandbox selection or `CADELORA_ARTIFACT_BACKEND`/`ARCHIL_SANDBOXES_ENABLED` as the only switch.
 
 1. **Provider-neutral interfaces:** artifact storage uses `ArtifactStore` (`Put/Get/Range/List/Stat/Delete/SignShareURL/Copy/Health`) with implementations for **Archil** (reference/default), **S3-compatible** (AWS S3, Cloudflare R2, Google Cloud Storage via S3 interop, MinIO), and **local filesystem** for dev. Sandboxes use `SandboxProvider` (`Create/Exec/Pause/Resume/Stop/Delete/Upload/Download/GetUsage/Cost/Health/Capabilities`) with implementations for **Archil** (reference/default), **Modal**, **Fly Machines**, **E2B**, and **Kubernetes/containerd/custom** (architecture-level). DB records `provider_id`/`region` per artifact/blob and sandbox; domain tables never hardcode Archil.
-2. **Provider registry/config + credentials vault:** `tb.storage_providers`, `tb.sandbox_providers`, `tb.sandbox_profiles`, encrypted secret refs, health checks, and capability matrix drive selection. Only `il-api`/`il-admin` hold provider secrets; `il-worker`, console, and sandboxes never do.
+2. **Provider registry/config + credentials vault:** `cadelora.storage_providers`, `cadelora.sandbox_providers`, `cadelora.sandbox_profiles`, encrypted secret refs, health checks, and capability matrix drive selection. Only `cadelora-api`/`cadelora-admin` hold provider secrets; `cadelora-worker`, console, and sandboxes never do.
 3. **Multi-provider + routing:** operators/customers can replace Archil with another provider or run multiple providers at the same time (regions, data residency, runtime/GPU needs, primary + fallback, per-customer routing, cost optimization, outage fallback). Routing rules support org/customer/region/file type/class/plan/profile, primary + ordered fallbacks, explicit pinning vs automatic, cost-aware and residency-aware selection, and **no silent cross-region data movement** (e.g. EU→Archil EU, US→S3 US; short commands→Archil, long/GPU→Modal).
-4. **Migration/failover/metering/lock-in avoidance:** dual-write/copy/verify/switch/cutover/rollback with a per-artifact provider column; share links/downloads always authorize through `il-api`; GDPR erasure across all providers; provider outage/failover semantics; normalized usage meters with provider cost vs billed add-on price/margin recorded for audit; open interfaces/export/exit drills keep Archil replaceable.
+4. **Migration/failover/metering/lock-in avoidance:** dual-write/copy/verify/switch/cutover/rollback with a per-artifact provider column; share links/downloads always authorize through `cadelora-api`; GDPR erasure across all providers; provider outage/failover semantics; normalized usage meters with provider cost vs billed add-on price/margin recorded for audit; open interfaces/export/exit drills keep Archil replaceable.
 5. **Sandbox tools and UI:** `create_sandbox`/`run_in_sandbox` accept optional `provider` or `profile` (default routing policy), return resolved provider/profile + cost estimate, and respect admin allowed-provider policy; UI hides provider unless Advanced or user-chosen. New screens CD-174..177 cover Settings — Storage providers, Storage routing rules, Sandbox providers, and Create sandbox — Provider & runtime.
-6. **Pricing unchanged as reference:** the Developer/Team Archil rates in this document remain the **reference pricing/COGS** for the Archil reference adapter. Other providers use their own cost models in `tb.*_providers.cost_model_json`; Cadelora's customer add-on price book remains normalized (`$0.14/vCPU-hr + $0.05/GiB-hr`, `$0.25/1,000` exec calls, `$0.50/GiB-mo` storage, `$0.15/GB` egress) with provider COGS and margin recorded separately.
+6. **Pricing unchanged as reference:** the Developer/Team Archil rates in this document remain the **reference pricing/COGS** for the Archil reference adapter. Other providers use their own cost models in `cadelora.*_providers.cost_model_json`; Cadelora's customer add-on price book remains normalized (`$0.14/vCPU-hr + $0.05/GiB-hr`, `$0.25/1,000` exec calls, `$0.50/GiB-mo` storage, `$0.15/GB` egress) with provider COGS and margin recorded separately.
 
 **Authoritative contract:** `chapters/77-archil-artifact-storage.md` (provider-neutral storage/sandbox layer); tool schemas in `chapters/76-llm-mcp-integration.md` §4.4 and `chapters/79-in-app-ai-assistant.md` §3.4; screens CD-174..177 in `research/98-cadelora-screen-index.md` §15.

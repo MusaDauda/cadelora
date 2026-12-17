@@ -6,14 +6,14 @@ Cadelora's execution core relies on strict PostgreSQL lock ordering and determin
 
 Every transaction mutating multiple core tables MUST acquire row locks (`SELECT ... FOR UPDATE`) in strict ascending rank order:
 
-1. `tb.installation_control` (shared read unless rotating `control_epoch`)
-2. `tb.orgs` / `tb.tenants` / `tb.queues`
-3. `tb.tenant_capacity` -> `tb.queue_capacity`
-4. `tb.tenant_dispatch_deficits`
-5. `tb.batches` (when updating batch counters)
-6. `tb.jobs`
-7. `tb.attempts` -> `tb.attempt_capacity_slots`
-8. `tb.worker_instances`
+1. `cadelora.installation_control` (shared read unless rotating `control_epoch`)
+2. `cadelora.orgs` / `cadelora.tenants` / `cadelora.queues`
+3. `cadelora.tenant_capacity` -> `cadelora.queue_capacity`
+4. `cadelora.tenant_dispatch_deficits`
+5. `cadelora.batches` (when updating batch counters)
+6. `cadelora.jobs`
+7. `cadelora.attempts` -> `cadelora.attempt_capacity_slots`
+8. `cadelora.worker_instances`
 
 Because every path—`AdmitJob`, `ClaimWork`, `CompleteAttempt`, `CancelJob`, and `ReaperSweep`—follows this exact ascending order, circular lock waits cannot occur.
 
@@ -24,7 +24,7 @@ Because every path—`AdmitJob`, `ClaimWork`, `CompleteAttempt`, `CancelJob`, an
 ```sql
 -- Step 1: Check existing command_receipt for (org_id, 'admit_job', idempotency_key)
 SELECT receipt_id, canonical_cmd_sha256, response_snapshot
-FROM tb.command_receipts
+FROM cadelora.command_receipts
 WHERE org_id = $1 AND action = 'admit_job' AND idempotency_key = $2
 FOR UPDATE;
 
@@ -33,15 +33,15 @@ FOR UPDATE;
 
 -- Step 2: Check tenant/queue state (must not be held/archived; paused queue still admits!)
 SELECT t.state, q.state, tl.max_queued_jobs, tc.queued_count
-FROM tb.tenants t
-JOIN tb.queues q ON q.tenant_id = t.tenant_id
-JOIN tb.tenant_limits tl ON tl.tenant_id = t.tenant_id
-JOIN tb.tenant_capacity tc ON tc.tenant_id = t.tenant_id
+FROM cadelora.tenants t
+JOIN cadelora.queues q ON q.tenant_id = t.tenant_id
+JOIN cadelora.tenant_limits tl ON tl.tenant_id = t.tenant_id
+JOIN cadelora.tenant_capacity tc ON tc.tenant_id = t.tenant_id
 WHERE t.tenant_id = $4 AND q.queue_id = $5
 FOR UPDATE OF tc;
 
--- Step 3: Insert tb.jobs, tb.job_payloads, tb.execution_events, and tb.command_receipts atomically.
-INSERT INTO tb.jobs (
+-- Step 3: Insert cadelora.jobs, cadelora.job_payloads, cadelora.execution_events, and cadelora.command_receipts atomically.
+INSERT INTO cadelora.jobs (
   job_id, org_id, tenant_id, queue_id, handler_id, handler_version,
   business_key, idempotency_key, canonical_cmd_sha256, state,
   max_attempts, attempt_timeout_s, not_before, next_eligible_at, deadline_at, retain_until
@@ -113,16 +113,16 @@ type ClaimAllocator interface {
 
 ### Claim Allocation Steps & SQL Candidate Lock
 
-1. **Recover Existing `claim_request_id`:** If `tb.claim_requests` already holds `claim_request_id`, load those exact `assignment_ids`, check their current `lease_expires_at` and `state`, and return them with `Validity = "VALID"` or `"EXPIRED"`—zero duplicate leases created.
-2. **Pre-Claim `QuotaGuard` Check:** Invoke `QuotaGuard.ReserveExecutionSlot(org_id)` (`Chapter 42`). If `DISPUTE_HOLD`, `RESTRICTED_DOWNGRADED` above `1` slot, or `hard_cap` exhausted, record `claim_state = 'quota_throttled'` and return empty `Assignments` (never killing `CancelJob` or exports).
+1. **Recover Existing `claim_request_id`:** If `cadelora.claim_requests` already holds `claim_request_id`, load those exact `assignment_ids`, check their current `lease_expires_at` and `state`, and return them with `Validity = "VALID"` or `"EXPIRED"`—zero duplicate leases created.
+2. **Pre-Claim `RunBudget` Check:** Invoke `RunBudget.ReserveExecutionSlot(org_id)` (`Chapter 42`). If `DISPUTE_HOLD`, `RESTRICTED_DOWNGRADED` above `1` slot, or `hard_cap` exhausted, record `claim_state = 'quota_throttled'` and return empty `Assignments` (never killing `CancelJob` or exports).
 3. **DRR Candidate Selection:** Select eligible `(tenant_id, queue_id)` pairs granted to `worker_id` in `pool_id` where `tc.in_flight_count < tl.max_in_flight` and `q.state = 'active'`, ordered by `deficit_balance DESC`.
 4. **Atomic Row Lock & Fence Minting:**
 
 ```sql
 -- Lock eligible queued jobs for granted queue without head-of-line blocking
 SELECT j.job_id, j.attempt_count, j.attempt_timeout_s, j.deadline_at, j.version
-FROM tb.jobs j
-JOIN tb.worker_grants wg
+FROM cadelora.jobs j
+JOIN cadelora.worker_grants wg
   ON wg.org_id = j.org_id
  AND wg.tenant_id = j.tenant_id
  AND wg.queue_id = j.queue_id
@@ -139,7 +139,7 @@ LIMIT $4
 FOR UPDATE OF j SKIP LOCKED;
 ```
 
-5. **Commit Lease & Release Capacity Slot Tracking:** Allocate `nextval('tb.fencing_seq')`, insert `tb.attempts (state = 'claimed')`, insert `tb.attempt_capacity_slots (slot_state = 'held')`, increment `tb.tenant_capacity.in_flight_count` & `tb.queue_capacity.in_flight_count`, update `tb.jobs (state = 'running', active_attempt_id, last_fencing_token, attempt_count = attempt_count + 1)`, and deduct DRR deficit.
+5. **Commit Lease & Release Capacity Slot Tracking:** Allocate `nextval('cadelora.fencing_seq')`, insert `cadelora.attempts (state = 'claimed')`, insert `cadelora.attempt_capacity_slots (slot_state = 'held')`, increment `cadelora.tenant_capacity.in_flight_count` & `cadelora.queue_capacity.in_flight_count`, update `cadelora.jobs (state = 'running', active_attempt_id, last_fencing_token, attempt_count = attempt_count + 1)`, and deduct DRR deficit.
 6. **Long-Poll Wake Hints:** If no work is immediately available (`wait_timeout_seconds > 0`, max `20s`), subscribe briefly to Redis/NATS wake hints for `(org_id, pool_id)` while re-checking PostgreSQL periodically and honoring `ctx.Done()` without holding any DB connection open during the sleep.
 
 ## 4. Capacity Conservation Proof Query & Drift Repair
@@ -150,10 +150,10 @@ At any quiescent state (or under `ReconcileTenantCapacity`), the following invar
 SELECT tc.tenant_id,
        tc.in_flight_count AS recorded_in_flight,
        COUNT(acs.attempt_id) FILTER (WHERE acs.slot_state = 'held') AS actual_held_slots
-FROM tb.tenant_capacity tc
-LEFT JOIN tb.attempt_capacity_slots acs ON acs.tenant_id = tc.tenant_id
+FROM cadelora.tenant_capacity tc
+LEFT JOIN cadelora.attempt_capacity_slots acs ON acs.tenant_id = tc.tenant_id
 GROUP BY tc.tenant_id, tc.in_flight_count
 HAVING tc.in_flight_count <> COUNT(acs.attempt_id) FILTER (WHERE acs.slot_state = 'held');
 ```
 
-Whenever `ReconcileTenantCapacity` detects a mismatch (e.g., after an abrupt infrastructure crash before Redis sync), it runs inside `WithOrgTx`, locks `tb.tenant_capacity` then `tb.attempt_capacity_slots`, updates `in_flight_count` to match `actual_held_slots`, and emits an `audit_events` repair log.
+Whenever `ReconcileTenantCapacity` detects a mismatch (e.g., after an abrupt infrastructure crash before Redis sync), it runs inside `WithOrgTx`, locks `cadelora.tenant_capacity` then `cadelora.attempt_capacity_slots`, updates `in_flight_count` to match `actual_held_slots`, and emits an `audit_events` repair log.

@@ -1,8 +1,8 @@
 # Cadelora Unique Differentiators: Signature Proof Surfaces and Governance Bets
 
-Cadelora's brand promise is **"Proof, not promises."** The platform owns the layer competitors cannot retrofit: **a provable operations ledger** in PostgreSQL 18 where every job's side effect, fair share, cost, approval, and customer-visible state is backed by a durable, exportable proof object grounded in `fencing_token`, deterministic `effect_key`, persisted Deficit Round-Robin (DRR), `FORCE ROW LEVEL SECURITY`, and `QuotaGuard`. This chapter defines the product contracts for the **three signature bets** — **Effect Ledger & Certainty Inbox**, **Fair-Share Control Room**, and **Trusted Tenant Portal** — plus the selected secondary bets, the in-app AI assistant **Ask Cadelora** (#13), and **Archil Sandboxes** (#14), a **default-on metered capability** governed by the same ledger, `QuotaGuard`, cost preview, confirmation, and audit. Storage and sandboxes are **provider-agnostic** behind Cadelora-owned interfaces (`ArtifactStore`, `SandboxProvider`): **Archil is the reference/default provider**, but operators/customers can replace it or run multiple providers simultaneously (regions, residency, GPU/runtime, primary+fallback, per-customer routing, cost optimization, outage fallback). Every contract maps to existing Cadelora primitives; none introduces a new workflow DSL, uncontrolled sandbox race, vendor lock-in, or paywalled safety control.
+Cadelora's brand promise is **"Proof, not promises."** The platform owns the layer competitors cannot retrofit: **a provable operations ledger** in PostgreSQL 18 where every job's side effect, fair share, cost, approval, and customer-visible state is backed by a durable, exportable proof object grounded in `fencing_token`, deterministic `effect_key`, persisted Deficit Round-Robin (DRR), `FORCE ROW LEVEL SECURITY`, and `RunBudget`. This chapter defines the product contracts for the **three signature bets** — **Effect Ledger & Certainty Inbox**, **Fair-Share Control Room**, and **Trusted Tenant Portal** — plus the selected secondary bets, the in-app AI assistant **Ask Cadelora** (#13), and **Archil Sandboxes** (#14), a **default-on metered capability** governed by the same ledger, `RunBudget`, cost preview, confirmation, and audit. Storage and sandboxes are **provider-agnostic** behind Cadelora-owned interfaces (`ArtifactStore`, `SandboxProvider`): **Archil is the reference/default provider**, but operators/customers can replace it or run multiple providers simultaneously (regions, residency, GPU/runtime, primary+fallback, per-customer routing, cost optimization, outage fallback). Every contract maps to existing Cadelora primitives; none introduces a new workflow DSL, uncontrolled sandbox race, vendor lock-in, or paywalled safety control.
 
-> **Legacy internal names:** Product surfaces use the Cadelora name. Internal contracts retain `tb_` schema prefixes, `il-api`/`il-admin`/`il-worker`, and `TASKBRAE_*` environment variables where compatibility requires them.
+> **Legacy internal names:** Product surfaces use the Cadelora name. Internal contracts retain `cadelora_` schema prefixes, `cadelora-api`/`cadelora-admin`/`cadelora-worker`, and `CADELORA_*` environment variables where compatibility requires them.
 
 ## Selected scope (user decision)
 
@@ -17,21 +17,21 @@ Cadelora should not build its own hosted code-sandbox orchestration, model evals
 | Existing primitive | Provable claim only Cadelora can make | Signature / secondary surface |
 |---|---|---|
 | `effect_key = sha256(tenant ‖ job ‖ business_key ‖ step)`, `effect_status`, `effect_evidence`, `non_idempotent_block_unknown`, `ResolveUnknownEffect` (`external_receipt_ref`, reason `>=12`, `expected_job_version`) | "We can prove whether a side effect happened — and resolve uncertainty without re-running it." | **#1 Effect Ledger & Certainty Inbox** |
-| `tb.tenant_dispatch_deficits` weighted DRR (weight `1..1000`, cap `2000`, floor `10`, `max_slots = min(queue_max, entitlement.max_concurrency)`), `QuotaGuard` interlock, `worker_grants` | "Fairness is enforced in the same transaction as the claim — not a best-effort sidecar." | **#2 Fair-Share Control Room** |
+| `cadelora.tenant_dispatch_deficits` weighted DRR (weight `1..1000`, cap `2000`, floor `10`, `max_slots = min(queue_max, entitlement.max_concurrency)`), `RunBudget` interlock, `worker_grants` | "Fairness is enforced in the same transaction as the claim — not a best-effort sidecar." | **#2 Fair-Share Control Room** |
 | `FORCE RLS`, five-role DB isolation, tenant scoping, usage ledger, artifacts, audit, 8-state UI | "A tenant-facing portal can be safe by construction." | **#3 Trusted Tenant Portal** |
-| Pre-dispatch `QuotaGuard` hard cap, soft cap, 70/85/95% + 3x spike alerts, `402 QUOTA_HARD_CAP_REACHED`, zero-charge reasons (`cancelled_free`, `system_error_free`, `idempotent_replay_free`, `cached_free`) | "You cannot get a surprise bill from a retry storm — and every zero-charge is explained." | **#4 Cost Firewall & Tenant P&L** |
+| Pre-dispatch `RunBudget` hard cap, soft cap, 70/85/95% + 3x spike alerts, `402 QUOTA_HARD_CAP_REACHED`, zero-charge reasons (`cancelled_free`, `system_error_free`, `idempotent_replay_free`, `cached_free`) | "You cannot get a surprise bill from a retry storm — and every zero-charge is explained." | **#4 Cost Firewall & Tenant P&L** |
 | 8-state job FSM, version optimistic concurrency, step-up UV, RBAC, audit, `rpc_operator_grants` | "Approvals cannot be replayed onto a stale attempt or changed payload." | #5 Approval Gates Bound to Fences (optional — not committed standalone; safe confirmations remain baseline) |
 | `schedule_versions`, `schedule_occurrences` (`admitted`, `skipped_dst_gap`, `skipped_misfire`, `skipped_overflow`, `blocked_quota`), pinned tzdata, preview API | "We can explain why a scheduled run did or did not happen, down to the DST instant." | #6 Schedule Proof & Misfire Ledger |
 | Handler versions, replay version policy, replay lineage, `business_key` dedup, effect keys | "Replays are previewable, version-aware, and effect-safe." | #7 Replay Lab (dry-run/shadow) |
 | Dense `batch_members`, atomic counters (`1..10k`), resumable cancel (`250/page`), `completed_with_failures` | "10k fan-out with selective recovery and no accidental re-runs." | #8 Batch Ledger & Selective Recovery |
-| `tb.rpc_operator_grants` (`<=2m`, action + `canonical_command_sha256`), break-glass, immutable audit | "AI agents operate Cadelora only through signed, expiring, single-command grants with human approval." | #9 Agent-Safe Operator Access |
+| `cadelora.rpc_operator_grants` (`<=2m`, action + `canonical_command_sha256`), break-glass, immutable audit | "AI agents operate Cadelora only through signed, expiring, single-command grants with human approval." | #9 Agent-Safe Operator Access |
 | `RotateControlEpoch` (owner + step-up MFA + reason), reaper, worker re-enrollment | "Failover fences every stale worker with a previewed blast radius and a receipt." | #10 Control Epoch Quarantine & Failover Drill |
 | 8-state UI matrix, SSE watch, `UNKNOWN_RECONCILING`, 409 conflict panels | "No stale green. Ever." | #11 Truthful State / Freshness Contract |
-| Immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, GDPR erasure dry-run, `tb_audit_ro` | "Auditor-ready evidence generated from the same ledger that runs production." | #12 Compliance Evidence Pack & Auditor Mode |
-| `internal/tools` Tool Registry (shared with external MCP), read models, `tb.attempt_logs`, `tb.job_events`, `tb.schedule_occurrences`, `tb.dispatch_decisions`, `tb.usage_events`, docs index, `tb.command_receipts` idempotency, confirmation tokens, `FORCE RLS`, audit | "Ask what happened, why it failed, and how to fix it — with cited evidence and confirmed actions." | **#13 In-App AI Assistant ("Ask Cadelora")** |
-| `tb.sandboxes`/`tb.sandbox_policies`/`tb.sandbox_commands`, provider-agnostic `SandboxProvider`/`ArtifactStore` + registry/routing (`tb.storage_providers`, `tb.sandbox_providers`), Archil reference/default adapters, provider secret custody, `QuotaGuard` budgets, normalized `tb.usage_events` sandbox meters (provider cost vs billed add-on), cost preview, confirmation tokens, `FORCE RLS`, audit | "Any workspace can run isolated code on any allowed provider — every sandbox is cost-previewed, budget-capped, confirmed, audited, and fenced; replace or combine providers without lock-in; never unlimited free compute." | **#14 Archil Sandboxes (default-on metered capability; provider-agnostic storage/sandbox layer)** |
+| Immutable audit, dual-logged break-glass, SSO/domain verification, RBAC last-admin guard, GDPR erasure dry-run, `cadelora_audit_ro` | "Auditor-ready evidence generated from the same ledger that runs production." | #12 Compliance Evidence Pack & Auditor Mode |
+| `internal/tools` Tool Registry (shared with external MCP), read models, `cadelora.attempt_logs`, `cadelora.job_events`, `cadelora.schedule_occurrences`, `cadelora.dispatch_decisions`, `cadelora.usage_events`, docs index, `cadelora.command_receipts` idempotency, confirmation tokens, `FORCE RLS`, audit | "Ask what happened, why it failed, and how to fix it — with cited evidence and confirmed actions." | **#13 In-App AI Assistant ("Ask Cadelora")** |
+| `cadelora.sandboxes`/`cadelora.sandbox_policies`/`cadelora.sandbox_commands`, provider-agnostic `SandboxProvider`/`ArtifactStore` + registry/routing (`cadelora.storage_providers`, `cadelora.sandbox_providers`), Archil reference/default adapters, provider secret custody, `RunBudget` budgets, normalized `cadelora.usage_events` sandbox meters (provider cost vs billed add-on), cost preview, confirmation tokens, `FORCE RLS`, audit | "Any workspace can run isolated code on any allowed provider — every sandbox is cost-previewed, budget-capped, confirmed, audited, and fenced; replace or combine providers without lock-in; never unlimited free compute." | **#14 Archil Sandboxes (default-on metered capability; provider-agnostic storage/sandbox layer)** |
 
-The three signature bets define the brand and are the hardest to copy; the secondary bets, #13, and #14 compound them, make the proof surfaces usable in the moment, and sell governance to higher tiers. Worker-minutes remain the core value metric — never meter per effect or per approval, which would punish safety behavior. Sandbox compute is a separate **metered add-on above included allowance** (default-on capability, not unlimited free usage), with its own cost preview, budgets, and `QuotaGuard` caps.
+The three signature bets define the brand and are the hardest to copy; the secondary bets, #13, and #14 compound them, make the proof surfaces usable in the moment, and sell governance to higher tiers. Worker-minutes remain the core value metric — never meter per effect or per approval, which would punish safety behavior. Sandbox compute is a separate **metered add-on above included allowance** (default-on capability, not unlimited free usage), with its own cost preview, budgets, and `RunBudget` caps.
 
 ## 2. Signature Bet 1 — Effect Ledger & Certainty Inbox
 
@@ -45,7 +45,7 @@ The three signature bets define the brand and are the hardest to copy; the secon
 - SDK ergonomics: `ctx.effect("charge", async (effect) => stripe.charges.create(..., { idempotencyKey: effect.key }))` attaches `X-Cadelora-Effect-Key`, `X-Cadelora-Fence`, `X-Cadelora-Epoch` and records evidence/receipt.
 
 ### Mapping to Existing Primitives
-`tb.jobs.effect_status` / `effect_evidence`; `tb.attempts.fencing_token`; `control_epoch`; `tb.audit_events`; `business_key`; artifacts; dead-letter view; `:19094` synthetic effect sink; `ResolveUnknownEffect` in [Chapter 66](66-governance-configuration-and-effect-resolution-api.md) and effect certainty rules in [Chapter 10](10-job-attempt-lease-and-billing-state-machines.md).
+`cadelora.jobs.effect_status` / `effect_evidence`; `cadelora.attempts.fencing_token`; `control_epoch`; `cadelora.audit_events`; `business_key`; artifacts; dead-letter view; `:19094` synthetic effect sink; `ResolveUnknownEffect` in [Chapter 66](66-governance-configuration-and-effect-resolution-api.md) and effect certainty rules in [Chapter 10](10-job-attempt-lease-and-billing-state-machines.md).
 
 ### API / SDK Surface
 | Endpoint | Purpose | Notes |
@@ -58,21 +58,21 @@ The three signature bets define the brand and are the hardest to copy; the secon
 | Webhooks `effect.unknown`, `effect.resolved` | Outbox notifications | Team+ for unknown webhook; resolution never gated |
 
 ### DDL Sketch (Step-Level Multi-Effect, Additive)
-Job-level ledger uses existing `tb.jobs` fields; step-level multi-effect adds:
+Job-level ledger uses existing `cadelora.jobs` fields; step-level multi-effect adds:
 
 ```sql
-CREATE TABLE tb.effect_records (
+CREATE TABLE cadelora.effect_records (
   effect_id            UUID PRIMARY KEY,
-  org_id               UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id            UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  job_id               UUID NOT NULL REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+  org_id               UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id            UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  job_id               UUID NOT NULL REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   attempt_id           UUID NULL,
   effect_step          TEXT NOT NULL DEFAULT 'default',
   effect_key           CHAR(64) NOT NULL,
   status               TEXT NOT NULL CHECK (status IN ('none', 'started', 'confirmed', 'unknown', 'absent')),
   evidence_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
   external_receipt_ref TEXT NULL,
-  receipt_artifact_id  UUID NULL REFERENCES tb.artifacts(artifact_id) ON DELETE SET NULL,
+  receipt_artifact_id  UUID NULL REFERENCES cadelora.artifacts(artifact_id) ON DELETE SET NULL,
   resolved_by          UUID NULL,
   resolved_at          TIMESTAMPTZ NULL,
   resolution_reason    TEXT NULL CHECK (resolution_reason IS NULL OR length(resolution_reason) >= 12),
@@ -83,7 +83,7 @@ CREATE TABLE tb.effect_records (
 );
 ```
 
-Enable `FORCE ROW LEVEL SECURITY` with `tb_api` org policy. Retention aligns to plan (`7/30/90/365d`).
+Enable `FORCE ROW LEVEL SECURITY` with `cadelora_api` org policy. Retention aligns to plan (`7/30/90/365d`).
 
 ### Failure Modes and Guardrails
 - **Overpromising "exactly once":** UI/copy says "recorded evidence", not metaphysical certainty; default `unknown` only when outbound-start evidence exists; document that certainty is bounded by downstream idempotency.
@@ -105,7 +105,7 @@ Enable `FORCE ROW LEVEL SECURITY` with `tb_api` org policy. Retention aligns to 
 - Copy discipline: primary UI says "Fair share", "Weight", "Share of worker time", "Waiting time"; no DRR/deficit/quantum jargon in primary copy.
 
 ### Mapping to Existing Primitives
-`tb.tenant_dispatch_deficits` (persisted DRR inside the claim transaction, weights `1..1000`, cap `2000`, floor `10`), `tb.queues`, `tb.worker_grants`, `QuotaGuard` interlock, `max_slots = min(queue_max, entitlement.max_concurrency)`, `tb.jobs.next_eligible_at` ([Chapter 11](11-schedules-batches-and-fairness-semantics.md), [Chapter 40](40-atomic-admission-claim-and-capacity-algorithms.md)). New supporting primitives are sampled `tb.dispatch_decisions`, per-minute `tb.fairness_snapshots`, and optional `min_slots`.
+`cadelora.tenant_dispatch_deficits` (persisted DRR inside the claim transaction, weights `1..1000`, cap `2000`, floor `10`), `cadelora.queues`, `cadelora.worker_grants`, `RunBudget` interlock, `max_slots = min(queue_max, entitlement.max_concurrency)`, `cadelora.jobs.next_eligible_at` ([Chapter 11](11-schedules-batches-and-fairness-semantics.md), [Chapter 40](40-atomic-admission-claim-and-capacity-algorithms.md)). New supporting primitives are sampled `cadelora.dispatch_decisions`, per-minute `cadelora.fairness_snapshots`, and optional `min_slots`.
 
 ### API / SDK Surface
 | Endpoint | Purpose | Notes |
@@ -119,27 +119,27 @@ Enable `FORCE ROW LEVEL SECURITY` with `tb_api` org policy. Retention aligns to 
 
 ### DDL Sketch (Additive)
 ```sql
-ALTER TABLE tb.tenant_dispatch_deficits
+ALTER TABLE cadelora.tenant_dispatch_deficits
   ADD COLUMN min_slots INT NOT NULL DEFAULT 0 CHECK (min_slots >= 0);
 
-CREATE TABLE tb.dispatch_decisions (
+CREATE TABLE cadelora.dispatch_decisions (
   decision_id       UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id         UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  queue_id          UUID NOT NULL REFERENCES tb.queues(queue_id) ON DELETE CASCADE,
-  job_id            UUID NULL REFERENCES tb.jobs(job_id) ON DELETE SET NULL,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id         UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  queue_id          UUID NOT NULL REFERENCES cadelora.queues(queue_id) ON DELETE CASCADE,
+  job_id            UUID NULL REFERENCES cadelora.jobs(job_id) ON DELETE SET NULL,
   pool_id           TEXT NOT NULL,
   deficit_snapshot_json JSONB NOT NULL,
   weight_used       INT NOT NULL,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_tb_dispatch_decisions_job ON tb.dispatch_decisions (job_id);
-CREATE INDEX idx_tb_dispatch_decisions_org_time ON tb.dispatch_decisions (org_id, created_at DESC);
+CREATE INDEX idx_cadelora_dispatch_decisions_job ON cadelora.dispatch_decisions (job_id);
+CREATE INDEX idx_cadelora_dispatch_decisions_org_time ON cadelora.dispatch_decisions (org_id, created_at DESC);
 
-CREATE TABLE tb.fairness_snapshots (
+CREATE TABLE cadelora.fairness_snapshots (
   snapshot_id       UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  queue_id          UUID NOT NULL REFERENCES tb.queues(queue_id) ON DELETE CASCADE,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  queue_id          UUID NOT NULL REFERENCES cadelora.queues(queue_id) ON DELETE CASCADE,
   bucket_minute     TIMESTAMPTZ NOT NULL,
   snapshot_json     JSONB NOT NULL,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -166,7 +166,7 @@ CREATE TABLE tb.fairness_snapshots (
 - Never expose other tenants' deficits, internal stack traces, worker identities, or raw payloads unless explicitly enabled. Portal is not a general auth system.
 
 ### Mapping to Existing Primitives
-`FORCE RLS` and tenant scoping ([Chapter 33](33-five-role-pg-isolation-and-rls.md)), `tb.tenant_dispatch_deficits`, `tb.usage_events`, `tb.artifacts`, `tb.audit_events`, short-lived grant/session patterns (`tb.rpc_operator_grants`), break-glass/audit patterns, 8-state UI matrix ([Chapter 50](50-console-workspace-and-8-state-ui-matrix.md)). Portal queries execute with `set_config('app.tenant_id')` / org RLS context under `tb_api` (`NOBYPASSRLS`).
+`FORCE RLS` and tenant scoping ([Chapter 33](33-five-role-pg-isolation-and-rls.md)), `cadelora.tenant_dispatch_deficits`, `cadelora.usage_events`, `cadelora.artifacts`, `cadelora.audit_events`, short-lived grant/session patterns (`cadelora.rpc_operator_grants`), break-glass/audit patterns, 8-state UI matrix ([Chapter 50](50-console-workspace-and-8-state-ui-matrix.md)). Portal queries execute with `set_config('app.tenant_id')` / org RLS context under `cadelora_api` (`NOBYPASSRLS`).
 
 ### API / SDK Surface
 | Endpoint | Purpose | Notes |
@@ -179,10 +179,10 @@ CREATE TABLE tb.fairness_snapshots (
 
 ### DDL Sketch (Additive)
 ```sql
-CREATE TABLE tb.portal_sessions (
+CREATE TABLE cadelora.portal_sessions (
   portal_session_id UUID PRIMARY KEY,
-  org_id            UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id         UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
+  org_id            UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id         UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
   token_sha256      BYTEA NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
   allowed_actions   TEXT[] NOT NULL DEFAULT ARRAY['view'],
   field_policy_json JSONB NOT NULL DEFAULT '{}'::jsonb, -- deny-by-default matrix
@@ -196,10 +196,10 @@ CREATE TABLE tb.portal_sessions (
   CHECK (expires_at <= created_at + INTERVAL '7 days')
 );
 
-CREATE TABLE tb.share_links (
+CREATE TABLE cadelora.share_links (
   share_link_id   UUID PRIMARY KEY,
-  org_id          UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id       UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
+  org_id          UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id       UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
   resource_type   TEXT NOT NULL CHECK (resource_type IN ('job', 'batch', 'schedule')),
   resource_id     UUID NOT NULL,
   token_sha256    BYTEA NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
@@ -225,13 +225,13 @@ CREATE TABLE tb.share_links (
 ### 5.1 Cost Firewall & Tenant P&L
 **Contract:** pre-dispatch spend controls scoped Org → Tenant → Queue → Handler/Schedule with cap in worker-minutes, sandbox-minutes, or currency, enforcement actions (*Hold*, *Reject at admission `402`*, *Throttle to 1 slot*, *Pause queue*, *Pause/stop sandbox*), priority-floor exemption, 70/85/95% + 3x alerts, forecast card, usage ledger with `Why was I charged?` zero-charge explanation, invoice simulator, per-tenant chargeback export.
 
-**Mapping:** `QuotaGuard` pre-dispatch hard/soft caps ([Chapter 42](42-quotaguard-hard-cap-and-cogs-protection.md)), `402 QUOTA_HARD_CAP_REACHED`, entitlement states, `tb.usage_events` (`worker_seconds` + `billed_reason`), `tb.tenant_dispatch_deficits`.
+**Mapping:** `RunBudget` pre-dispatch hard/soft caps ([Chapter 42](42-runbudget-hard-cap-and-cogs-protection.md)), `402 QUOTA_HARD_CAP_REACHED`, entitlement states, `cadelora.usage_events` (`worker_seconds` + `billed_reason`), `cadelora.tenant_dispatch_deficits`.
 
 **API / DDL:**
 ```sql
-CREATE TABLE tb.spend_policies (
+CREATE TABLE cadelora.spend_policies (
   policy_id       UUID PRIMARY KEY,
-  org_id          UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id          UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   scope_kind      TEXT NOT NULL CHECK (scope_kind IN ('org', 'tenant', 'queue', 'handler', 'schedule')),
   scope_id        UUID NULL,
   cap_unit        TEXT NOT NULL CHECK (cap_unit IN ('worker_minutes', 'sandbox_minutes', 'currency_minor')),
@@ -250,17 +250,17 @@ Endpoints: `POST/GET/PUT /api/v1/spend-policies`, `POST /spend-policies/simulate
 **Guardrails:** precedence = most-restrictive-wins; preview "What happens at cap"; hold means running jobs finish and new work waits; caps/alerts/ledger all tiers (trust/transparency never paywalled); per-tenant policies + chargeback Team+; forecast Pro+; anomaly/protected spend Enterprise. Risk: overage cannibalization — position as trust/upgrade driver.
 
 ### 5.2 Approval Gates Bound to Fences (optional — not committed as a standalone differentiator)
-**Status:** optional/deferred. Standalone approval policies, four-eyes/quorum holds, and channel integrations are **not committed** in the selected scope. What always ships as baseline: **safe confirmation before destructive actions** on every surface (console, SDK, external MCP, Ask Cadelora) — server-rendered confirmation summaries, single-use TTL confirmation tokens, step-up MFA/passkey where configured, `tb.command_receipts` idempotency, `canonical_command_sha256` binding, and audit ([Chapter 76](76-llm-mcp-integration.md) §5.2, [Chapter 79](79-in-app-ai-assistant.md) §7.3). The contract below is retained for a future decision.
+**Status:** optional/deferred. Standalone approval policies, four-eyes/quorum holds, and channel integrations are **not committed** in the selected scope. What always ships as baseline: **safe confirmation before destructive actions** on every surface (console, SDK, external MCP, Ask Cadelora) — server-rendered confirmation summaries, single-use TTL confirmation tokens, step-up MFA/passkey where configured, `cadelora.command_receipts` idempotency, `canonical_command_sha256` binding, and audit ([Chapter 76](76-llm-mcp-integration.md) §5.2, [Chapter 79](79-in-app-ai-assistant.md) §7.3). The contract below is retained for a future decision.
 
 **Contract:** high-risk actions (refunds, payouts, outbound email, deletes, AI tool calls) require human approval bound to `(job_version, attempt, fencing_token, effect_key, canonical_command_sha256)`. Approvals invalidate on retry or changed payload; approvers see current authoritative payload diff; support four-eyes/quorum, timeout auto-reject/escalate, step-up MFA, channels (email/Slack/webhook).
 
-**Mapping:** 8-state job FSM plus an additive durable hold sub-state (`held_approval` / `held (approval)` vocabulary; does not replace the canonical 8 job states), `tb.jobs.version`, attempts/fence, `effect_key`, `tb.audit_events`, step-up UV (`RequireFreshStepUp`), RBAC, Outbox notifications, signed `approval_token` bound to command hash + job version.
+**Mapping:** 8-state job FSM plus an additive durable hold sub-state (`held_approval` / `held (approval)` vocabulary; does not replace the canonical 8 job states), `cadelora.jobs.version`, attempts/fence, `effect_key`, `cadelora.audit_events`, step-up UV (`RequireFreshStepUp`), RBAC, Outbox notifications, signed `approval_token` bound to command hash + job version.
 
 **API / DDL:**
 ```sql
-CREATE TABLE tb.approval_policies (
+CREATE TABLE cadelora.approval_policies (
   policy_id        UUID PRIMARY KEY,
-  org_id           UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
+  org_id           UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
   scope_kind       TEXT NOT NULL CHECK (scope_kind IN ('handler_version', 'queue')),
   scope_id         UUID NOT NULL,
   condition_json   JSONB NOT NULL DEFAULT '{}'::jsonb, -- amount > X, field match, risk tag
@@ -273,11 +273,11 @@ CREATE TABLE tb.approval_policies (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE tb.approvals (
+CREATE TABLE cadelora.approvals (
   approval_id      UUID PRIMARY KEY,
-  org_id           UUID NOT NULL REFERENCES tb.orgs(org_id) ON DELETE RESTRICT,
-  tenant_id        UUID NOT NULL REFERENCES tb.tenants(tenant_id) ON DELETE RESTRICT,
-  job_id           UUID NOT NULL REFERENCES tb.jobs(job_id) ON DELETE CASCADE,
+  org_id           UUID NOT NULL REFERENCES cadelora.orgs(org_id) ON DELETE RESTRICT,
+  tenant_id        UUID NOT NULL REFERENCES cadelora.tenants(tenant_id) ON DELETE RESTRICT,
+  job_id           UUID NOT NULL REFERENCES cadelora.jobs(job_id) ON DELETE CASCADE,
   job_version      BIGINT NOT NULL,
   attempt_id       UUID NULL,
   fencing_token    BIGINT NULL,
@@ -307,10 +307,10 @@ Endpoints: `POST /api/v1/approval-policies`; worker/SDK `RequestApproval` (`job_
 **Contract (summary — full specification in [Chapter 79](79-in-app-ai-assistant.md)):**
 - A tool-using investigation assistant over Cadelora's own read models and docs (`get_run`, `get_attempts`, `get_logs`, `get_events`, `get_run_events`, `get_queue_state`, `get_fair_share_context`, `get_schedule_history`, `get_batch_status`, `get_usage_and_limits`, `search_docs`, `explain_policy`, `preview_replay`, `propose_fix`) plus gated action tools (`cancel_run`, `replay_run`, `create_schedule`) requiring explicit in-UI confirmation and audit.
 - Grounded answers: cites log lines, attempt events, timestamps, IDs, and doc sections; never invents causes; states when data is missing/stale; respects org/tenant RLS; never exposes secrets or hidden payload fields; logs assistant activity to audit.
-- **Shared `internal/tools` Tool Registry** with external MCP access ([Chapter 76](76-llm-mcp-integration.md)) — one tool contract, two surfaces — but its own console-session auth, conversation/session store (`tb.assistant_sessions`/`tb.assistant_messages`/`tb.assistant_tool_calls`/`tb.assistant_proposals`), retrieval over logs/events/docs, and safety rules.
-- Model-agnostic server-side provider config (`tb.ai_provider_configs`), streaming SSE responses, bounded prompt/tool loop, per-plan question quotas and rate limits; `QuotaGuard` still governs any admission triggered by a gated action.
+- **Shared `internal/tools` Tool Registry** with external MCP access ([Chapter 76](76-llm-mcp-integration.md)) — one tool contract, two surfaces — but its own console-session auth, conversation/session store (`cadelora.assistant_sessions`/`cadelora.assistant_messages`/`cadelora.assistant_tool_calls`/`cadelora.assistant_proposals`), retrieval over logs/events/docs, and safety rules.
+- Model-agnostic server-side provider config (`cadelora.ai_provider_configs`), streaming SSE responses, bounded prompt/tool loop, per-plan question quotas and rate limits; `RunBudget` still governs any admission triggered by a gated action.
 
-**Mapping to Existing Primitives:** `internal/tools` registry + executor, `tb.jobs`/`tb.attempts`/`tb.job_events`, `tb.schedule_occurrences`, `tb.batches`, `tb.tenant_dispatch_deficits`/`tb.dispatch_decisions`, `tb.usage_events`, `tb.audit_events`, `tb.command_receipts`, confirmation tokens, `FORCE RLS`, freshness envelope (§6), `tb.attempt_logs` + `tb.doc_chunks` (new additive stores).
+**Mapping to Existing Primitives:** `internal/tools` registry + executor, `cadelora.jobs`/`cadelora.attempts`/`cadelora.job_events`, `cadelora.schedule_occurrences`, `cadelora.batches`, `cadelora.tenant_dispatch_deficits`/`cadelora.dispatch_decisions`, `cadelora.usage_events`, `cadelora.audit_events`, `cadelora.command_receipts`, confirmation tokens, `FORCE RLS`, freshness envelope (§6), `cadelora.attempt_logs` + `cadelora.doc_chunks` (new additive stores).
 
 **Guardrails:** read-only tools by default; no arbitrary SQL/shell/web tool; tenant IDs never accepted from model args; server-side redaction before model calls; destructive actions require confirm-token redemption from the authenticated UI confirm endpoint (chat text cannot approve) + step-up where configured; tool output framed `_untrusted`; no message bodies in audit metadata; Never-Paywall manual reads/cancel/replay/preview/docs stay available without assistant quota.
 
@@ -319,18 +319,18 @@ Endpoints: `POST /api/v1/approval-policies`; worker/SDK `RequestApproval` (`job_
 **Surfaces:** **Sandboxes — Active** (CD-168); **Create sandbox** (CD-169); **Sandbox detail — Activity & cost** (CD-170); **AI action — Run in sandbox** (CD-171); **Billing — Sandbox usage** (CD-172); **Settings — Sandbox policy** (CD-173); provider management/routing screens **Settings — Storage providers** (CD-174), **Settings — Storage routing rules** (CD-175), **Settings — Sandbox providers** (CD-176), **Create sandbox — Provider & runtime** (CD-177); shared **Confirm action dialog** (CD-150). **Sandboxes** is a top-level console nav item; provider management lives under **Settings**.
 
 **Contract (summary — full specification in [Chapter 77](77-archil-artifact-storage.md)):**
-- **Provider-agnostic storage and sandboxes; Archil is reference/default.** `ArtifactStore` (Put/Get/Range/List/Stat/Delete/SignShareURL/Copy/Health) supports Archil, S3-compatible (AWS S3, Cloudflare R2, GCS S3 interop, MinIO), and local dev. `SandboxProvider` (Create/Exec/Pause/Resume/Stop/Delete/Upload/Download/GetUsage/Cost/Health/Capabilities) supports Archil, Modal, Fly Machines, E2B, and Kubernetes/containerd/custom (architecture-level). DB records provider id/region per artifact/blob and sandbox; provider registry/config (`tb.storage_providers`, `tb.sandbox_providers`), encrypted secret refs, health checks, capability matrix, and routing rules select providers per org/customer/region/file type/plan/class/profile. Operators can replace Archil or run multiple providers simultaneously (e.g. EU→Archil EU, US→S3 US; short commands→Archil, long/GPU→Modal) with primary + ordered fallbacks, cost-aware/residency-aware routing, explicit pinning vs automatic, and no silent cross-region data movement. Only `il-api`/`il-admin` hold provider secrets.
-- **Default-on capability for every workspace**, not feature-flagged off: `TASKBRAE_SANDBOXES_ENABLED=true` (legacy alias `ARCHIL_SANDBOXES_ENABLED=true`) by default; any workspace can create/run an isolated VM when needed on any allowed/healthy provider. Workspace admins can restrict/disable via **Settings → Sandbox policy** and allowed providers; plans clamp size/concurrency/allowance.
+- **Provider-agnostic storage and sandboxes; Archil is reference/default.** `ArtifactStore` (Put/Get/Range/List/Stat/Delete/SignShareURL/Copy/Health) supports Archil, S3-compatible (AWS S3, Cloudflare R2, GCS S3 interop, MinIO), and local dev. `SandboxProvider` (Create/Exec/Pause/Resume/Stop/Delete/Upload/Download/GetUsage/Cost/Health/Capabilities) supports Archil, Modal, Fly Machines, E2B, and Kubernetes/containerd/custom (architecture-level). DB records provider id/region per artifact/blob and sandbox; provider registry/config (`cadelora.storage_providers`, `cadelora.sandbox_providers`), encrypted secret refs, health checks, capability matrix, and routing rules select providers per org/customer/region/file type/plan/class/profile. Operators can replace Archil or run multiple providers simultaneously (e.g. EU→Archil EU, US→S3 US; short commands→Archil, long/GPU→Modal) with primary + ordered fallbacks, cost-aware/residency-aware routing, explicit pinning vs automatic, and no silent cross-region data movement. Only `cadelora-api`/`cadelora-admin` hold provider secrets.
+- **Default-on capability for every workspace**, not feature-flagged off: `CADELORA_SANDBOXES_ENABLED=true` (legacy alias `ARCHIL_SANDBOXES_ENABLED=true`) by default; any workspace can create/run an isolated VM when needed on any allowed/healthy provider. Workspace admins can restrict/disable via **Settings → Sandbox policy** and allowed providers; plans clamp size/concurrency/allowance.
 - **Two modes:** short-lived `Exec`/`disk.exec` commands (`<=5 min`, fresh microVM/sandbox, files persist) and persistent VMs/sandboxes (`<=24h`, pause/resume/stop/delete where provider capability supports, default 30 min idle auto-pause, durable root disk/volume). Sandbox profiles (runtime/size/duration/GPU) resolve to providers by policy/capability.
 - **Metered paid add-on above included allowance:** sandbox seconds metered as vCPU-hours + GiB-hours, plus `disk.exec` calls, storage GiB-hours, and egress. Included monthly allowance by plan (Free 30 min + 250 calls hard-stopped; Pro 2 hr + 2,500 calls; Team 10 hr + 25,000 calls; Enterprise custom); overage billed at add-on rates (`$0.14/vCPU-hr + $0.05/GiB-hr`, `$0.25/1,000` exec calls, `$0.50/GiB-mo` storage, `$0.15/GB` egress) via Stripe metered SKU `sandbox_usage_addon`.
-- **Cost preview before start + safeguards:** every start/run/resume returns a server-computed estimate (max cost, allowance/budget remaining, auto-pause/auto-stop); `QuotaGuard` + workspace/org budgets + concurrency caps block before billable compute; mid-run budget hit auto-pauses/stops; 70/85/95% + anomaly alerts; stop/pause/delete are Never-Paywall.
+- **Cost preview before start + safeguards:** every start/run/resume returns a server-computed estimate (max cost, allowance/budget remaining, auto-pause/auto-stop); `RunBudget` + workspace/org budgets + concurrency caps block before billable compute; mid-run budget hit auto-pauses/stops; 70/85/95% + anomaly alerts; stop/pause/delete are Never-Paywall.
 - **AI-triggered workflows:** external MCP clients (ChatGPT, Claude, Codex, Cursor, Gemini) and Ask Cadelora invoke the shared sandbox tools (`list_sandboxes`, `create_sandbox`, `run_in_sandbox`, `get_sandbox`, `pause_sandbox`, `resume_sandbox`, `stop_sandbox`, `delete_sandbox`, `upload_sandbox_file`, `list_sandbox_files`) with scopes `sandbox:read|write|run`, `costly`/`destructive` confirmation rules, caps, and audit. Tools accept optional `provider`/`profile` (default routing policy), return resolved provider/profile + cost estimate, and respect admin allowed-provider policy; agents can use any allowed provider. "Create a sandbox and run X" shows an estimate card and requires UI confirmation (chat text never approves); UI hides provider unless Advanced or user-chosen.
-- **Migration, failover, lock-in avoidance:** per-artifact provider column + dual-write/copy/verify/switch/cutover/rollback, share links/downloads always through `il-api`, GDPR erasure across all providers, provider outage/failover semantics with no silent cross-region movement, normalized metering (provider cost vs billed add-on price, margin/audit), and provider-neutral schema/interfaces so Archil or any provider can be replaced without customer-visible URL changes.
-- **Security:** provider microVM/container isolation per sandbox; one org/tenant per sandbox; only own workspace/scratch volume mounted; egress deny-by-default + allowlist; secrets brokered outside the guest (never in env/files/output); provider account keys only in `il-api`/`il-admin`; workers get short-lived scoped runtime tokens only for job-bound sandboxes; Postgres (`tb.sandboxes`, `tb.sandbox_policies`, `tb.storage_providers`, `tb.sandbox_providers`, `tb.usage_events`) remains authoritative.
+- **Migration, failover, lock-in avoidance:** per-artifact provider column + dual-write/copy/verify/switch/cutover/rollback, share links/downloads always through `cadelora-api`, GDPR erasure across all providers, provider outage/failover semantics with no silent cross-region movement, normalized metering (provider cost vs billed add-on price, margin/audit), and provider-neutral schema/interfaces so Archil or any provider can be replaced without customer-visible URL changes.
+- **Security:** provider microVM/container isolation per sandbox; one org/tenant per sandbox; only own workspace/scratch volume mounted; egress deny-by-default + allowlist; secrets brokered outside the guest (never in env/files/output); provider account keys only in `cadelora-api`/`cadelora-admin`; workers get short-lived scoped runtime tokens only for job-bound sandboxes; Postgres (`cadelora.sandboxes`, `cadelora.sandbox_policies`, `cadelora.storage_providers`, `cadelora.sandbox_providers`, `cadelora.usage_events`) remains authoritative.
 
-**Mapping to Existing Primitives:** `QuotaGuard` pre-dispatch + budgets ([Chapter 42](42-quotaguard-hard-cap-and-cogs-protection.md)), `tb.usage_events` + `tb.spend_policies` (extended `currency_minor`/`sandbox_minutes`), `tb.command_receipts`, confirmation tokens, `FORCE RLS`, audit, `internal/tools` registry, provider secret custody/vault, provider registry/routing (`tb.storage_providers`, `tb.sandbox_providers`), Archil reference `disk.exec`/sandbox adapters + provider-neutral `ArtifactStore`/`SandboxProvider`.
+**Mapping to Existing Primitives:** `RunBudget` pre-dispatch + budgets ([Chapter 42](42-runbudget-hard-cap-and-cogs-protection.md)), `cadelora.usage_events` + `cadelora.spend_policies` (extended `currency_minor`/`sandbox_minutes`), `cadelora.command_receipts`, confirmation tokens, `FORCE RLS`, audit, `internal/tools` registry, provider secret custody/vault, provider registry/routing (`cadelora.storage_providers`, `cadelora.sandbox_providers`), Archil reference `disk.exec`/sandbox adapters + provider-neutral `ArtifactStore`/`SandboxProvider`.
 
-**Guardrails:** default-on ≠ unlimited free (included allowance + metered add-on + hard caps); cost preview + confirmation before billable compute; no provider account key (e.g. `ARCHIL_API_KEY`) or tenant secret in sandbox; only `il-api`/`il-admin` hold provider secrets; egress deny-by-default; `delete_sandbox` always confirms; output/files framed `_untrusted`; cross-tenant sandbox IDs return uniform `404`; explicit provider pins validated against policy/residency; no silent cross-region data movement; local boot degrades gracefully when no provider is configured.
+**Guardrails:** default-on ≠ unlimited free (included allowance + metered add-on + hard caps); cost preview + confirmation before billable compute; no provider account key (e.g. `ARCHIL_API_KEY`) or tenant secret in sandbox; only `cadelora-api`/`cadelora-admin` hold provider secrets; egress deny-by-default; `delete_sandbox` always confirms; output/files framed `_untrusted`; cross-tenant sandbox IDs return uniform `404`; explicit provider pins validated against policy/residency; no silent cross-region data movement; local boot degrades gracefully when no provider is configured.
 
 **Screen list (CD-168 … CD-177; Sandboxes is a top-level console nav item; provider management in Settings):**
 
@@ -342,7 +342,7 @@ Endpoints: `POST /api/v1/approval-policies`; worker/SDK `RequestApproval` (`job_
 | CD-171 | AI action — Run in sandbox | Assistant action card + **Review & confirm** for `create_sandbox`/`run_in_sandbox`/`sandbox_run`: server-rendered cost estimate, allowance/budget remaining, auto-pause/auto-stop, egress allowlist, provenance, step-up when required |
 | CD-172 | Billing — Sandbox usage | **Usage & billing → Sandbox usage**: included allowance meter, add-on charges by meter, per-sandbox/per-workspace breakdown, forecast, budget status, 70/85/95% alerts, invoice line preview |
 | CD-173 | Settings — Sandbox policy | Workspace admin: enable sandboxes (default on), allow AI sandboxes, allow persistent VMs/short commands, allowed providers/profiles, allowed images, max vCPU/memory/session, idle pause, max concurrent, monthly budget, auto-approve max cost, egress deny-by-default + allowlist, credential brokering refs, audit link |
-| CD-174 | Settings — Storage providers | Owner/admin storage provider registry: Archil reference/default + S3-compatible (AWS/R2/GCS interop/MinIO) + local dev; region/residency, capability/health, cost model, write-only credential vault ref, enable/disable, test connection; secrets only in il-api/il-admin |
+| CD-174 | Settings — Storage providers | Owner/admin storage provider registry: Archil reference/default + S3-compatible (AWS/R2/GCS interop/MinIO) + local dev; region/residency, capability/health, cost model, write-only credential vault ref, enable/disable, test connection; secrets only in cadelora-api/cadelora-admin |
 | CD-175 | Settings — Storage routing rules | Owner/admin storage routing: scope (org/customer/region/file type/class/plan), primary + ordered fallbacks, pinned vs automatic, residency/no-cross-region guard, cost-aware toggle, priority, simulation/dry-run preview, audit |
 | CD-176 | Settings — Sandbox providers | Owner/admin sandbox provider registry: Archil reference/default + Modal/Fly/E2B/Kubernetes/custom; region/residency, capability matrix (GPU, pause/resume, max duration), health, cost model, write-only credential ref, enable/disable, test connection, AI allowed-provider policy |
 | CD-177 | Create sandbox — Provider & runtime | Advanced provider/profile selection: runtime/image family, profile (vCPU/memory/GPU/duration), provider picker limited to allowed/healthy providers with capability match, residency/region, estimated cost, fallback note; defaults to Automatic routing policy; hidden in basic flow unless Advanced or user-chosen |
@@ -359,8 +359,8 @@ Endpoints: `POST /api/v1/approval-policies`; worker/SDK `RequestApproval` (`job_
 | Schedules/Replay/Batches | occurrence ledger/admit, `POST .../jobs/{jid}/replays`, `POST .../batches/{bid}/redrive-failed`, batch export | Never paywall exports |
 | Agents/Ops/Compliance | agent identities/proposals/revoke, control-epoch preview/status/quarantine, compliance evidence packs/auditor sessions | Extends existing governance API |
 | Ask Cadelora | `POST/GET/DELETE /api/v1/tenants/{tid}/assistant/sessions`, `POST .../sessions/{sid}/messages` (SSE), `POST .../proposals/{pid}/confirm`, `POST .../confirmations/{cid}/execute`, `GET/PUT .../assistant/policy` | Console session only; shares Tool Registry + confirmation store with §5 of Chapter 76; see [Chapter 79](79-in-app-ai-assistant.md) §4.2 |
-| Sandboxes | `GET/POST /api/v1/tenants/{tid}/sandboxes`, `POST .../sandboxes/estimate`, `GET .../sandboxes/{sid}`, `POST .../sandboxes/{sid}/exec`, `POST .../pause\|resume\|stop`, `DELETE .../sandboxes/{sid}`, `POST/GET .../sandboxes/{sid}/files`, `GET .../sandboxes/{sid}/usage`, `GET/PUT .../sandbox-policy`, `GET .../sandbox-profiles` | Default-on metered add-on; provider-agnostic (`provider`/`profile` optional); Postgres authoritative; `QuotaGuard` + budget/concurrency caps; no raw URLs; see [Chapter 77](77-archil-artifact-storage.md) §8 |
-| Providers | `GET/POST/PUT /api/v1/admin/storage-providers`, `GET/POST/PUT /api/v1/admin/sandbox-providers`, `GET/POST/PUT /api/v1/admin/storage-routing-rules`, `GET/POST/PUT /api/v1/admin/sandbox-routing-rules`, `POST .../providers/{id}/health-check`, `GET /status` provider health | Owner/admin (`il-admin`/admin API); secrets write-only via vault refs; provider registry/routing data-driven; audit; see [Chapter 77](77-archil-artifact-storage.md) §3–§4 |
+| Sandboxes | `GET/POST /api/v1/tenants/{tid}/sandboxes`, `POST .../sandboxes/estimate`, `GET .../sandboxes/{sid}`, `POST .../sandboxes/{sid}/exec`, `POST .../pause\|resume\|stop`, `DELETE .../sandboxes/{sid}`, `POST/GET .../sandboxes/{sid}/files`, `GET .../sandboxes/{sid}/usage`, `GET/PUT .../sandbox-policy`, `GET .../sandbox-profiles` | Default-on metered add-on; provider-agnostic (`provider`/`profile` optional); Postgres authoritative; `RunBudget` + budget/concurrency caps; no raw URLs; see [Chapter 77](77-archil-artifact-storage.md) §8 |
+| Providers | `GET/POST/PUT /api/v1/admin/storage-providers`, `GET/POST/PUT /api/v1/admin/sandbox-providers`, `GET/POST/PUT /api/v1/admin/storage-routing-rules`, `GET/POST/PUT /api/v1/admin/sandbox-routing-rules`, `POST .../providers/{id}/health-check`, `GET /status` provider health | Owner/admin (`cadelora-admin`/admin API); secrets write-only via vault refs; provider registry/routing data-driven; audit; see [Chapter 77](77-archil-artifact-storage.md) §3–§4 |
 
 New webhooks: `effect.unknown`, `effect.resolved`, `fairness.starvation_risk`, `fairness.weight_changed`, `spend.threshold_crossed`, `spend.cap_reached`, `spend.anomaly_detected`, `approval.requested`, `approval.decided`, `approval.expired`, `approval.invalidated`, `schedule.misfired`, `schedule.dst_gap_skipped`, `schedule.blocked_quota`, `batch.completed_with_failures`, `portal.session.created`, `share_link.created`, `control_epoch.rotated`, `compliance.evidence_pack.ready`, `sandbox.created`, `sandbox.command.completed`, `sandbox.paused`, `sandbox.resumed`, `sandbox.stopped`, `sandbox.deleted`, `sandbox.budget_exceeded`, `sandbox.failed`, `sandbox.expired`.
 
@@ -429,7 +429,7 @@ Mandatory rules ([Chapter 00](00-product-contract-and-commercial-pricing.md) §6
 - Never paywall effect read/resolve/export, queue-health inspection, or batch exports.
 - Never meter per effect or per approval; keep worker-minutes as the core value metric and monetize depth/governance. Sandbox compute is a separate metered add-on above a small included allowance (default-on capability is not unlimited free usage).
 - Never paywall sandbox stop/pause/delete, usage/cost visibility, or budget/egress safety controls; always show a server-computed cost preview before billable sandbox compute and require confirmation per policy.
-- No feature may contradict existing limits: artifacts remain `<=10 MiB`, workers keep zero DB credentials, RLS `FORCE` isolation applies to every new table, and `QuotaGuard` remains pre-dispatch.
+- No feature may contradict existing limits: artifacts remain `<=10 MiB`, workers keep zero DB credentials, RLS `FORCE` isolation applies to every new table, and `RunBudget` remains pre-dispatch.
 
 ## 8. Sequencing, Dependencies and Success Metrics
 
@@ -440,8 +440,8 @@ Mandatory rules ([Chapter 00](00-product-contract-and-commercial-pricing.md) §6
 4. **Cost Firewall phase 1** (org/tenant caps, usage ledger explainer, forecast) — depends on Redis counter extension.
 5. **Freshness Contract** (response envelope + badge + 8-state enforcement).
 6. **Share links** (expiring/revocable run/batch/schedule links) — fast slice of portal value.
-7. **Ask Cadelora — read-only run investigation** (Run detail drawer, shared Tool Registry `Audience` routing, sessions/messages, docs index, `tb.attempt_logs`, model gateway + mock provider, audit) — see [Chapter 79](79-in-app-ai-assistant.md).
-8. **Provider-agnostic storage & Archil sandboxes — default-on metered capability** (`ArtifactStore`/`SandboxProvider`, provider registry/routing `tb.storage_providers`/`tb.sandbox_providers`, Archil reference/default + replaceable/multi-provider adapters, `tb.sandboxes`/`tb.sandbox_policies`, short command + persistent VM, cost preview, plan allowances + Stripe metered add-on `sandbox_usage_addon`, `QuotaGuard`/budget/concurrency caps, egress deny-by-default + credential brokering, normalized metering/margin, migration/backfill/rollback, AI/MCP + Ask Cadelora sandbox tools with optional provider/profile, console CD-168..177) — see [Chapter 77](77-archil-artifact-storage.md).
+7. **Ask Cadelora — read-only run investigation** (Run detail drawer, shared Tool Registry `Audience` routing, sessions/messages, docs index, `cadelora.attempt_logs`, model gateway + mock provider, audit) — see [Chapter 79](79-in-app-ai-assistant.md).
+8. **Provider-agnostic storage & Archil sandboxes — default-on metered capability** (`ArtifactStore`/`SandboxProvider`, provider registry/routing `cadelora.storage_providers`/`cadelora.sandbox_providers`, Archil reference/default + replaceable/multi-provider adapters, `cadelora.sandboxes`/`cadelora.sandbox_policies`, short command + persistent VM, cost preview, plan allowances + Stripe metered add-on `sandbox_usage_addon`, `RunBudget`/budget/concurrency caps, egress deny-by-default + credential brokering, normalized metering/margin, migration/backfill/rollback, AI/MCP + Ask Cadelora sandbox tools with optional provider/profile, console CD-168..177) — see [Chapter 77](77-archil-artifact-storage.md).
 
 ### Next (3–6 months) — "Platform moat"
 9. **Fair-Share Control Room** (snapshots, decisions, simulator, tenant 360).
@@ -477,13 +477,13 @@ Mandatory rules ([Chapter 00](00-product-contract-and-commercial-pricing.md) §6
 | Gate | Pass Condition |
 |---|---|
 | Effect certainty | Unknown effect blocks automatic replay under `non_idempotent_block_unknown`; `ResolveUnknownEffect` with `confirm_effect_applied` marks job `succeeded` without a new attempt; reason `<12` rejected; `expected_job_version` conflict returns `409`; certificate JSON includes hashes/fence/audit IDs. |
-| Fairness | Claim path and simulator use the same Go/SQL function; weights `1..1000`, cap `2000`, floor `10`; `QuotaGuard` interlock skips blocked tenants; "Why this order?" returns the claim-time deficit snapshot. |
+| Fairness | Claim path and simulator use the same Go/SQL function; weights `1..1000`, cap `2000`, floor `10`; `RunBudget` interlock skips blocked tenants; "Why this order?" returns the claim-time deficit snapshot. |
 | Portal isolation | Portal session/share token is one-time/TTL-bound/revocable; cross-tenant access returns uniform `404`; deny-by-default field matrix redacts payload/logs/worker IDs; every portal read runs under `FORCE RLS`; audit records session creation/revocation. |
 | Cost firewall | Pre-dispatch cap rejects with `402 QUOTA_HARD_CAP_REACHED` including `policy_id`/`reset_at`; zero-charge reasons explain every `0` billable unit; most-restrictive policy wins; usage ledger never paywalled. |
 | Approvals (optional — not committed standalone) | If enabled: approval invalidates on retry/changed payload (`canonical_command_sha256` mismatch); durable hold releases worker slot; resume uses fresh fence; four-eyes/quorum enforced server-side; decisions audited. Baseline safe confirmations (single-use 5m token bound to args hash, server-rendered summary, step-up where configured) apply on every surface regardless. |
 | Ask Cadelora | Grounded answers cite only evidence IDs returned in that turn; unsupported causes removed/flagged; missing/stale data stated with `as_of`; cross-tenant IDs return `404`; hidden fields/secrets never reach the model; gated actions require UI confirm + single-use token (+ step-up when configured); audit rows carry `actor_kind='user'`, `via='ask_cadelora'`; full gates in [Chapter 79](79-in-app-ai-assistant.md) §10. |
-| Archil sandboxes / provider-agnostic layer (#14) | Default-on `TASKBRAE_SANDBOXES_ENABLED=true` (legacy `ARCHIL_SANDBOXES_ENABLED`); workspace policy can disable/restrict and set allowed providers; `ArtifactStore`/`SandboxProvider` provider-neutral interfaces with Archil reference/default + S3-compatible/Modal/Fly/E2B/Kubernetes/custom implementations; registry/routing supports multi-provider, residency/cost-aware routing, pinned vs auto, ordered fallbacks, no silent cross-region movement; cost estimate (with resolved provider/profile) returned before confirmation for costly tools; included allowance + metered add-on billing with provider cost vs billed price recorded; `QuotaGuard`/budget/concurrency caps and mid-run auto-pause/stop; short command `<=5 min`, persistent `<=24h`, idle auto-pause 30 min; stop/pause/delete Never-Paywall; egress deny-by-default; secrets brokered never in guest; provider keys only in `il-api`/`il-admin`; workers only short-lived scoped tokens; Postgres authoritative; cross-tenant sandbox ID `404`; migration/backfill/rollback + erasure across providers; AI tools accept optional provider/profile, return resolved provider/profile + cost estimate, audit provider/profile/estimate/actual cost and no secrets/output; screens CD-168..177; full gates in [Chapter 77](77-archil-artifact-storage.md) §13 and [Chapter 76](76-llm-mcp-integration.md) §10. |
+| Archil sandboxes / provider-agnostic layer (#14) | Default-on `CADELORA_SANDBOXES_ENABLED=true` (legacy `ARCHIL_SANDBOXES_ENABLED`); workspace policy can disable/restrict and set allowed providers; `ArtifactStore`/`SandboxProvider` provider-neutral interfaces with Archil reference/default + S3-compatible/Modal/Fly/E2B/Kubernetes/custom implementations; registry/routing supports multi-provider, residency/cost-aware routing, pinned vs auto, ordered fallbacks, no silent cross-region movement; cost estimate (with resolved provider/profile) returned before confirmation for costly tools; included allowance + metered add-on billing with provider cost vs billed price recorded; `RunBudget`/budget/concurrency caps and mid-run auto-pause/stop; short command `<=5 min`, persistent `<=24h`, idle auto-pause 30 min; stop/pause/delete Never-Paywall; egress deny-by-default; secrets brokered never in guest; provider keys only in `cadelora-api`/`cadelora-admin`; workers only short-lived scoped tokens; Postgres authoritative; cross-tenant sandbox ID `404`; migration/backfill/rollback + erasure across providers; AI tools accept optional provider/profile, return resolved provider/profile + cost estimate, audit provider/profile/estimate/actual cost and no secrets/output; screens CD-168..177; full gates in [Chapter 77](77-archil-artifact-storage.md) §13 and [Chapter 76](76-llm-mcp-integration.md) §10. |
 | Never-Paywall | Effects resolve/read/export, cancel, queue-health inspection, batch exports, security controls/alerts, billing transparency, and GDPR erasure work on Free and in `PAST_DUE_GRACE`/`DISPUTE_HOLD`. |
 | Consistency | No new table bypasses `FORCE RLS`; no new worker path gains DB credentials; artifacts remain `<=10 MiB` and no raw bucket URLs; all new endpoints use strict JSON/unknown-field rejection and uniform `404`. |
 
-Cross-references: [Chapter 00](00-product-contract-and-commercial-pricing.md), [Chapter 10](10-job-attempt-lease-and-billing-state-machines.md), [Chapter 11](11-schedules-batches-and-fairness-semantics.md), [Chapter 32](32-schedule-batch-and-artifact-ddl.md), [Chapter 33](33-five-role-pg-isolation-and-rls.md), [Chapter 42](42-quotaguard-hard-cap-and-cogs-protection.md), [Chapter 63](63-batch-schedule-artifact-and-governance-api.md), [Chapter 66](66-governance-configuration-and-effect-resolution-api.md), [Chapter 76](76-llm-mcp-integration.md), [Chapter 77](77-archil-artifact-storage.md), [Chapter 79](79-in-app-ai-assistant.md), [Chapter 85](85-security-hardening-and-threat-model.md).
+Cross-references: [Chapter 00](00-product-contract-and-commercial-pricing.md), [Chapter 10](10-job-attempt-lease-and-billing-state-machines.md), [Chapter 11](11-schedules-batches-and-fairness-semantics.md), [Chapter 32](32-schedule-batch-and-artifact-ddl.md), [Chapter 33](33-five-role-pg-isolation-and-rls.md), [Chapter 42](42-runbudget-hard-cap-and-cogs-protection.md), [Chapter 63](63-batch-schedule-artifact-and-governance-api.md), [Chapter 66](66-governance-configuration-and-effect-resolution-api.md), [Chapter 76](76-llm-mcp-integration.md), [Chapter 77](77-archil-artifact-storage.md), [Chapter 79](79-in-app-ai-assistant.md), [Chapter 85](85-security-hardening-and-threat-model.md).
