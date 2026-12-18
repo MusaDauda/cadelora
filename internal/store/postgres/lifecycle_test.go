@@ -26,6 +26,7 @@ func testStore(t *testing.T) *Store {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
+	lockDB(t, pool)
 
 	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS cadelora CASCADE`); err != nil {
 		t.Fatalf("drop schema: %v", err)
@@ -45,6 +46,23 @@ func testStore(t *testing.T) *Store {
 		}
 	}
 	return &Store{Pool: pool, Budget: billing.New(pool)}
+}
+
+func lockDB(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire lock connection: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(742020)`); err != nil {
+		conn.Release()
+		t.Fatalf("acquire db test lock: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.Exec(ctx, `SELECT pg_advisory_unlock(742020)`)
+		conn.Release()
+	})
 }
 
 func seedOrgAndQueue(t *testing.T, s *Store) (string, string) {
