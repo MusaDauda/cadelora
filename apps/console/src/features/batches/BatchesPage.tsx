@@ -90,12 +90,22 @@ export function BatchesPage() {
     }
   }
 
+  const running = batches.filter((b) => b.status === 'running').length
+  const completed = batches.filter((b) => b.status === 'completed').length
+  const failed = batches.filter((b) => b.status === 'completed_with_failures').length
+
   return (
     <>
       <PageHeader title="Batches" subtitle="Group related runs and cancel the whole batch safely.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      <div className="stat-grid">
+        <div className="stat"><div className="label">Running</div><div className="value">{running}</div><div className="muted">batches in progress</div></div>
+        <div className="stat"><div className="label">Completed</div><div className="value">{completed}</div><div className="muted">all members succeeded</div></div>
+        <div className="stat"><div className="label">With failures</div><div className="value">{failed}</div><div className="muted">finished with failed runs</div></div>
+        <div className="stat"><div className="label">Total batches</div><div className="value">{batches.length}</div><div className="muted">in this workspace</div></div>
+      </div>
       {canOperate && <form className="card pad form-card" onSubmit={(e) => void create(e)}>
         <h2>New batch</h2>
         <div className="form-grid">

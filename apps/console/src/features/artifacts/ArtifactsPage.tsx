@@ -122,12 +122,21 @@ export function ArtifactsPage() {
     }
   }
 
+  const ready = artifacts.filter((a) => a.state === 'ready').length
+  const totalBytes = artifacts.reduce((n, a) => n + a.byteCount, 0)
+
   return (
     <>
       <PageHeader title="Artifacts" subtitle="Files attached to runs, verified by SHA-256 on upload.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      <div className="stat-grid">
+        <div className="stat"><div className="label">Ready</div><div className="value">{ready}</div><div className="muted">verified artifacts</div></div>
+        <div className="stat"><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
+        <div className="stat"><div className="label">Max size</div><div className="value">10 MB</div><div className="muted">per artifact</div></div>
+        <div className="stat"><div className="label">Integrity</div><div className="value">SHA-256</div><div className="muted">checked on upload</div></div>
+      </div>
       {canOperate && <form className="card pad form-card" onSubmit={(e) => void upload(e)}>
         <h2>Upload artifact</h2>
         <div className="form-grid">
