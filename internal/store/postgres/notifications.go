@@ -195,10 +195,10 @@ func (s *Store) EnqueueNotificationsTx(ctx context.Context, tx pgx.Tx, orgID, ev
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO cadelora.notification_deliveries (delivery_id, org_id, endpoint_id, event_type, payload)
-		SELECT $1::uuid, e.org_id, e.endpoint_id, $2, $3::jsonb
+		SELECT gen_random_uuid(), e.org_id, e.endpoint_id, $1, $2::jsonb
 		FROM cadelora.notification_endpoints e
-		WHERE e.org_id = $4::uuid AND e.enabled AND $2 = ANY(e.events)`,
-		uuid.NewString(), eventType, string(raw), orgID)
+		WHERE e.org_id = $3::uuid AND e.enabled AND $1 = ANY(e.events)`,
+		eventType, string(raw), orgID)
 	return err
 }
 
@@ -245,7 +245,7 @@ func (s *Store) ClaimDueDeliveries(ctx context.Context, limit int) ([]DeliveryJo
 			LIMIT $1
 		)
 		UPDATE cadelora.notification_deliveries d
-		SET status='sending', locked_until=now() + interval '2 minutes'
+		SET status='sending', locked_until=now() + interval '10 minutes'
 		FROM due, cadelora.notification_endpoints e
 		WHERE d.delivery_id = due.delivery_id AND e.endpoint_id = d.endpoint_id
 		RETURNING d.delivery_id::text, d.endpoint_id::text, d.org_id::text, d.event_type, d.payload,
@@ -276,7 +276,7 @@ func (s *Store) ClaimDueDeliveries(ctx context.Context, limit int) ([]DeliveryJo
 func (s *Store) MarkDeliveryDelivered(ctx context.Context, deliveryID string) error {
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE cadelora.notification_deliveries
-		SET status='delivered', delivered_at=now(), locked_until=NULL, last_error=NULL
+		SET status='delivered', delivered_at=now(), locked_until=NULL, last_error=NULL, attempts=attempts+1
 		WHERE delivery_id=$1::uuid`, deliveryID)
 	return err
 }

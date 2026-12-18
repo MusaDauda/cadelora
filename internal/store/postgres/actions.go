@@ -31,22 +31,23 @@ func (s *Store) CreateAction(ctx context.Context, orgID, jobID, actionKey, kind,
 	}
 	defer tx.Rollback(ctx)
 	var a Action
+	var inserted bool
 	err = tx.QueryRow(ctx, `
 		WITH job AS (SELECT org_id FROM cadelora.jobs WHERE job_id = $1::uuid AND org_id = $7::uuid)
 		INSERT INTO cadelora.actions (action_id, org_id, job_id, action_key, kind, summary, status, evidence)
 		SELECT $2::uuid, job.org_id, $1::uuid, $3, $4, NULLIF($5, ''), 'pending', $6::jsonb FROM job
 		ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = COALESCE(EXCLUDED.summary, cadelora.actions.summary)
 		RETURNING action_id::text, job_id::text, COALESCE(attempt_id::text, ''), action_key, kind,
-		          COALESCE(summary, ''), status, evidence, COALESCE(resolved_by, ''), resolved_at, created_at`,
+		          COALESCE(summary, ''), status, evidence, COALESCE(resolved_by, ''), resolved_at, created_at, (xmax = 0)`,
 		jobID, uuid.NewString(), actionKey, kind, summary, string(evidence), orgID,
-	).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status, &a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt)
+	).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status, &a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt, &inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if a.Status == "pending" {
+	if inserted && a.Status == "pending" {
 		if err := s.enqueueRunEvent(ctx, tx, orgID, jobID, "action.pending", map[string]any{
 			"action": map[string]any{"id": a.ID, "kind": a.Kind, "summary": a.Summary},
 		}); err != nil {

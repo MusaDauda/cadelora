@@ -593,8 +593,8 @@ func fmtInt(n int64) string {
 
 func (s *Server) listNotificationEndpoints(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot manage notifications.")
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
 		return
 	}
 	list, err := s.store.ListNotificationEndpoints(r.Context(), p.OrgID)
@@ -693,8 +693,8 @@ func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot manage notifications.")
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
 		return
 	}
 	list, err := s.store.ListNotificationDeliveries(r.Context(), p.OrgID, 50)

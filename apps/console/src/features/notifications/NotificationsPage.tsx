@@ -28,6 +28,11 @@ export function NotificationsPage() {
   const [copied, setCopied] = useState(false)
 
   async function load() {
+    if (!isAdmin) {
+      setLoading(false)
+      setLoaded(true)
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -46,7 +51,7 @@ export function NotificationsPage() {
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [isAdmin])
 
   function toggleEvent(id: string) {
     setEvents((current) => current.includes(id) ? current.filter((e) => e !== id) : [...current, id])
@@ -102,6 +107,7 @@ export function NotificationsPage() {
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      {!isAdmin && <div className="card"><div className="empty">Only workspace owners and admins can view notification settings.</div></div>}
       {secret && (
         <div className="callout success">
           <b>Copy your webhook signing secret now.</b> It is shown only once.
@@ -111,7 +117,7 @@ export function NotificationsPage() {
           </div>
         </div>
       )}
-      {isAdmin && (
+      {isAdmin && (<>
         <form className="card pad form-card" onSubmit={(e) => void create(e)}>
           <h2>New endpoint</h2>
           <div className="form-grid">
@@ -138,7 +144,8 @@ export function NotificationsPage() {
           </div>
           <div className="form-actions"><button className="btn primary" disabled={creating || events.length === 0}>{creating ? 'Creating…' : 'Create endpoint'}</button></div>
         </form>
-      )}
+      </>)}
+      {isAdmin && <>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading notifications…</div>
           : endpoints.length === 0 ? (error ? null : <div className="empty">No notification endpoints yet.</div>)
@@ -176,6 +183,7 @@ export function NotificationsPage() {
           </tbody>
         </table>
       </div>
+      </>}
     </>
   )
 }

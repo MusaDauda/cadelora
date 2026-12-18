@@ -46,6 +46,9 @@ func NewDispatcher(store Store, key []byte, resendKey, from string) *Dispatcher 
 }
 
 func (d *Dispatcher) ProcessDue(ctx context.Context, limit int) (int, error) {
+	if limit <= 0 || limit > 20 {
+		limit = 20
+	}
 	jobs, err := d.Store.ClaimDueDeliveries(ctx, limit)
 	if err != nil {
 		return 0, err

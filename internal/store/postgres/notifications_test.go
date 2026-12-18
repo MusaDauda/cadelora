@@ -85,6 +85,39 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 		t.Fatalf("deliveries after action = %+v", deliveries)
 	}
 
+	// Two endpoints on the same event must each get their own delivery row.
+	ep2, err := s.CreateNotificationEndpoint(ctx, orgID, "email", "ops email", "ops@example.com", []string{"run.succeeded"}, nil, "user_1")
+	if err != nil {
+		t.Fatalf("second endpoint: %v", err)
+	}
+	job2, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2, err := s.ClaimWork(ctx, queueID, "w-2", 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartAttempt(ctx, a2.AttemptID, a2.FencingToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteAttempt(ctx, a2.AttemptID, a2.FencingToken, true, "", ""); err != nil {
+		t.Fatalf("complete with two endpoints: %v", err)
+	}
+	all, _ := s.ListNotificationDeliveries(ctx, orgID, 20)
+	matched := 0
+	for _, d := range all {
+		if d.EventType == "run.succeeded" && d.Status == "pending" {
+			matched++
+		}
+	}
+	if matched != 2 {
+		t.Fatalf("expected 2 run.succeeded deliveries for 2 endpoints, got %d: %+v", matched, all)
+	}
+	if err := s.DeleteNotificationEndpoint(ctx, orgID, ep2.ID, "user_1"); err != nil {
+		t.Fatal(err)
+	}
+	_ = job2
 	if err := s.DeleteNotificationEndpoint(ctx, otherOrg, ep.ID, "user_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-org delete err = %v", err)
 	}

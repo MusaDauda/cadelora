@@ -465,8 +465,13 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer list notification endpoints status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"ops"`) || strings.Contains(rec.Body.String(), notifResp.Secret) {
-		t.Fatalf("list notification endpoints = %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("admin list notification endpoints = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"x","target":"https://example.com/hook","events":["run.succeeded"]}`)))
@@ -475,8 +480,13 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer notification deliveries status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("notification deliveries status = %d", rec.Code)
+		t.Fatalf("admin notification deliveries status = %d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, nil))
