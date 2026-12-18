@@ -253,6 +253,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		{http.MethodGet, "/api/v1/usage", ""},
 		{http.MethodGet, "/api/v1/members", ""},
 		{http.MethodPost, "/api/v1/runs/" + jobB + "/ask", `{"question":"why?"}`},
+		{http.MethodGet, "/api/v1/audit", ""},
 	} {
 		req = httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
@@ -492,6 +493,18 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete notification endpoint status = %d", rec.Code)
+	}
+
+	// Audit log is admin-only and includes workspace mutations.
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "api_key.created") {
+		t.Fatalf("admin audit status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer audit status = %d, want 403", rec.Code)
 	}
 
 	// Replay is operator-only and org-scoped.

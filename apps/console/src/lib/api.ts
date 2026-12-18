@@ -103,3 +103,8 @@ export type NotificationDelivery = {
   eventType: string; status: string; attempts: number; nextAttemptAt: string
   lastError?: string; createdAt: string; deliveredAt?: string
 }
+
+export type AuditEntry = {
+  id: number; actorType: string; actorId: string; action: string
+  targetType?: string; targetId?: string; metadata?: unknown; createdAt: string
+}

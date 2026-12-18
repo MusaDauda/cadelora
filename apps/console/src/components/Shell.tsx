@@ -12,6 +12,7 @@ const nav = [
   { label: 'Notifications', path: '/notifications' },
   { label: 'Usage & billing', path: '/usage-billing' },
   { label: 'Settings', path: '/settings' },
+  { label: 'Audit log', path: '/audit' },
 ]
 
 export function Shell() {

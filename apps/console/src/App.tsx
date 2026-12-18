@@ -12,6 +12,7 @@ import { ArtifactsPage } from './features/artifacts/ArtifactsPage'
 import { UsageBillingPage } from './features/usage/UsageBillingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { NotificationsPage } from './features/notifications/NotificationsPage'
+import { AuditPage } from './features/audit/AuditPage'
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/usage-billing" element={<UsageBillingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/audit" element={<AuditPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
