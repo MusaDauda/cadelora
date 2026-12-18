@@ -75,6 +75,9 @@ func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.MinConns < 1 {
+		cfg.MinConns = 1
+	}
 	if direct {
 		tlsCfg := directTLSConfig(sslmode, host)
 		cfg.ConnConfig.TLSConfig = nil

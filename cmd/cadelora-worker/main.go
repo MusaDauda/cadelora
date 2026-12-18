@@ -40,7 +40,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second}
 	registry := worker.NewRegistry()
 	log.Printf("cadelora-worker %s started for queue %s", workerID, cfg.WorkerQueueID)
 	for ctx.Err() == nil {
@@ -93,7 +93,7 @@ func main() {
 			return
 		}
 
-		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		completeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		payload := map[string]any{"fencingToken": w.FencingToken, "succeeded": runErr == nil}
 		if runErr != nil {
 			class := worker.ErrorClass(runErr)
