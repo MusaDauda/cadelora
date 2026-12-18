@@ -59,6 +59,16 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if token := bearerToken(r); strings.HasPrefix(token, "cdlr_live_") {
+			key, err := s.store.ValidateAPIKey(r.Context(), token)
+			if err != nil {
+				writeErrorCode(w, 401, "API_KEY_INVALID", "This API key is invalid or revoked.")
+				return
+			}
+			p := auth.Principal{UserID: "api_key:" + key.Prefix, OrgID: key.OrgID, Role: "developer"}
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+			return
+		}
 		p, err := s.authn.Authenticate(r)
 		if err != nil {
 			writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
@@ -87,6 +97,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
+	s.mux.HandleFunc("GET /api/v1/usage", s.getUsage)
+	s.mux.HandleFunc("GET /api/v1/members", s.listMembers)
+	s.mux.HandleFunc("GET /api/v1/api-keys", s.listAPIKeys)
+	s.mux.HandleFunc("POST /api/v1/api-keys", s.createAPIKey)
+	s.mux.HandleFunc("DELETE /api/v1/api-keys/{id}", s.revokeAPIKey)
 	s.mux.HandleFunc("GET /api/v1/schedules", s.listSchedules)
 	s.mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
 	s.mux.HandleFunc("POST /api/v1/schedules/{id}/pause", s.pauseSchedule)
@@ -226,6 +241,10 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create runs.")
+		return
+	}
 	if req.OrgID != "" && req.OrgID != p.OrgID {
 		writeErrorCode(w, 403, "ORG_MISMATCH", "You cannot create runs for another workspace.")
 		return
@@ -262,6 +281,114 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, job)
 }
 
+func isAPIKeyPrincipal(p auth.Principal) bool {
+	return strings.HasPrefix(p.UserID, "api_key:")
+}
+
+func isAdmin(p auth.Principal) bool {
+	return p.Role == "owner" || p.Role == "admin"
+}
+
+func canOperate(p auth.Principal) bool {
+	switch p.Role {
+	case "owner", "admin", "developer", "operator":
+		return true
+	}
+	return false
+}
+
+func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot read billing data.")
+		return
+	}
+	summary, err := s.store.GetUsageSummary(r.Context(), p.OrgID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "usage not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	events, err := s.store.ListUsageEvents(r.Context(), p.OrgID, 50)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"summary": summary, "events": events})
+}
+
+func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot read workspace members.")
+		return
+	}
+	members, err := s.store.ListMembers(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"members": members})
+}
+
+func (s *Server) listAPIKeys(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	keys, err := s.store.ListAPIKeys(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"apiKeys": keys})
+}
+
+func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage API keys.")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	key, err := s.store.CreateAPIKey(r.Context(), p.OrgID, req.Name, p.UserID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name is required (100 characters max)")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"apiKey": key})
+}
+
+func (s *Server) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage API keys.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid api key id")
+		return
+	}
+	if err := s.store.RevokeAPIKey(r.Context(), p.OrgID, id, p.UserID); errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "api key not found")
+		return
+	} else if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	schedules, err := s.store.ListSchedules(r.Context(), p.OrgID)
@@ -282,6 +409,11 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 		Payload  json.RawMessage `json:"payload"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create schedules.")
 		return
 	}
 	if req.QueueID == "" || req.Name == "" || req.Task == "" || req.Cron == "" {
@@ -320,6 +452,11 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setScheduleEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot change schedules.")
+		return
+	}
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil {
 		writeError(w, 400, "invalid schedule id")
@@ -364,6 +501,11 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		Payloads []json.RawMessage `json:"payloads"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create batches.")
 		return
 	}
 	if req.QueueID == "" || req.Name == "" || req.Task == "" {
@@ -421,6 +563,11 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelBatch(w http.ResponseWriter, r *http.Request) {
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot cancel batches.")
+		return
+	}
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil {
 		writeError(w, 400, "invalid batch id")
@@ -450,6 +597,11 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused bool) {
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot pause or resume queues.")
+		return
+	}
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil {
 		writeError(w, 400, "invalid queue id")
@@ -514,6 +666,11 @@ func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "actionKey and kind are required")
 		return
 	}
+	p0, _ := auth.FromContext(r.Context())
+	if !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot record actions.")
+		return
+	}
 	if len(req.Evidence) > 0 && string(req.Evidence) != "null" {
 		var obj map[string]any
 		if err := json.Unmarshal(req.Evidence, &obj); err != nil || obj == nil {
@@ -546,6 +703,11 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot resolve actions.")
+		return
+	}
 	if req.Resolution != "applied" && req.Resolution != "absent" {
 		writeError(w, 400, "resolution must be applied or absent")
 		return
@@ -554,7 +716,6 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "reason is required")
 		return
 	}
-	p, _ := auth.FromContext(r.Context())
 	action, err := s.store.ResolveAction(r.Context(), p.OrgID, r.PathValue("id"), req.Resolution, p.UserID, req.Reason)
 	if errors.Is(err, postgres.ErrInvalidState) {
 		writeErrorCode(w, 409, "ACTION_NOT_RESOLVABLE", "This action cannot be resolved in its current state.")
@@ -755,6 +916,14 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func bearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(h[7:])
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,10 +18,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type orgAuth struct{ orgID string }
+type orgAuth struct {
+	orgID string
+	role  string
+}
 
 func (a orgAuth) Authenticate(*http.Request) (auth.Principal, error) {
-	return auth.Principal{UserID: "user_a", OrgID: a.orgID}, nil
+	role := a.role
+	if role == "" {
+		role = "developer"
+	}
+	return auth.Principal{UserID: "user_a", OrgID: a.orgID, Role: role}, nil
 }
 
 func TestNewRunRoutesAreTenantScoped(t *testing.T) {
@@ -177,5 +185,56 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/schedules", strings.NewReader(body)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("impossible cron create status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	// Usage and members are readable by any workspace member.
+	for _, path := range []string{"/api/v1/usage", "/api/v1/members"} {
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", path, rec.Code)
+		}
+	}
+	// Developers cannot manage API keys.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"CI key"}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer api key create status = %d, want 403", rec.Code)
+	}
+	// Admins can create keys, the key can call the API, and revocation blocks it.
+	adminSrv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA, role: "admin"}).Handler()
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"CI key"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin api key create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		APIKey struct {
+			ID    string `json:"id"`
+			Token string `json:"token"`
+		} `json:"apiKey"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
+	req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("api key jobs status = %d: %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/api-keys/"+created.APIKey.ID, nil)
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin api key revoke status = %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
+	req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked api key status = %d, want 401", rec.Code)
 	}
 }

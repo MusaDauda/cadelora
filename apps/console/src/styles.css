@@ -95,3 +95,12 @@ td a:hover { text-decoration: underline; }
 .field .input { width: 100%; }
 .form-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 @media (max-width: 900px) { .form-grid { grid-template-columns: 1fr; } }
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.stat .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.stat .value { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.progress { height: 8px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--line); overflow: hidden; }
+.progress .bar { height: 100%; background: var(--focus); }
+.key-reveal { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.code { font-family: "JetBrains Mono", monospace; font-size: 11px; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; word-break: break-all; }
+@media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

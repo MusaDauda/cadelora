@@ -1,0 +1,147 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type APIKey struct {
+	ID         string     `json:"id"`
+	OrgID      string     `json:"-"`
+	Name       string     `json:"name"`
+	Prefix     string     `json:"prefix"`
+	CreatedBy  string     `json:"createdBy"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+type CreatedAPIKey struct {
+	APIKey
+	Token string `json:"token"`
+}
+
+func hashAPIKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Store) CreateAPIKey(ctx context.Context, orgID, name, createdBy string) (*CreatedAPIKey, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return nil, ErrInvalidState
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, err
+	}
+	token := "cdlr_live_" + base64.RawURLEncoding.EncodeToString(raw)
+	prefix := token[:20]
+	keyID := uuid.NewString()
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.api_keys (api_key_id, org_id, name, prefix, key_hash, created_by)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)`,
+		keyID, orgID, name, prefix, hashAPIKey(token), createdBy); err != nil {
+		return nil, err
+	}
+	meta, err := json.Marshal(map[string]string{"name": name})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES ($1::uuid, 'user', $2, 'api_key.created', 'api_key', $3, $4::jsonb)`,
+		orgID, createdBy, keyID, meta); err != nil {
+		return nil, err
+	}
+	var created CreatedAPIKey
+	if err := tx.QueryRow(ctx, `
+		SELECT api_key_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		FROM cadelora.api_keys WHERE api_key_id=$1::uuid`, keyID).Scan(
+		&created.ID, &created.Name, &created.Prefix, &created.CreatedBy,
+		&created.LastUsedAt, &created.RevokedAt, &created.CreatedAt); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	created.Token = token
+	return &created, nil
+}
+
+func (s *Store) ListAPIKeys(ctx context.Context, orgID string) ([]APIKey, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT api_key_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		FROM cadelora.api_keys
+		WHERE org_id = $1::uuid
+		ORDER BY created_at DESC
+		LIMIT 200`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []APIKey{}
+	for rows.Next() {
+		var k APIKey
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedBy, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeAPIKey(ctx context.Context, orgID, keyID, actor string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
+		UPDATE cadelora.api_keys SET revoked_at = now()
+		WHERE api_key_id = $1::uuid AND org_id = $2::uuid AND revoked_at IS NULL`, keyID, orgID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id)
+		VALUES ($1::uuid, 'user', $2, 'api_key.revoked', 'api_key', $3)`,
+		orgID, actor, keyID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ValidateAPIKey(ctx context.Context, token string) (*APIKey, error) {
+	if !strings.HasPrefix(token, "cdlr_live_") {
+		return nil, ErrNotFound
+	}
+	var k APIKey
+	err := s.Pool.QueryRow(ctx, `
+		UPDATE cadelora.api_keys SET last_used_at = now()
+		WHERE key_hash = $1 AND revoked_at IS NULL
+		RETURNING api_key_id::text, org_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at`,
+		hashAPIKey(token)).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.CreatedBy, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &k, err
+}

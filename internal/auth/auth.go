@@ -19,6 +19,7 @@ import (
 type Principal struct {
 	UserID string
 	OrgID  string
+	Role   string
 }
 
 type Authenticator interface {
@@ -81,15 +82,20 @@ func (c *Clerk) Authenticate(r *http.Request) (Principal, error) {
 	}
 	userID, _ := claims["sub"].(string)
 	orgID, _ := claims["org_id"].(string)
-	if orgID == "" {
-		if org, ok := claims["o"].(map[string]any); ok {
+	role, _ := claims["org_role"].(string)
+	if org, ok := claims["o"].(map[string]any); ok {
+		if orgID == "" {
 			orgID, _ = org["id"].(string)
 		}
+		if role == "" {
+			role, _ = org["role"].(string)
+		}
 	}
+	role = strings.TrimPrefix(role, "org:")
 	if userID == "" || orgID == "" {
 		return Principal{}, errors.New("token is missing user or organization")
 	}
-	return Principal{UserID: userID, OrgID: orgID}, nil
+	return Principal{UserID: userID, OrgID: orgID, Role: role}, nil
 }
 
 func (c *Clerk) jwks(ctx context.Context) (map[string]*rsa.PublicKey, error) {

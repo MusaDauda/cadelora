@@ -12,7 +12,7 @@ import (
 type fakeAuth struct{}
 
 func (fakeAuth) Authenticate(*http.Request) (auth.Principal, error) {
-	return auth.Principal{UserID: "user_1", OrgID: "org_1"}, nil
+	return auth.Principal{UserID: "user_1", OrgID: "org_1", Role: "developer"}, nil
 }
 
 func TestAuthAndValidationGuards(t *testing.T) {

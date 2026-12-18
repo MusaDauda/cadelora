@@ -63,3 +63,19 @@ export type Batch = {
   total: number; ready: number; running: number; succeeded: number
   failed: number; cancelled: number; deadLettered: number; createdAt: string
 }
+
+export type UsageSummary = {
+  plan: string; state: string; capMode: string; periodMonth: string
+  includedSeconds: number; usedSeconds: number; remainingSeconds: number
+  spendCapCents: number; billedCents: number; maxConcurrency: number; activeReservations: number
+}
+export type UsageEvent = {
+  id: number; jobId?: string; attemptId?: string; reason: string
+  seconds: number; costCents: number; createdAt: string
+}
+export type Member = { userId: string; email: string; name?: string; role: string; createdAt: string }
+export type APIKey = {
+  id: string; name: string; prefix: string; createdBy: string
+  lastUsedAt?: string; revokedAt?: string; createdAt: string
+}
+export type CreatedAPIKey = APIKey & { token: string }
