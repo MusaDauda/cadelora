@@ -28,12 +28,12 @@ func ParseKey(raw string) ([]byte, error) {
 	return nil, errors.New("CADELORA_ENCRYPTION_KEY must be 32 bytes as hex or base64")
 }
 
-func GenerateSecret() (string, []byte, error) {
+func GenerateSecret() (string, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
-		return "", nil, err
+		return "", err
 	}
-	return "whsec_" + hex.EncodeToString(key), key, nil
+	return "whsec_" + hex.EncodeToString(key), nil
 }
 
 func EncryptSecret(masterKey, secret []byte) ([]byte, error) {

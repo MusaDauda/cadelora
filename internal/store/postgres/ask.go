@@ -67,19 +67,22 @@ func (s *Store) ListEvents(ctx context.Context, jobID string, limit int) ([]Even
 		SELECT event_id, type, COALESCE(attempt_id::text, ''), data, created_at
 		FROM cadelora.events
 		WHERE job_id = $1::uuid
-		ORDER BY created_at, event_id
+		ORDER BY created_at DESC, event_id DESC
 		LIMIT $2`, jobID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Event
+	out := []Event{}
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.ID, &e.Type, &e.AttemptID, &e.Data, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
 	}
 	return out, rows.Err()
 }
@@ -92,19 +95,22 @@ func (s *Store) ListLogs(ctx context.Context, jobID string, limit int) ([]LogLin
 		SELECT level, line, COALESCE(attempt_id::text, ''), created_at
 		FROM cadelora.attempt_logs
 		WHERE job_id = $1::uuid
-		ORDER BY created_at, log_id
+		ORDER BY created_at DESC, log_id DESC
 		LIMIT $2`, jobID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []LogLine
+	out := []LogLine{}
 	for rows.Next() {
 		var l LogLine
 		if err := rows.Scan(&l.Level, &l.Line, &l.AttemptID, &l.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
 	}
 	return out, rows.Err()
 }

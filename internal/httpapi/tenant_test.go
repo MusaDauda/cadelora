@@ -413,7 +413,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("unconfigured checkout status = %d, want 503", rec.Code)
 	}
 	// Stripe webhook is public but requires a valid signature.
-	event := `{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"client_reference_id":"` + orgA + `","customer":"cus_a","subscription":"sub_a","metadata":{"plan":"team"}}}}`
+	event := `{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"client_reference_id":"` + orgA + `","customer":"cus_a","subscription":"sub_a","payment_status":"paid","metadata":{"plan":"team"}}}}`
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/webhook", strings.NewReader(event)))
 	if rec.Code != http.StatusBadRequest {

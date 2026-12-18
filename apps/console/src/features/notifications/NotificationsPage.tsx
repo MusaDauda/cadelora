@@ -170,7 +170,7 @@ export function NotificationsPage() {
         <table>
           <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th></tr></thead>
           <tbody>
-            {deliveries.length === 0 ? <tr><td colSpan={6}><div className="empty">No deliveries yet.</div></td></tr> : deliveries.map((d) => (
+            {loading && !loaded ? <tr><td colSpan={6}><div className="empty">Loading deliveries…</div></td></tr> : deliveries.length === 0 ? <tr><td colSpan={6}><div className="empty">No deliveries yet.</div></td></tr> : deliveries.map((d) => (
               <tr key={d.id}>
                 <td>{d.eventType.replaceAll('.', ' ')}</td>
                 <td>{d.endpointName}</td>

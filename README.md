@@ -20,7 +20,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key or a signed-in developer session.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
-- The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Usage & billing, and Settings.
+- The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Notifications, Usage & billing, Settings, and Audit log.
 
 ## Local setup
 
@@ -49,7 +49,7 @@ The console runs at `http://localhost:5174` and proxies `/api`, `/healthz`, and 
 
 ### Clerk
 
-Set `CLERK_JWKS_URL` in the root `.env` for the API, and put `VITE_CLERK_PUBLISHABLE_KEY` in `apps/console/.env.local` for the console. The API reads `org_id` and `org_role` from the default Clerk session token. Add these claims to the default session token in Clerk (not only a named template, because the console calls `getToken()` without a template name):
+Set `CLERK_JWKS_URL` in the root `.env` for the API, and put `VITE_CLERK_PUBLISHABLE_KEY` in `apps/console/.env.local` for the console. Users must belong to a Clerk organization; organization selection is forced by default, and the console has an organization switcher. The API reads `org_id` and `org_role` from the default Clerk session token. Add these claims to the default session token in Clerk (not only a named template, because the console calls `getToken()` without a template name):
 
 ```json
 {

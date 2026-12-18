@@ -58,7 +58,8 @@ func main() {
 			log.Printf("start %s: %v", w.JobID, err)
 			continue
 		}
-		// Keep the lease alive while the handler runs.
+		// Keep the lease alive while the handler runs. Losing the fence stops the handler.
+		runCtx, cancelRun := context.WithCancel(ctx)
 		hbDone := make(chan struct{})
 		var hbWG sync.WaitGroup
 		hbWG.Add(1)
@@ -75,21 +76,31 @@ func main() {
 						"fencingToken": w.FencingToken, "leaseSeconds": 60,
 					}); err != nil {
 						log.Printf("heartbeat %s: %v", w.JobID, err)
+						if strings.Contains(err.Error(), "HTTP 409") || strings.Contains(err.Error(), "HTTP 401") {
+							cancelRun()
+							return
+						}
 					}
 				}
 			}
 		}()
 		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
-		_ = logAttempt(ctx, client, cfg, w, "info", fmt.Sprintf("handler started: %s", w.Task))
-		runErr := registry.Dispatch(ctx, worker.Job{
+		_ = logAttempt(runCtx, client, cfg, w, "info", fmt.Sprintf("handler started: %s", w.Task))
+		runErr := registry.Dispatch(runCtx, worker.Job{
 			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
 			FencingToken: w.FencingToken, Task: w.Task, Payload: w.Payload,
 		})
 		close(hbDone)
 		hbWG.Wait()
+		if runCtx.Err() != nil && ctx.Err() == nil {
+			log.Printf("fence lost for %s; handler stopped", w.JobID)
+			cancelRun()
+			continue
+		}
 		if runErr != nil && ctx.Err() != nil && w.Task == "webhook.deliver" {
 			// Leave the lease to expire so the reaper holds the side effect for a person.
 			log.Printf("shutdown during side-effect %s; leaving lease to expire", w.JobID)
+			cancelRun()
 			return
 		}
 
@@ -112,6 +123,7 @@ func main() {
 			log.Printf("complete %s: %v", w.JobID, err)
 		}
 		cancel()
+		cancelRun()
 	}
 }
 

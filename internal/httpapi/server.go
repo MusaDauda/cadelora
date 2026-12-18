@@ -171,12 +171,29 @@ func (s *Server) routes() {
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	jobs, err := s.store.ListJobs(r.Context(), p.OrgID, 100)
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	jobs, total, err := s.store.ListJobsPage(r.Context(), p.OrgID, r.URL.Query().Get("status"), r.URL.Query().Get("q"), limit, offset)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"jobs": jobs})
+	counts, err := s.store.JobCounts(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"jobs": jobs, "total": total, "counts": counts})
 }
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
@@ -661,12 +678,12 @@ func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 			writeErrorCode(w, 503, "ENCRYPTION_NOT_CONFIGURED", "Set CADELORA_ENCRYPTION_KEY before adding webhook endpoints.")
 			return
 		}
-		plain, rawSecret, err := notify.GenerateSecret()
+		plain, err := notify.GenerateSecret()
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		cipher, err = notify.EncryptSecret(s.encryptionKey, rawSecret)
+		cipher, err = notify.EncryptSecret(s.encryptionKey, []byte(plain))
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -1272,6 +1289,10 @@ func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
 	action, err := s.store.CreateAction(r.Context(), p.OrgID, r.PathValue("id"), req.ActionKey, req.Kind, req.Summary, req.Evidence)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "job not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 409, "ACTION_NOT_CREATABLE", "This run cannot accept new actions in its current state.")
 		return
 	}
 	if err != nil {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
@@ -172,4 +174,68 @@ func (s *Store) ListActionsForJob(ctx context.Context, jobID string) ([]Action, 
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+type JobCounts struct {
+	Total     int `json:"total"`
+	Running   int `json:"running"`
+	Attention int `json:"attention"`
+	Succeeded int `json:"succeeded"`
+}
+
+func (s *Store) JobCounts(ctx context.Context, orgID string) (JobCounts, error) {
+	var c JobCounts
+	err := s.Pool.QueryRow(ctx, `
+		SELECT count(*),
+		       count(*) FILTER (WHERE status IN ('leased','running')),
+		       count(*) FILTER (WHERE status IN ('failed','dead_lettered','held')),
+		       count(*) FILTER (WHERE status = 'succeeded')
+		FROM cadelora.jobs WHERE org_id = $1::uuid`, orgID).Scan(&c.Total, &c.Running, &c.Attention, &c.Succeeded)
+	return c, err
+}
+
+// ListJobsPage returns a filtered page of runs plus the total matching count.
+func (s *Store) ListJobsPage(ctx context.Context, orgID, statusGroup, query string, limit, offset int) ([]Job, int, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	where := "org_id = $1::uuid"
+	args := []any{orgID}
+	switch statusGroup {
+	case "running":
+		where += " AND status IN ('leased','running')"
+	case "attention":
+		where += " AND status IN ('failed','dead_lettered','held')"
+	case "succeeded":
+		where += " AND status = 'succeeded'"
+	}
+	if query = strings.TrimSpace(query); query != "" {
+		args = append(args, query)
+		where += fmt.Sprintf(" AND (strpos(lower(job_id::text), lower($%d)) > 0 OR strpos(lower(task), lower($%d)) > 0)", len(args), len(args))
+	}
+	var total int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.jobs WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	args = append(args, limit, offset)
+	rows, err := s.Pool.Query(ctx, fmt.Sprintf(`
+		SELECT %s FROM cadelora.jobs WHERE %s
+		ORDER BY created_at DESC, job_id DESC
+		LIMIT $%d OFFSET $%d`, jobCols, where, len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		var j Job
+		if err := rows.Scan(&j.ID, &j.OrgID, &j.QueueID, &j.Task, &j.Payload, &j.Status, &j.AttemptCount, &j.MaxAttempts, &j.IdempotencyKey, &j.CreatedAt, &j.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, j)
+	}
+	return out, total, rows.Err()
 }

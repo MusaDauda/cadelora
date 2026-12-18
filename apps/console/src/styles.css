@@ -77,7 +77,7 @@ h2 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0 0 12px; }
 .search-input { width: min(320px, 100%); }
 
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-size: 11px; line-height: 16px; text-transform: uppercase; letter-spacing: .6px; color: var(--ink-muted); font-weight: 600; padding: 10px 14px; background: var(--bg-sunken); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+th { text-align: left; font-size: 12px; line-height: 16px; color: var(--ink-muted); font-weight: 600; padding: 10px 14px; background: var(--bg-sunken); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
 td { padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); color: var(--ink-secondary); font-size: 13px; line-height: 20px; vertical-align: middle; }
 tbody tr { transition: background 120ms cubic-bezier(.4,0,.2,1); }
 tbody tr:hover td { background: var(--bg-hover); }
@@ -228,3 +228,7 @@ select.input { padding-right: 28px; }
   .card { overflow-x: auto; }
   table { min-width: 640px; }
 }
+.table-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--hairline); background: var(--bg-sunken); }
+.pager { display: flex; gap: 8px; }
+
+.field-error { width: 100%; color: var(--status-failed); font-size: 11px; line-height: 16px; }

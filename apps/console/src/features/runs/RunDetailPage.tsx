@@ -23,6 +23,9 @@ export function RunDetailPage() {
   const [asking, setAsking] = useState(false)
   const [askError, setAskError] = useState('')
   const threadRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const askTriggerRef = useRef<HTMLButtonElement>(null)
   const [reloadTick, setReloadTick] = useState(0)
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
@@ -37,11 +40,33 @@ export function RunDetailPage() {
 
   useEffect(() => {
     if (!askOpen) return
+    const previous = document.activeElement as HTMLElement | null
+    composerRef.current?.focus()
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setAskOpen(false)
+      if (e.key === 'Escape') {
+        setAskOpen(false)
+        return
+      }
+      if (e.key === 'Tab' && drawerRef.current) {
+        const nodes = drawerRef.current.querySelectorAll<HTMLElement>('button, textarea, input, select, a[href], [tabindex]:not([tabindex="-1"])')
+        const focusable = Array.from(nodes).filter((n) => !n.hasAttribute('disabled'))
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      previous?.focus?.()
+    }
   }, [askOpen])
 
   useEffect(() => {
@@ -134,7 +159,7 @@ export function RunDetailPage() {
       <div className="crumb back"><Link to="/">← Runs</Link> / <span className="mono">{job.id}</span></div>
       <PageHeader title={job.task} subtitle={`Run ${job.id}`}>
         <StatusChip status={job.status} />
-        {canOperate && <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
+        {canOperate && <button ref={askTriggerRef} className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
       </PageHeader>
 
       <div className="detail-grid">
@@ -144,7 +169,7 @@ export function RunDetailPage() {
             {attempts.length === 0 ? <p className="muted">No attempts yet.</p> : attempts.map((a) => (
               <div className="attempt-row" key={a.id}>
                 <div><b>Attempt {a.attemptNo}</b><StatusChip status={a.status} /></div>
-                <div className="muted">Worker {a.workerId || '—'} · fence {a.fencingToken} · {a.errorClass ? `${a.errorClass}: ${a.errorMessage}` : a.startedAt ? new Date(a.startedAt).toLocaleString() : 'not started'}</div>
+                <div className="muted">Worker {a.workerId || '—'} · {a.errorClass ? `${a.errorClass}: ${a.errorMessage}` : a.startedAt ? new Date(a.startedAt).toLocaleString() : 'not started'}</div>
               </div>
             ))}
           </section>
@@ -206,12 +231,12 @@ export function RunDetailPage() {
 
       {askOpen && (
         <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
-          <aside className="drawer chat-drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
+          <aside ref={drawerRef} className="drawer chat-drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div><h2>Ask Cadelora</h2><p className="muted">Answers use this run's attempts, logs and events.</p></div>
               <button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button>
             </div>
-            <div className="chat-thread" ref={threadRef}>
+            <div className="chat-thread" ref={threadRef} aria-live="polite">
               {chat.length === 0 && (
                 <div className="chat-empty">
                   <div className="chat-mark">C</div>
@@ -244,6 +269,7 @@ export function RunDetailPage() {
               {askError && <div className="callout error" role="alert">{askError}</div>}
               <div className="composer-row">
                 <textarea
+                  ref={composerRef}
                   aria-label="Message Ask Cadelora"
                   className="input chat-input"
                   value={question}

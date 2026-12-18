@@ -30,20 +30,28 @@ func (s *Store) CreateAction(ctx context.Context, orgID, jobID, actionKey, kind,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var a Action
-	var inserted bool
-	err = tx.QueryRow(ctx, `
-		WITH job AS (SELECT org_id FROM cadelora.jobs WHERE job_id = $1::uuid AND org_id = $7::uuid)
-		INSERT INTO cadelora.actions (action_id, org_id, job_id, action_key, kind, summary, status, evidence)
-		SELECT $2::uuid, job.org_id, $1::uuid, $3, $4, NULLIF($5, ''), 'pending', $6::jsonb FROM job
-		ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = COALESCE(EXCLUDED.summary, cadelora.actions.summary)
-		RETURNING action_id::text, job_id::text, COALESCE(attempt_id::text, ''), action_key, kind,
-		          COALESCE(summary, ''), status, evidence, COALESCE(resolved_by, ''), resolved_at, created_at, (xmax = 0)`,
-		jobID, uuid.NewString(), actionKey, kind, summary, string(evidence), orgID,
-	).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status, &a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt, &inserted)
+	var jobOrgID, jobStatus string
+	err = tx.QueryRow(ctx, `SELECT org_id::text, status FROM cadelora.jobs WHERE job_id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, jobID, orgID).Scan(&jobOrgID, &jobStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
+	if err != nil {
+		return nil, err
+	}
+	switch jobStatus {
+	case "succeeded", "cancelled", "dead_lettered":
+		return nil, ErrInvalidState
+	}
+	var a Action
+	var inserted bool
+	err = tx.QueryRow(ctx, `
+		INSERT INTO cadelora.actions (action_id, org_id, job_id, action_key, kind, summary, status, evidence)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, NULLIF($6, ''), 'pending', $7::jsonb)
+		ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = COALESCE(EXCLUDED.summary, cadelora.actions.summary)
+		RETURNING action_id::text, job_id::text, COALESCE(attempt_id::text, ''), action_key, kind,
+		          COALESCE(summary, ''), status, evidence, COALESCE(resolved_by, ''), resolved_at, created_at, (xmax = 0)`,
+		uuid.NewString(), orgID, jobID, actionKey, kind, summary, string(evidence),
+	).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status, &a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt, &inserted)
 	if err != nil {
 		return nil, err
 	}
@@ -89,9 +97,14 @@ func (s *Store) ResolveAction(ctx context.Context, orgID, actionID, resolution, 
 		return nil, ErrInvalidState
 	}
 	switch jobStatus {
-	case "succeeded", "cancelled", "dead_lettered":
+	case "succeeded", "cancelled":
 		return nil, ErrInvalidState
 	}
+	var otherPending int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM cadelora.actions WHERE job_id=$1::uuid AND action_id<>$2::uuid AND status='pending'`, a.JobID, actionID).Scan(&otherPending); err != nil {
+		return nil, err
+	}
+	finalize := otherPending == 0
 
 	actionStatus, nextJobStatus, eventType := "applied", "succeeded", "action.resolved"
 	if resolution == "absent" {
@@ -110,48 +123,61 @@ func (s *Store) ResolveAction(ctx context.Context, orgID, actionID, resolution, 
 		return nil, err
 	}
 
-	// Cancel/expire any active attempt and record the time already spent.
-	rows, err := tx.Query(ctx, `
-		UPDATE cadelora.attempts
-		SET status = 'lease_expired', finished_at = now()
-		WHERE job_id = $1::uuid AND status IN ('leased', 'running')
-		RETURNING attempt_id::text, CASE WHEN started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - started_at))))::bigint END`, a.JobID)
-	if err != nil {
-		return nil, err
-	}
-	type activeAttempt struct {
-		id      string
-		seconds int64
-	}
-	var active []activeAttempt
-	for rows.Next() {
-		var aa activeAttempt
-		if err := rows.Scan(&aa.id, &aa.seconds); err != nil {
+	if finalize {
+		// Cancel/expire any active attempt and record the time already spent.
+		rows, err := tx.Query(ctx, `
+			UPDATE cadelora.attempts
+			SET status = 'lease_expired', finished_at = now()
+			WHERE job_id = $1::uuid AND status IN ('leased', 'running')
+			RETURNING attempt_id::text, CASE WHEN started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - started_at))))::bigint END`, a.JobID)
+		if err != nil {
+			return nil, err
+		}
+		type activeAttempt struct {
+			id      string
+			seconds int64
+		}
+		var active []activeAttempt
+		for rows.Next() {
+			var aa activeAttempt
+			if err := rows.Scan(&aa.id, &aa.seconds); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			active = append(active, aa)
+		}
+		if err := rows.Err(); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		active = append(active, aa)
-	}
-	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	for _, aa := range active {
-		if err := s.Budget.RecordUsage(ctx, tx, orgID, a.JobID, aa.id, "included_allowance", aa.seconds, 0); err != nil {
+		for _, aa := range active {
+			if err := s.Budget.RecordUsage(ctx, tx, orgID, a.JobID, aa.id, "included_allowance", aa.seconds, 0); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.Budget.ReleaseForJob(ctx, tx, orgID, a.JobID); err != nil {
 			return nil, err
 		}
-	}
-	if err := s.Budget.ReleaseForJob(ctx, tx, orgID, a.JobID); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status = $2, updated_at = now() WHERE job_id = $1::uuid`, a.JobID, nextJobStatus); err != nil {
-		return nil, err
-	}
-	if err := insertEvent(ctx, tx, orgID, a.JobID, a.AttemptID, eventType, map[string]any{
-		"actionId": a.ID, "resolution": resolution, "actor": actor, "reason": reason,
-	}); err != nil {
-		return nil, err
+		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status = $2, updated_at = now() WHERE job_id = $1::uuid`, a.JobID, nextJobStatus); err != nil {
+			return nil, err
+		}
+		if err := insertEvent(ctx, tx, orgID, a.JobID, a.AttemptID, eventType, map[string]any{
+			"actionId": a.ID, "resolution": resolution, "actor": actor, "reason": reason,
+		}); err != nil {
+			return nil, err
+		}
+		if nextJobStatus == "succeeded" {
+			if err := s.enqueueRunEvent(ctx, tx, orgID, a.JobID, "run.succeeded", nil); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if err := insertEvent(ctx, tx, orgID, a.JobID, a.AttemptID, "action.resolved", map[string]any{
+			"actionId": a.ID, "resolution": resolution, "actor": actor, "reason": reason, "pendingRemaining": otherPending,
+		}); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id, metadata)

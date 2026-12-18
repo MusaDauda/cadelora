@@ -1,5 +1,6 @@
+import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { UserButton, useOrganization } from '@clerk/react'
+import { OrganizationSwitcher, UserButton, useOrganization } from '@clerk/react'
 
 type NavItem = { label: string; path: string; icon: string }
 
@@ -62,6 +63,10 @@ export function Shell() {
   const { organization } = useOrganization()
   const location = useLocation()
   const workspace = organization?.name || 'Workspace'
+  const title = pageTitle(location.pathname)
+  useEffect(() => {
+    document.title = `${title} · Cadelora`
+  }, [title])
   return (
     <div className="app">
       <aside className="sidebar">
@@ -87,7 +92,7 @@ export function Shell() {
       <div className="main">
         <header className="topbar">
           <div className="crumb"><span>{workspace}</span><span className="crumb-sep">/</span><b>{pageTitle(location.pathname)}</b></div>
-          <div className="topbar-right"><UserButton /></div>
+          <div className="topbar-right"><OrganizationSwitcher hidePersonal /><UserButton /></div>
         </header>
         <main className="content"><Outlet /></main>
       </div>

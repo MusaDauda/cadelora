@@ -202,6 +202,7 @@ func (s *Store) StartAttempt(ctx context.Context, attemptID string, fencingToken
 		WHERE a.attempt_id = $1::uuid
 		  AND a.fencing_token = $2
 		  AND a.status = 'leased'
+		  AND a.lease_expires_at > now()
 		  AND j.job_id = a.job_id
 		  AND j.status = 'leased'
 		  AND NOT EXISTS (
@@ -273,15 +274,17 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 
 	var jobID, orgID string
 	var attemptNo, maxAttempts int
-	var attemptStatus, jobStatus string
+	var attemptStatus, jobStatus, task string
 	var usedSeconds int64
+	var leaseExpiresAt *time.Time
 	err = tx.QueryRow(ctx, `
 		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status,
-		       CASE WHEN a.started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint END
+		       CASE WHEN a.started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint END,
+		       a.lease_expires_at, j.task
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.attempt_id = $1::uuid
-		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &usedSeconds)
+		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &usedSeconds, &leaseExpiresAt, &task)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -305,6 +308,9 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	if attemptStatus != "running" && attemptStatus != "leased" {
 		return nil, ErrInvalidState
 	}
+	if leaseExpiresAt == nil || !leaseExpiresAt.After(time.Now()) {
+		return nil, ErrStaleFence
+	}
 	if jobStatus != "leased" {
 		return nil, ErrStaleFence
 	}
@@ -317,6 +323,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	}
 
 	notificationEvent := "run.succeeded"
+	actionID := ""
 	if succeeded {
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status = 'succeeded', finished_at = now() WHERE attempt_id = $1::uuid`, attemptID); err != nil {
 			return nil, err
@@ -335,6 +342,20 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		} else {
 			notificationEvent = ""
 		}
+		if errClass == "webhook_unknown" && task == "webhook.deliver" {
+			nextStatus = "held"
+			notificationEvent = "action.pending"
+			evidence, _ := json.Marshal(map[string]any{"task": task, "attemptId": attemptID, "attemptNo": attemptNo, "error": "webhook delivery outcome is unknown"})
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO cadelora.actions (action_id, org_id, job_id, attempt_id, action_key, kind, summary, status, evidence)
+				VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, 'unknown_external_action',
+				        'Check whether the webhook was delivered before retrying', 'pending', $5::jsonb)
+				ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = EXCLUDED.summary
+				RETURNING action_id::text`,
+				orgID, jobID, attemptID, "attempt:"+attemptID, string(evidence)).Scan(&actionID); err != nil {
+				return nil, err
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE cadelora.attempts
 			SET status = 'failed', finished_at = now(), error_class = NULLIF($2, ''), error_message = NULLIF($3, '')
@@ -344,9 +365,11 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status = $2, updated_at = now() WHERE job_id = $1::uuid`, jobID, nextStatus); err != nil {
 			return nil, err
 		}
-		if err := insertEvent(ctx, tx, orgID, jobID, attemptID, "attempt.failed", map[string]any{
-			"fencingToken": fencingToken, "errorClass": errClass, "nextStatus": nextStatus,
-		}); err != nil {
+		failData := map[string]any{"fencingToken": fencingToken, "errorClass": errClass, "nextStatus": nextStatus}
+		if actionID != "" {
+			failData["actionId"] = actionID
+		}
+		if err := insertEvent(ctx, tx, orgID, jobID, attemptID, "attempt.failed", failData); err != nil {
 			return nil, err
 		}
 	}
@@ -366,6 +389,9 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		if notificationEvent == "run.dead_lettered" {
 			extra["errorClass"] = errClass
 			extra["errorMessage"] = errMsg
+		}
+		if notificationEvent == "action.pending" {
+			extra["action"] = map[string]any{"id": actionID, "kind": "unknown_external_action", "summary": "Check whether the webhook was delivered before retrying"}
 		}
 		if err := s.enqueueRunEvent(ctx, tx, orgID, jobID, notificationEvent, extra); err != nil {
 			return nil, err

@@ -84,13 +84,28 @@ func TestStripeClientCheckoutAndPortal(t *testing.T) {
 func TestParseSubscriptionEvents(t *testing.T) {
 	evt := StripeEvent{ID: "evt_1", Type: "checkout.session.completed"}
 	evt.Data.Object = map[string]any{
-		"client_reference_id": "org_1", "customer": "cus_1", "subscription": "sub_1",
+		"client_reference_id": "org_1", "customer": "cus_1", "subscription": "sub_1", "payment_status": "paid",
 		"metadata": map[string]any{"plan": "team"},
 	}
 	u, ok := ParseSubscriptionEvent(evt)
 	if !ok || u.OrgID != "org_1" || u.Plan != "team" || u.State != "active" || u.SubscriptionID != "sub_1" {
 		t.Fatalf("checkout update = %+v ok=%v", u, ok)
 	}
+	evt.Data.Object["payment_status"] = "unpaid"
+	if _, ok := ParseSubscriptionEvent(evt); ok {
+		t.Fatal("unpaid checkout activated a subscription")
+	}
+	evt.Type = "checkout.session.async_payment_succeeded"
+	evt.Data.Object["payment_status"] = "paid"
+	if u, ok = ParseSubscriptionEvent(evt); !ok || u.State != "active" {
+		t.Fatalf("async payment succeeded = %+v ok=%v", u, ok)
+	}
+	evt.Type = "checkout.session.async_payment_failed"
+	if u, ok = ParseSubscriptionEvent(evt); !ok || u.State != "cancelled" {
+		t.Fatalf("async payment failed = %+v ok=%v", u, ok)
+	}
+	evt.Type = "checkout.session.completed"
+	evt.Data.Object["payment_status"] = "paid"
 	evt = StripeEvent{ID: "evt_2", Type: "customer.subscription.updated"}
 	evt.Data.Object = map[string]any{
 		"id": "sub_1", "customer": "cus_1", "status": "past_due", "cancel_at_period_end": true,

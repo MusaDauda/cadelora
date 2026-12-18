@@ -85,6 +85,7 @@ func TestWebhookRejectsUnsafeTargets(t *testing.T) {
 		"https://169.254.169.254/latest/meta-data/",
 		"https://[::1]/hook",
 		"https://localhost/hook",
+		"https://[64:ff9b::7f00:1]/hook",
 		"https://user:pass@example.com/hook",
 		"file:///etc/passwd",
 	} {

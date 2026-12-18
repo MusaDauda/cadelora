@@ -17,6 +17,7 @@ export function ActionsPage() {
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string>('')
   const [message, setMessage] = useState('')
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [tab, setTab] = useState<Tab>('all')
 
   async function load() {
@@ -39,9 +40,10 @@ export function ActionsPage() {
   async function resolve(action: Action, resolution: 'applied' | 'absent') {
     const reason = (reasons[action.id] || '').trim()
     if (reason.length < 4) {
-      setError('Add a short reason before resolving this action.')
+      setRowErrors((current) => ({ ...current, [action.id]: 'Add a short reason before resolving this action.' }))
       return
     }
+    setRowErrors((current) => ({ ...current, [action.id]: '' }))
     setBusy(action.id)
     setError('')
     setMessage('')
@@ -50,7 +52,7 @@ export function ActionsPage() {
       await apiFetch(`/api/v1/actions/${action.id}/resolve`, token, {
         method: 'POST', body: JSON.stringify({ resolution, reason }),
       })
-      setMessage(resolution === 'applied' ? 'Action marked as applied. The run was completed without re-running it.' : 'Action marked as absent. The run is ready to replay.')
+      setMessage(resolution === 'applied' ? 'Action marked as applied. The run was completed without re-running it.' : 'Action marked as absent. The run was requeued.')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not resolve action.')
@@ -100,7 +102,8 @@ export function ActionsPage() {
                         <div className="decision">
                           <input className="input" aria-label="Resolution reason" placeholder="Reason (required)" value={reasons[a.id] || ''} onChange={(e) => setReasons({ ...reasons, [a.id]: e.target.value })} />
                           <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'applied')}>It happened</button>
-                          <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'absent')}>It didn't happen — replay</button>
+                          <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'absent')}>It didn't happen, replay</button>
+                          {rowErrors[a.id] && <div className="field-error">{rowErrors[a.id]}</div>}
                         </div>
                       ) : <span className="muted">Needs an operator</span>) : <span className="muted">{a.resolvedBy ? `by ${a.resolvedBy}` : 'resolved'}</span>}
                     </td>

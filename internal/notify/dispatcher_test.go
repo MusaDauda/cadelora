@@ -41,16 +41,16 @@ func TestCryptoRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, secret, err := GenerateSecret()
+	plain, err := GenerateSecret()
 	if err != nil || !strings.HasPrefix(plain, "whsec_") {
 		t.Fatalf("secret = %q err=%v", plain, err)
 	}
-	cipher, err := EncryptSecret(key, secret)
+	cipher, err := EncryptSecret(key, []byte(plain))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := DecryptSecret(key, cipher)
-	if err != nil || string(got) != string(secret) {
+	if err != nil || string(got) != plain {
 		t.Fatalf("decrypt = %q err=%v", got, err)
 	}
 	if _, err := ParseKey("short"); err == nil {
@@ -70,8 +70,8 @@ func TestDispatcherWebhookSignature(t *testing.T) {
 	}))
 	defer srv.Close()
 	key, _ := ParseKey(strings.Repeat("cd", 32))
-	_, rawSecret, _ := GenerateSecret()
-	cipher, _ := EncryptSecret(key, rawSecret)
+	plainSecret, _ := GenerateSecret()
+	cipher, _ := EncryptSecret(key, []byte(plainSecret))
 	store := &fakeStore{jobs: []postgres.DeliveryJob{{
 		ID: "del_1", EventType: "run.dead_lettered", Payload: json.RawMessage(`{"event":"run.dead_lettered"}`),
 		Kind: "webhook", Target: srv.URL, SecretCipher: cipher,
@@ -88,7 +88,7 @@ func TestDispatcherWebhookSignature(t *testing.T) {
 	parts := strings.Split(gotSig, ",")
 	ts := strings.TrimPrefix(parts[0], "t=")
 	sig := strings.TrimPrefix(parts[1], "v1=")
-	mac := hmac.New(sha256.New, rawSecret)
+	mac := hmac.New(sha256.New, []byte(plainSecret))
 	mac.Write([]byte(ts + "."))
 	mac.Write(gotBody)
 	if hex.EncodeToString(mac.Sum(nil)) != sig {

@@ -31,8 +31,7 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 		t.Fatalf("cross-org endpoints = %+v", eps)
 	}
 
-	job, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-1")
-	if err != nil {
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-1"); err != nil {
 		t.Fatal(err)
 	}
 	a, err := s.ClaimWork(ctx, queueID, "w-1", 30*time.Second)
@@ -77,7 +76,11 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 	}
 
 	// Creating an action enqueues action.pending.
-	if _, err := s.CreateAction(ctx, orgID, job.ID, "check-1", "refund", "check refund", nil); err != nil {
+	actionJob, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-action")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateAction(ctx, orgID, actionJob.ID, "check-1", "refund", "check refund", nil); err != nil {
 		t.Fatal(err)
 	}
 	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
@@ -85,7 +88,7 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 		t.Fatalf("deliveries after action = %+v", deliveries)
 	}
 	// Re-posting the same action key must not enqueue another action.pending delivery.
-	if _, err := s.CreateAction(ctx, orgID, job.ID, "check-1", "refund", "check refund", nil); err != nil {
+	if _, err := s.CreateAction(ctx, orgID, actionJob.ID, "check-1", "refund", "check refund", nil); err != nil {
 		t.Fatal(err)
 	}
 	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)

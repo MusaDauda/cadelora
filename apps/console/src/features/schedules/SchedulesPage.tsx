@@ -85,6 +85,8 @@ export function SchedulesPage() {
 
   const active = schedules.filter((s) => s.enabled).length
   const paused = schedules.length - active
+  const nextSchedule = schedules.filter((s) => s.enabled && s.nextRunAt).sort((a, b) => new Date(a.nextRunAt!).getTime() - new Date(b.nextRunAt!).getTime())[0]
+  const nextRunLabel = nextSchedule?.nextRunAt ? new Date(nextSchedule.nextRunAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 
   return (
     <>
@@ -96,7 +98,7 @@ export function SchedulesPage() {
         <div className="stat"><div className="label">Active</div><div className="value">{active}</div><div className="muted">firing on schedule</div></div>
         <div className="stat"><div className="label">Paused</div><div className="value">{paused}</div><div className="muted">not firing</div></div>
         <div className="stat"><div className="label">Total schedules</div><div className="value">{schedules.length}</div><div className="muted">in this workspace</div></div>
-        <div className="stat"><div className="label">Next run</div><div className="value">{schedules.filter((s) => s.enabled && s.nextRunAt).sort((a, b) => new Date(a.nextRunAt!).getTime() - new Date(b.nextRunAt!).getTime())[0] ? new Date(schedules.filter((s) => s.enabled && s.nextRunAt).sort((a, b) => new Date(a.nextRunAt!).getTime() - new Date(b.nextRunAt!).getTime())[0].nextRunAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div><div className="muted">soonest scheduled</div></div>
+        <div className="stat"><div className="label">Next run</div><div className="value">{nextRunLabel}</div><div className="muted">soonest scheduled</div></div>
       </div>
       {canOperate && <form className="card pad form-card" onSubmit={(e) => void create(e)}>
         <h2>New schedule</h2>

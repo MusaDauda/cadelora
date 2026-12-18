@@ -185,7 +185,13 @@ func ParseSubscriptionEventWithPrices(evt StripeEvent, pricePro, priceTeam strin
 	subID, _ := obj["id"].(string)
 	plan, _ := meta["plan"].(string)
 	switch evt.Type {
-	case "checkout.session.completed":
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed":
+		if evt.Type == "checkout.session.completed" {
+			paymentStatus, _ := obj["payment_status"].(string)
+			if paymentStatus != "paid" && paymentStatus != "no_payment_required" {
+				return nil, false
+			}
+		}
 		orgID, _ = obj["client_reference_id"].(string)
 		if m, ok := obj["metadata"].(map[string]any); ok {
 			if v, ok := m["org_id"].(string); ok && v != "" {
@@ -200,7 +206,11 @@ func ParseSubscriptionEventWithPrices(evt StripeEvent, pricePro, priceTeam strin
 		if orgID == "" || subID == "" {
 			return nil, false
 		}
-		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "active"}, true
+		state := "active"
+		if evt.Type == "checkout.session.async_payment_failed" {
+			state = "cancelled"
+		}
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: state}, true
 	case "customer.subscription.updated", "customer.subscription.created":
 		if subID == "" || (orgID == "" && customer == "") {
 			return nil, false

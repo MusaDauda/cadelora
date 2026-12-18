@@ -112,7 +112,9 @@ export function UsageBillingPage() {
             {!canBill && <p className="muted">Only workspace owners, admins or billing can change the plan.</p>}
             <div className="plan-grid">
               {plans.map((plan) => {
-                const current = billing?.plan === plan.id && billing?.status === 'active'
+                const current = billing
+                  ? billing.plan === plan.id && billing.status === 'active'
+                  : summary.plan === plan.id && summary.state === 'active'
                 const hasSubscription = Boolean(billing?.subscriptionId && billing.status !== 'cancelled' && billing.status !== 'inactive')
                 return (
                   <div className="plan" key={plan.id}>

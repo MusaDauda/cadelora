@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/MusaDauda/cadelora/internal/netguard"
 )
 
 func echoHandler(_ context.Context, _ Job) error { return nil }
@@ -43,43 +45,7 @@ type webhookPayload struct {
 	Body json.RawMessage `json:"body"`
 }
 
-var errBlockedTarget = errors.New("webhook target is not allowed")
-
-var blockedCIDRs = func() []*net.IPNet {
-	raw := []string{
-		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-		"172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16",
-		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
-		"::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2001:db8::/32",
-	}
-	out := make([]*net.IPNet, 0, len(raw))
-	for _, c := range raw {
-		_, n, err := net.ParseCIDR(c)
-		if err != nil {
-			panic(err)
-		}
-		out = append(out, n)
-	}
-	return out
-}()
-
-func blockedIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
-		return true
-	}
-	for _, n := range blockedCIDRs {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
+var errBlockedTarget = netguard.ErrBlockedTarget
 
 func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
@@ -102,7 +68,7 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 		return nil, fmt.Errorf("no addresses for %s", host)
 	}
 	for _, ip := range ips {
-		if blockedIP(ip) {
+		if netguard.BlockedIP(ip) {
 			return nil, fmt.Errorf("%w: %s", errBlockedTarget, ip.String())
 		}
 	}
@@ -153,10 +119,10 @@ func webhookHandler(ctx context.Context, job Job) error {
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		if errors.Is(err, errBlockedTarget) {
+		if errors.Is(err, netguard.ErrBlockedTarget) {
 			return &TaskError{Class: "webhook_blocked", Err: err}
 		}
-		return &TaskError{Class: "webhook_failed", Err: err}
+		return &TaskError{Class: "webhook_unknown", Err: errors.New("webhook delivery outcome is unknown")}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
