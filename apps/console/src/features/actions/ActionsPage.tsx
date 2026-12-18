@@ -52,7 +52,7 @@ export function ActionsPage() {
       await apiFetch(`/api/v1/actions/${action.id}/resolve`, token, {
         method: 'POST', body: JSON.stringify({ resolution, reason }),
       })
-      setMessage(resolution === 'applied' ? 'Action marked as applied. The run was completed without re-running it.' : 'Action marked as absent. The run was requeued.')
+      setMessage(resolution === 'applied' ? 'Action marked as applied.' : 'Action marked as absent. The run will replay once all pending actions are resolved.')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not resolve action.')

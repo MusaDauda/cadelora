@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
@@ -86,19 +87,20 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 		current.Plan = "pro"
 		current.Status = "inactive"
 	}
+	isCheckoutEvent := strings.HasPrefix(u.EventType, "checkout.session.")
 	// Ignore late events from an older subscription once a newer one is attached.
-	if u.EventType != "checkout.session.completed" && current.SubscriptionID != "" && u.SubscriptionID != "" && u.SubscriptionID != current.SubscriptionID {
+	if !isCheckoutEvent && current.SubscriptionID != "" && u.SubscriptionID != "" && u.SubscriptionID != current.SubscriptionID {
 		return nil
 	}
 	// A cancelled workspace stays cancelled until a fresh checkout completes.
-	if u.EventType != "checkout.session.completed" && current.Status == "cancelled" {
+	if !isCheckoutEvent && current.Status == "cancelled" {
 		return nil
 	}
 	if (u.EventType == "invoice.paid" || u.EventType == "invoice.payment_failed") && u.SubscriptionID == "" {
 		return nil
 	}
 	// Ignore a delayed checkout session for an older subscription while one is active.
-	if u.EventType == "checkout.session.completed" && current.SubscriptionID != "" && u.SubscriptionID != "" &&
+	if isCheckoutEvent && current.SubscriptionID != "" && u.SubscriptionID != "" &&
 		u.SubscriptionID != current.SubscriptionID && (current.Status == "active" || current.Status == "past_due_grace") {
 		return nil
 	}
@@ -117,7 +119,7 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 	if u.PeriodEnd != nil {
 		current.PeriodEnd = u.PeriodEnd
 	}
-	if u.EventType == "checkout.session.completed" {
+	if isCheckoutEvent {
 		current.CancelAtEnd = false
 	} else if u.CancelAtEnd != nil {
 		current.CancelAtEnd = *u.CancelAtEnd

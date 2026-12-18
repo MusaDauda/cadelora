@@ -124,6 +124,16 @@ func (s *Store) ResolveAction(ctx context.Context, orgID, actionID, resolution, 
 	}
 
 	if finalize {
+		if resolution == "applied" {
+			var absentCount int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM cadelora.actions WHERE job_id=$1::uuid AND status='absent'`, a.JobID).Scan(&absentCount); err != nil {
+				return nil, err
+			}
+			if absentCount > 0 {
+				nextJobStatus = "ready"
+				eventType = "action.replayed"
+			}
+		}
 		// Cancel/expire any active attempt and record the time already spent.
 		rows, err := tx.Query(ctx, `
 			UPDATE cadelora.attempts

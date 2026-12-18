@@ -131,3 +131,22 @@ func TestStripeEventIdempotency(t *testing.T) {
 		t.Fatalf("processed retry fresh=%v err=%v", fresh, err)
 	}
 }
+
+func TestAsyncCheckoutReactivatesCancelledOrg(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, _ := seedOrgAndQueue(t, s)
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "checkout.session.completed", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "pro", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.deleted", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_1", State: "cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "checkout.session.async_payment_succeeded", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_2", Plan: "team", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.GetBilling(ctx, orgID)
+	if b.Status != "active" || b.SubscriptionID != "sub_2" || b.Plan != "team" {
+		t.Fatalf("async activation = %+v", b)
+	}
+}

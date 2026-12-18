@@ -25,7 +25,6 @@ export function RunDetailPage() {
   const threadRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const askTriggerRef = useRef<HTMLButtonElement>(null)
   const [reloadTick, setReloadTick] = useState(0)
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
@@ -159,7 +158,7 @@ export function RunDetailPage() {
       <div className="crumb back"><Link to="/">← Runs</Link> / <span className="mono">{job.id}</span></div>
       <PageHeader title={job.task} subtitle={`Run ${job.id}`}>
         <StatusChip status={job.status} />
-        {canOperate && <button ref={askTriggerRef} className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
+        {canOperate && <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
       </PageHeader>
 
       <div className="detail-grid">

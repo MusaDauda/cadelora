@@ -94,6 +94,7 @@ export function RunsPage() {
       <div className="filter-bar">
         <input className="input search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search runs by ID or task…" aria-label="Search runs" />
       </div>
+      {error && <div className="callout error" role="alert">{error}</div>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading runs…</div>
           : error && !loaded ? <div className="empty error">{error}</div>
