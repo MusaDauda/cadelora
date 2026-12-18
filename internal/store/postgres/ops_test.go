@@ -24,13 +24,13 @@ func TestQueueSummariesAndPause(t *testing.T) {
 	if len(queues) != 1 || queues[0].Ready != 2 || queues[0].Paused {
 		t.Fatalf("queues = %+v", queues)
 	}
-	if _, err := s.SetQueuePaused(ctx, orgID, queueID, true); err != nil {
+	if _, err := s.SetQueuePaused(ctx, orgID, queueID, true, "user", "user_1"); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
 	if _, err := s.ClaimWork(ctx, queueID, "worker-a", 30*time.Second); !errors.Is(err, ErrNoWork) {
 		t.Fatalf("claim while paused = %v, want ErrNoWork", err)
 	}
-	if _, err := s.SetQueuePaused(ctx, orgID, queueID, false); err != nil {
+	if _, err := s.SetQueuePaused(ctx, orgID, queueID, false, "user", "user_1"); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	if _, err := s.ClaimWork(ctx, queueID, "worker-a", 30*time.Second); err != nil {
@@ -41,7 +41,7 @@ func TestQueueSummariesAndPause(t *testing.T) {
 		t.Fatalf("queues after claim = %+v", queues)
 	}
 	otherOrg, _ := seedOrgAndQueue(t, s)
-	if _, err := s.SetQueuePaused(ctx, otherOrg, queueID, true); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetQueuePaused(ctx, otherOrg, queueID, true, "user", "user_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-org pause err = %v, want ErrNotFound", err)
 	}
 }

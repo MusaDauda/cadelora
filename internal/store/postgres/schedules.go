@@ -40,7 +40,7 @@ func scanSchedule(row pgx.Row) (*Schedule, error) {
 	return &s, nil
 }
 
-func (s *Store) CreateSchedule(ctx context.Context, orgID, queueID, name, task, cron, timezone string, payload []byte) (*Schedule, error) {
+func (s *Store) CreateSchedule(ctx context.Context, orgID, queueID, name, task, cron, timezone string, payload []byte, actorType, actor string) (*Schedule, error) {
 	if timezone == "" {
 		timezone = "UTC"
 	}
@@ -50,8 +50,13 @@ func (s *Store) CreateSchedule(ctx context.Context, orgID, queueID, name, task, 
 	if len(payload) == 0 || string(payload) == "null" {
 		payload = []byte("{}")
 	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
 	var queueExists bool
-	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&queueExists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&queueExists); err != nil {
 		return nil, err
 	}
 	if !queueExists {
@@ -61,12 +66,18 @@ func (s *Store) CreateSchedule(ctx context.Context, orgID, queueID, name, task, 
 	if err != nil {
 		return nil, err
 	}
-	created, err := scanSchedule(s.Pool.QueryRow(ctx, `
+	created, err := scanSchedule(tx.QueryRow(ctx, `
 		INSERT INTO cadelora.schedules (schedule_id, org_id, queue_id, name, task, cron, timezone, payload, next_run_at)
 		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::jsonb, $9)
 		RETURNING `+scheduleCols,
 		uuid.NewString(), orgID, queueID, name, task, cron, timezone, string(payload), next))
 	if err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "schedule.created", "schedule", created.ID, map[string]any{"name": created.Name, "cron": created.Cron}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return created, nil
@@ -89,7 +100,7 @@ func (s *Store) ListSchedules(ctx context.Context, orgID string) ([]Schedule, er
 	return out, rows.Err()
 }
 
-func (s *Store) SetScheduleEnabled(ctx context.Context, orgID, scheduleID string, enabled bool) (*Schedule, error) {
+func (s *Store) SetScheduleEnabled(ctx context.Context, orgID, scheduleID string, enabled bool, actorType, actor string) (*Schedule, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -116,6 +127,13 @@ func (s *Store) SetScheduleEnabled(ctx context.Context, orgID, scheduleID string
 		WHERE schedule_id=$1::uuid AND org_id=$2::uuid
 		RETURNING `+scheduleCols, scheduleID, orgID, enabled, next))
 	if err != nil {
+		return nil, err
+	}
+	auditAction := "schedule.resumed"
+	if !enabled {
+		auditAction = "schedule.paused"
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, auditAction, "schedule", scheduleID, map[string]any{"name": updated.Name}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

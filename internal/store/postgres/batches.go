@@ -86,7 +86,7 @@ func (s *Store) GetBatch(ctx context.Context, orgID, batchID string) (*Batch, er
 	return b, err
 }
 
-func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task string, payloads [][]byte) (*Batch, error) {
+func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task string, payloads [][]byte, actorType, actor string) (*Batch, error) {
 	if len(payloads) == 0 {
 		return nil, ErrInvalidState
 	}
@@ -123,6 +123,9 @@ func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task stri
 			return nil, err
 		}
 	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "batch.created", "batch", batchID, map[string]any{"name": name, "total": len(payloads)}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -131,14 +134,14 @@ func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task stri
 
 // CancelBatch cancels every non-terminal job in a batch and releases its
 // reservations and pending actions in one bounded transaction.
-func (s *Store) CancelBatch(ctx context.Context, orgID, batchID string) (*Batch, error) {
+func (s *Store) CancelBatch(ctx context.Context, orgID, batchID, actorType, actor string) (*Batch, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM cadelora.batches WHERE batch_id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, batchID, orgID).Scan(&status)
+	var status, batchName string
+	err = tx.QueryRow(ctx, `SELECT status, name FROM cadelora.batches WHERE batch_id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, batchID, orgID).Scan(&status, &batchName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -222,6 +225,9 @@ func (s *Store) CancelBatch(ctx context.Context, orgID, batchID string) (*Batch,
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cadelora.batches SET status='cancelled' WHERE batch_id=$1::uuid`, batchID); err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "batch.cancelled", "batch", batchID, map[string]any{"name": batchName}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

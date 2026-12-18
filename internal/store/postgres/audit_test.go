@@ -32,3 +32,37 @@ func TestRecordAndListAudit(t *testing.T) {
 		t.Fatalf("cross-org audit = %+v", other)
 	}
 }
+
+func TestNewMutationsWriteAuditRows(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.SetQueuePaused(ctx, orgID, queueID, true, "api_key", "api_key:test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateSchedule(ctx, orgID, queueID, "nightly", "echo", "* * * * *", "UTC", nil, "user", "user_1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateBatch(ctx, orgID, queueID, "b1", "echo", [][]byte{[]byte(`{}`)}, "user", "user_1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateArtifact(ctx, orgID, "", "a.txt", "text/plain", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "api_key:test"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.ListAudit(ctx, orgID, "", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]AuditEntry{}
+	for _, e := range entries {
+		actions[e.Action] = e
+	}
+	for _, action := range []string{"queue.paused", "schedule.created", "batch.created", "artifact.created"} {
+		if _, ok := actions[action]; !ok {
+			t.Fatalf("missing audit action %s in %+v", action, actions)
+		}
+	}
+	if actions["queue.paused"].ActorType != "api_key" || actions["artifact.created"].ActorType != "api_key" {
+		t.Fatalf("api key actor type wrong: %+v %+v", actions["queue.paused"], actions["artifact.created"])
+	}
+}

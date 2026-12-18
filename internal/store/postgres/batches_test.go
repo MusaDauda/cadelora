@@ -12,14 +12,14 @@ func TestBatchCreateCancel(t *testing.T) {
 	ctx := context.Background()
 	orgID, queueID := seedOrgAndQueue(t, s)
 	payloads := [][]byte{[]byte(`{"i":0}`), []byte(`{"i":1}`), []byte(`{"i":2}`)}
-	b, err := s.CreateBatch(ctx, orgID, queueID, "import-1", "echo", payloads)
+	b, err := s.CreateBatch(ctx, orgID, queueID, "import-1", "echo", payloads, "user", "user_1")
 	if err != nil {
 		t.Fatalf("create batch: %v", err)
 	}
 	if b.Total != 3 || b.Ready != 3 || b.Status != "running" {
 		t.Fatalf("batch = %+v", b)
 	}
-	if _, err := s.CreateBatch(ctx, orgID, queueID, "empty", "echo", nil); !errors.Is(err, ErrInvalidState) {
+	if _, err := s.CreateBatch(ctx, orgID, queueID, "empty", "echo", nil, "user", "user_1"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("empty batch err = %v", err)
 	}
 	a, err := s.ClaimWork(ctx, queueID, "worker-a", 30*time.Second)
@@ -40,10 +40,10 @@ func TestBatchCreateCancel(t *testing.T) {
 		t.Fatalf("batch after claim = %+v", b)
 	}
 	otherOrg, _ := seedOrgAndQueue(t, s)
-	if _, err := s.CancelBatch(ctx, otherOrg, b.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CancelBatch(ctx, otherOrg, b.ID, "user", "user_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-org cancel err = %v", err)
 	}
-	b, err = s.CancelBatch(ctx, orgID, b.ID)
+	b, err = s.CancelBatch(ctx, orgID, b.ID, "user", "user_1")
 	if err != nil {
 		t.Fatal(err)
 	}

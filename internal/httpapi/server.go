@@ -338,6 +338,13 @@ func isAPIKeyPrincipal(p auth.Principal) bool {
 	return strings.HasPrefix(p.UserID, "api_key:")
 }
 
+func actorTypeFor(p auth.Principal) string {
+	if isAPIKeyPrincipal(p) {
+		return "api_key"
+	}
+	return "user"
+}
+
 func isAdmin(p auth.Principal) bool {
 	return p.Role == "owner" || p.Role == "admin"
 }
@@ -447,9 +454,6 @@ func (s *Server) createArtifact(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "artifact.created", "artifact", a.ID, map[string]any{"name": a.Name, "byteCount": a.ByteCount}); err != nil {
-		log.Printf("audit artifact.created: %v", err)
 	}
 	writeJSON(w, 201, map[string]any{"artifact": a})
 }
@@ -578,15 +582,12 @@ func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "artifact not found")
 		return
 	}
-	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id); errors.Is(err, postgres.ErrNotFound) {
+	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id, actorTypeFor(p), p.UserID); errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "artifact not found")
 		return
 	} else if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "artifact.deleted", "artifact", id, map[string]any{"name": a.Name}); err != nil {
-		log.Printf("audit artifact.deleted: %v", err)
 	}
 	if err := s.artifacts.Delete(r.Context(), artifactKey(p.OrgID, id)); err != nil {
 		log.Printf("artifact delete %s: %v", id, err)
@@ -797,6 +798,10 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request) {
 	if b != nil {
 		customerID = b.CustomerID
 	}
+	if err := s.store.RecordAudit(r.Context(), p.OrgID, actorTypeFor(p), p.UserID, "billing.checkout_started", "billing", p.OrgID, map[string]any{"plan": req.Plan}); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	base := strings.TrimRight(s.origin, "/")
 	url, err := s.stripe.CreateCheckoutSession(r.Context(), p.OrgID, req.Plan, priceID,
 		base+"/usage-billing?checkout=success", base+"/usage-billing?checkout=cancelled", customerID)
@@ -804,9 +809,6 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request) {
 		log.Printf("stripe checkout failed for org %s: %v", p.OrgID, err)
 		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not start checkout. Please try again.")
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "billing.checkout_started", "billing", p.OrgID, map[string]any{"plan": req.Plan}); err != nil {
-		log.Printf("audit billing.checkout_started: %v", err)
 	}
 	writeJSON(w, 200, map[string]any{"url": url})
 }
@@ -830,15 +832,16 @@ func (s *Server) createPortal(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 400, "NO_BILLING_ACCOUNT", "Choose a plan before opening the billing portal.")
 		return
 	}
+	if err := s.store.RecordAudit(r.Context(), p.OrgID, actorTypeFor(p), p.UserID, "billing.portal_opened", "billing", p.OrgID, nil); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	base := strings.TrimRight(s.origin, "/")
 	url, err := s.stripe.CreatePortalSession(r.Context(), b.CustomerID, base+"/usage-billing")
 	if err != nil {
 		log.Printf("stripe portal failed for org %s: %v", p.OrgID, err)
 		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not open the billing portal. Please try again.")
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "billing.portal_opened", "billing", p.OrgID, nil); err != nil {
-		log.Printf("audit billing.portal_opened: %v", err)
 	}
 	writeJSON(w, 200, map[string]any{"url": url})
 }
@@ -1026,7 +1029,7 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p, _ := auth.FromContext(r.Context())
-	sc, err := s.store.CreateSchedule(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, req.Cron, req.Timezone, req.Payload)
+	sc, err := s.store.CreateSchedule(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, req.Cron, req.Timezone, req.Payload, actorTypeFor(p), p.UserID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "queue not found")
 		return
@@ -1034,9 +1037,6 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "schedule.created", "schedule", sc.ID, map[string]any{"name": sc.Name, "cron": sc.Cron}); err != nil {
-		log.Printf("audit schedule.created: %v", err)
 	}
 	writeJSON(w, 201, map[string]any{"schedule": sc})
 }
@@ -1053,7 +1053,7 @@ func (s *Server) setScheduleEnabled(w http.ResponseWriter, r *http.Request, enab
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
-	sc, err := s.store.SetScheduleEnabled(r.Context(), p.OrgID, id, enabled)
+	sc, err := s.store.SetScheduleEnabled(r.Context(), p.OrgID, id, enabled, actorTypeFor(p), p.UserID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "schedule not found")
 		return
@@ -1061,13 +1061,6 @@ func (s *Server) setScheduleEnabled(w http.ResponseWriter, r *http.Request, enab
 	if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	auditAction := "schedule.resumed"
-	if !enabled {
-		auditAction = "schedule.paused"
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, auditAction, "schedule", id, map[string]any{"name": sc.Name}); err != nil {
-		log.Printf("audit %s: %v", auditAction, err)
 	}
 	writeJSON(w, 200, map[string]any{"schedule": sc})
 }
@@ -1131,7 +1124,7 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		payloads[i] = raw
 	}
 	p, _ := auth.FromContext(r.Context())
-	b, err := s.store.CreateBatch(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, payloads)
+	b, err := s.store.CreateBatch(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, payloads, actorTypeFor(p), p.UserID)
 	if errors.Is(err, billing.ErrLimitReached) {
 		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
 		return
@@ -1156,9 +1149,6 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "batch.created", "batch", b.ID, map[string]any{"name": b.Name, "total": b.Total}); err != nil {
-		log.Printf("audit batch.created: %v", err)
-	}
 	writeJSON(w, 201, map[string]any{"batch": b})
 }
 
@@ -1174,7 +1164,7 @@ func (s *Server) cancelBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
-	b, err := s.store.CancelBatch(r.Context(), p.OrgID, id)
+	b, err := s.store.CancelBatch(r.Context(), p.OrgID, id, actorTypeFor(p), p.UserID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "batch not found")
 		return
@@ -1182,9 +1172,6 @@ func (s *Server) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, "batch.cancelled", "batch", id, map[string]any{"name": b.Name}); err != nil {
-		log.Printf("audit batch.cancelled: %v", err)
 	}
 	writeJSON(w, 200, map[string]any{"batch": b})
 }
@@ -1211,7 +1198,7 @@ func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused b
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
-	q, err := s.store.SetQueuePaused(r.Context(), p.OrgID, id, paused)
+	q, err := s.store.SetQueuePaused(r.Context(), p.OrgID, id, paused, actorTypeFor(p), p.UserID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "queue not found")
 		return
@@ -1219,13 +1206,6 @@ func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused b
 	if err != nil {
 		writeInternalError(w, err)
 		return
-	}
-	auditAction := "queue.resumed"
-	if paused {
-		auditAction = "queue.paused"
-	}
-	if err := s.store.RecordAudit(r.Context(), p.OrgID, "user", p.UserID, auditAction, "queue", id, map[string]any{"name": q.Name}); err != nil {
-		log.Printf("audit %s: %v", auditAction, err)
 	}
 	writeJSON(w, 200, map[string]any{"queue": q})
 }

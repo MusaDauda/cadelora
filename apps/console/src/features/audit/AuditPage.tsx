@@ -5,7 +5,7 @@ import { PageHeader } from '../../components/Shell'
 import { useRole } from '../../lib/role'
 
 export function AuditPage() {
-  const { getToken } = useAuth()
+  const { getToken, orgId } = useAuth()
   const { isAdmin } = useRole()
   const [entries, setEntries] = useState<AuditEntry[]>([])
   const [loading, setLoading] = useState(true)
@@ -31,13 +31,20 @@ export function AuditPage() {
       setEntries(data.entries ?? [])
       setLoaded(true)
     } catch (e) {
+      setEntries([])
       setError(e instanceof Error ? e.message : 'Could not load audit log.')
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => { void load('', '') }, [isAdmin])
+  useEffect(() => {
+    setAction('')
+    setActor('')
+    setEntries([])
+    setLoaded(false)
+    void load('', '')
+  }, [isAdmin, orgId])
 
   function submit(event: FormEvent) {
     event.preventDefault()

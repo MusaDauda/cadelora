@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type AuditEntry struct {
@@ -16,6 +18,22 @@ type AuditEntry struct {
 	TargetID   string          `json:"targetId,omitempty"`
 	Metadata   json.RawMessage `json:"metadata"`
 	CreatedAt  time.Time       `json:"createdAt"`
+}
+
+func insertAuditTx(ctx context.Context, tx pgx.Tx, orgID, actorType, actorID, action, targetType, targetID string, metadata map[string]any) error {
+	raw := []byte("{}")
+	if metadata != nil {
+		b, err := json.Marshal(metadata)
+		if err != nil {
+			return err
+		}
+		raw = b
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES ($1::uuid, $2, $3, $4, NULLIF($5,''), NULLIF($6,''), $7::jsonb)`,
+		orgID, actorType, actorID, action, targetType, targetID, string(raw))
+	return err
 }
 
 func (s *Store) RecordAudit(ctx context.Context, orgID, actorType, actorID, action, targetType, targetID string, metadata map[string]any) error {

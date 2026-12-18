@@ -502,6 +502,16 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("admin audit status = %d: %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit?action=api_key.created&actor=user_a", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "api_key.created") {
+		t.Fatalf("audit filter status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit?action=does.not.exist", nil))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "api_key.created") {
+		t.Fatalf("audit unknown filter = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("developer audit status = %d, want 403", rec.Code)

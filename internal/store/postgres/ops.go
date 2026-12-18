@@ -76,13 +76,29 @@ func (s *Store) ListQueues(ctx context.Context, orgID string) ([]QueueSummary, e
 	return out, rows.Err()
 }
 
-func (s *Store) SetQueuePaused(ctx context.Context, orgID, queueID string, paused bool) (*QueueSummary, error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE cadelora.queues SET paused=$3 WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID, paused)
+func (s *Store) SetQueuePaused(ctx context.Context, orgID, queueID string, paused bool, actorType, actor string) (*QueueSummary, error) {
+	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
+	defer tx.Rollback(ctx)
+	var queueName string
+	err = tx.QueryRow(ctx, `UPDATE cadelora.queues SET paused=$3 WHERE queue_id=$1::uuid AND org_id=$2::uuid RETURNING name`, queueID, orgID, paused).Scan(&queueName)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	action := "queue.resumed"
+	if paused {
+		action = "queue.paused"
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, action, "queue", queueID, map[string]any{"name": queueName}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	q, err := scanQueue(s.Pool.QueryRow(ctx, queueSummaryQuery+` AND q.queue_id = $2::uuid`, orgID, queueID))
 	if errors.Is(err, pgx.ErrNoRows) {

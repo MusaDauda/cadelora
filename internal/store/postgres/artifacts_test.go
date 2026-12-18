@@ -42,10 +42,10 @@ func TestArtifactLifecycle(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list = %+v err=%v", list, err)
 	}
-	if _, err := s.MarkArtifactDeleted(ctx, otherOrg, a.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.MarkArtifactDeleted(ctx, otherOrg, a.ID, "user", "user_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-org delete err = %v", err)
 	}
-	if _, err := s.MarkArtifactDeleted(ctx, orgID, a.ID); err != nil {
+	if _, err := s.MarkArtifactDeleted(ctx, orgID, a.ID, "user", "user_1"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = s.ListArtifacts(ctx, orgID, 10)

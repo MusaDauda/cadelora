@@ -68,14 +68,29 @@ func (s *Store) CreateArtifact(ctx context.Context, orgID, jobID, name, mediaTyp
 			return nil, ErrNotFound
 		}
 	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
 	id := uuid.NewString()
-	a, err := scanArtifact(s.Pool.QueryRow(ctx, `
+	a, err := scanArtifact(tx.QueryRow(ctx, `
 		INSERT INTO cadelora.artifacts
 			(artifact_id, org_id, job_id, name, media_type, byte_count, declared_sha256, created_by)
 		VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, $5, $6, $7, $8)
 		RETURNING `+artifactCols,
 		id, orgID, jobID, name, mediaType, byteCount, sha256Hex, createdBy))
 	if err != nil {
+		return nil, err
+	}
+	actorType := "user"
+	if strings.HasPrefix(createdBy, "api_key:") {
+		actorType = "api_key"
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, createdBy, "artifact.created", "artifact", id, map[string]any{"name": name, "byteCount": byteCount}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -138,13 +153,27 @@ func (s *Store) LockArtifact(ctx context.Context, orgID, artifactID string) (fun
 	}, nil
 }
 
-func (s *Store) MarkArtifactDeleted(ctx context.Context, orgID, artifactID string) (*Artifact, error) {
-	a, err := scanArtifact(s.Pool.QueryRow(ctx, `
+func (s *Store) MarkArtifactDeleted(ctx context.Context, orgID, artifactID, actorType, actor string) (*Artifact, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	a, err := scanArtifact(tx.QueryRow(ctx, `
 		UPDATE cadelora.artifacts SET state='deleted'
 		WHERE artifact_id=$1::uuid AND org_id=$2::uuid AND state <> 'deleted'
 		RETURNING `+artifactCols, artifactID, orgID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return a, err
+	if err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "artifact.deleted", "artifact", artifactID, map[string]any{"name": a.Name}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return a, nil
 }
