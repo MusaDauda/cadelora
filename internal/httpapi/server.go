@@ -7,19 +7,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/assistant"
 	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/fireworks"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 )
 
 type Server struct {
-	cfg   config.Config
-	store *postgres.Store
-	mux   *http.ServeMux
+	cfg       config.Config
+	store     *postgres.Store
+	assistant *assistant.Service
+	mux       *http.ServeMux
 }
 
 func New(cfg config.Config, store *postgres.Store) *Server {
-	s := &Server{cfg: cfg, store: store, mux: http.NewServeMux()}
+	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
+	s := &Server{cfg: cfg, store: store, assistant: assistant.New(store, client), mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -45,6 +49,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/actions", s.listActions)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
+	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
 	s.mux.HandleFunc("POST /api/v1/workers/claim", s.claimWork)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/start", s.startAttempt)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/heartbeat", s.heartbeat)
@@ -294,6 +299,30 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job})
+}
+
+func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Question string `json:"question"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "invalid json")
+		return
+	}
+	if strings.TrimSpace(req.Question) == "" {
+		writeError(w, 400, "question is required")
+		return
+	}
+	answer, err := s.assistant.Ask(r.Context(), r.PathValue("id"), req.Question)
+	if errors.Is(err, assistant.ErrRunNotFound) {
+		writeError(w, 404, "run not found")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, answer)
 }
 
 func cors(next http.Handler) http.Handler {
