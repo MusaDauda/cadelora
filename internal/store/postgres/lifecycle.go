@@ -32,6 +32,22 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 	if len(payload) == 0 {
 		payload = []byte("{}")
 	}
+	if idempotencyKey != "" {
+		var existing Job
+		err := s.Pool.QueryRow(ctx, `
+			SELECT job_id::text, org_id::text, queue_id::text, task, payload, status,
+			       attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at
+			FROM cadelora.jobs
+			WHERE org_id = $1::uuid AND idempotency_key = $2`, orgID, idempotencyKey,
+		).Scan(&existing.ID, &existing.OrgID, &existing.QueueID, &existing.Task, &existing.Payload, &existing.Status,
+			&existing.AttemptCount, &existing.MaxAttempts, &existing.IdempotencyKey, &existing.CreatedAt, &existing.UpdatedAt)
+		if err == nil {
+			return &existing, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
 	if err := s.Budget.CheckAdmission(ctx, orgID); err != nil {
 		return nil, err
 	}
@@ -92,17 +108,15 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 		return nil, err
 	}
 	var a Assignment
-	var maxAttempts int
 	err = tx.QueryRow(ctx, `
 		UPDATE cadelora.jobs
 		SET status = 'leased', attempt_count = attempt_count + 1, updated_at = now()
 		WHERE job_id = $1::uuid
-		RETURNING org_id::text, task, payload, attempt_count, max_attempts`,
-		jobID).Scan(&orgID, &a.Task, &a.Payload, &a.AttemptNo, &maxAttempts)
+		RETURNING org_id::text, task, payload, attempt_count`,
+		jobID).Scan(&orgID, &a.Task, &a.Payload, &a.AttemptNo)
 	if err != nil {
 		return nil, err
 	}
-	_ = maxAttempts
 
 	if err := tx.QueryRow(ctx, `SELECT nextval('cadelora.fencing_token_seq')`).Scan(&a.FencingToken); err != nil {
 		return nil, err
@@ -188,14 +202,14 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 
 	var jobID, orgID string
 	var attemptNo, maxAttempts int
-	var attemptStatus string
+	var attemptStatus, jobStatus string
 	var startedAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, a.started_at
+		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status, a.started_at
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.attempt_id = $1::uuid
-		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &startedAt)
+		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &startedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -207,6 +221,16 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	}
 	if attemptStatus != "running" && attemptStatus != "leased" {
 		return nil, ErrInvalidState
+	}
+	if jobStatus != "leased" {
+		return nil, ErrStaleFence
+	}
+	var newer int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM cadelora.attempts WHERE job_id = $1::uuid AND attempt_no > $2`, jobID, attemptNo).Scan(&newer); err != nil {
+		return nil, err
+	}
+	if newer > 0 {
+		return nil, ErrStaleFence
 	}
 
 	if succeeded {

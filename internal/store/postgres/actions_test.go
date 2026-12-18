@@ -59,6 +59,10 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 	if err := s.StartAttempt(ctx, a2.AttemptID, a2.FencingToken); err != nil {
 		t.Fatalf("start replay: %v", err)
 	}
+	// The old worker must not be able to complete after the run was replayed.
+	if _, err := s.CompleteAttempt(ctx, a.AttemptID, a.FencingToken, true, "", ""); !errors.Is(err, ErrStaleFence) {
+		t.Fatalf("stale old attempt complete err = %v, want ErrStaleFence", err)
+	}
 	if _, err := s.CompleteAttempt(ctx, a2.AttemptID, a2.FencingToken, true, "", ""); err != nil {
 		t.Fatalf("complete replay: %v", err)
 	}
