@@ -21,6 +21,12 @@ export function RunDetailPage() {
   const [askError, setAskError] = useState('')
 
   useEffect(() => {
+    setAskOpen(false)
+    setAnswer(null)
+    setAskError('')
+  }, [id])
+
+  useEffect(() => {
     let active = true
     async function load() {
       setLoading(true)
@@ -131,9 +137,9 @@ export function RunDetailPage() {
       </div>
 
       {askOpen && (
-        <div className="scrim" onClick={() => setAskOpen(false)}>
-          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-head"><div><h2>Ask Cadelora</h2><p className="muted">Grounded in this run's logs, attempts and events.</p></div><button className="icon-btn" onClick={() => setAskOpen(false)}>✕</button></div>
+        <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
+          <aside className="drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head"><div><h2>Ask Cadelora</h2><p className="muted">Grounded in this run's logs, attempts and events.</p></div><button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button></div>
             <textarea className="input ask-input" value={question} onChange={(e) => setQuestion(e.target.value)} rows={3} />
             <button className="btn primary full" disabled={asking || !question.trim()} onClick={() => void ask()}>{asking ? 'Investigating…' : 'Ask'}</button>
             {askError && <div className="callout error">{askError}</div>}
@@ -142,7 +148,7 @@ export function RunDetailPage() {
                 <p className="answer-text">{answer.answer}</p>
                 <div className="muted small">Model: {answer.model}</div>
                 <div className="tools-used">
-                  {answer.toolsUsed.map((t, i) => <span className="tool-chip" key={i}>{t.tool}</span>)}
+                  {(answer.toolsUsed ?? []).map((t, i) => <span className="tool-chip" key={i}>{t.tool}</span>)}
                 </div>
               </div>
             )}

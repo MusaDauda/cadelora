@@ -66,7 +66,7 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: fmt.Sprintf("Run ID: %s\nQuestion: %s", runID, question)},
 	}
-	var traces []ToolTrace
+	traces := []ToolTrace{}
 	toolCalls := 0
 
 	for round := 0; round < s.MaxRounds; round++ {
@@ -76,6 +76,9 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 		}
 		msg := resp.Choices[0].Message
 		if len(msg.ToolCalls) == 0 {
+			if strings.TrimSpace(msg.Content) == "" {
+				return nil, errors.New("assistant returned an empty answer")
+			}
 			return &Answer{RunID: runID, Answer: msg.Content, Model: resp.Model, ToolsUsed: traces}, nil
 		}
 		messages = append(messages, fireworks.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})

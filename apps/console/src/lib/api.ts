@@ -15,7 +15,7 @@ export type Event = { id: number; type: string; attemptId?: string; data: unknow
 export type LogLine = { level: string; line: string; attemptId?: string; createdAt: string }
 export type Answer = {
   runId: string; answer: string; model: string
-  toolsUsed: { tool: string; args?: unknown; result?: unknown }[]
+  toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
 }
 
 export async function apiFetch<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {

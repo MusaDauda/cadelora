@@ -61,6 +61,7 @@ export function ActionsPage() {
       {error && <div className="callout error">{error}</div>}
       <div className="card">
         {loading ? <div className="empty">Loading actions…</div>
+          : error ? null
           : actions.length === 0 ? <div className="empty">No actions need a check.</div>
           : (
             <table>

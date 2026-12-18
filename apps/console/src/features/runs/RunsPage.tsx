@@ -40,7 +40,7 @@ export function RunsPage() {
               <thead><tr><th>Run</th><th>Task</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
               <tbody>
                 {jobs.map((job) => (
-                  <tr key={job.id} className="clickable">
+                  <tr key={job.id}>
                     <td className="mono"><Link to={`/runs/${job.id}`}>{job.id.slice(0, 8)}</Link></td>
                     <td>{job.task}</td>
                     <td><StatusChip status={job.status} /></td>

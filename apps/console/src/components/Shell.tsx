@@ -37,7 +37,12 @@ export function Shell() {
 }
 
 export function StatusChip({ status }: { status: string }) {
-  const key = status === 'succeeded' ? 'succeeded' : status === 'failed' || status === 'dead_lettered' ? 'failed' : status === 'running' || status === 'leased' ? 'running' : status === 'retry_wait' ? 'retry' : 'ready'
+  const key = status === 'succeeded' || status === 'applied' ? 'succeeded'
+    : status === 'failed' || status === 'dead_lettered' ? 'failed'
+    : status === 'running' || status === 'leased' ? 'running'
+    : status === 'retry_wait' || status === 'pending' ? 'retry'
+    : status === 'absent' ? 'ready'
+    : 'ready'
   return <span className={`chip ${key}`}>{status.replace('_', ' ')}</span>
 }
 

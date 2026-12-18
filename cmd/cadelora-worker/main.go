@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -56,7 +57,10 @@ func main() {
 		}
 		// Keep the lease alive while the handler runs.
 		hbDone := make(chan struct{})
+		var hbWG sync.WaitGroup
+		hbWG.Add(1)
 		go func() {
+			defer hbWG.Done()
 			ticker := time.NewTicker(20 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -76,6 +80,7 @@ func main() {
 		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
 		time.Sleep(200 * time.Millisecond)
 		close(hbDone)
+		hbWG.Wait()
 		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", map[string]any{
 			"fencingToken": w.FencingToken, "succeeded": true,
 		}); err != nil {

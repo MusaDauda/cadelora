@@ -1,0 +1,92 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sort"
+	"testing"
+
+	"github.com/MusaDauda/cadelora-/internal/auth"
+	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type orgAuth struct{ orgID string }
+
+func (a orgAuth) Authenticate(*http.Request) (auth.Principal, error) {
+	return auth.Principal{UserID: "user_a", OrgID: a.orgID}, nil
+}
+
+func TestNewRunRoutesAreTenantScoped(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS cadelora CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join("..", "..", "migrations", "*.sql"))
+	sort.Strings(files)
+	for _, f := range files {
+		sql, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("migration %s: %v", f, err)
+		}
+	}
+	store, err := postgres.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+
+	orgA, orgB := uuid.NewString(), uuid.NewString()
+	queueA, queueB := uuid.NewString(), uuid.NewString()
+	jobB := uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.orgs (org_id,name,slug) VALUES ($1::uuid,'A','a'),($2::uuid,'B','b')`, orgA, orgB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.queues (queue_id,org_id,name) VALUES ($1::uuid,$2::uuid,'qa'),($3::uuid,$4::uuid,'qb')`, queueA, orgA, queueB, orgB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.jobs (job_id,org_id,queue_id,task,status) VALUES ($1::uuid,$2::uuid,$3::uuid,'task_b','ready')`, jobB, orgB, queueB); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA}).Handler()
+
+	for _, path := range []string{
+		"/api/v1/jobs/" + jobB + "/events",
+		"/api/v1/jobs/" + jobB + "/logs",
+		"/api/v1/jobs/" + jobB + "/actions",
+	} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s cross-org status = %d, want 404", path, rec.Code)
+		}
+	}
+	for _, path := range []string{
+		"/api/v1/jobs/not-a-uuid/events",
+		"/api/v1/jobs/not-a-uuid/logs",
+		"/api/v1/jobs/not-a-uuid/actions",
+	} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s invalid uuid status = %d, want 400", path, rec.Code)
+		}
+	}
+}
