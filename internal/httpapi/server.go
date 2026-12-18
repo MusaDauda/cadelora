@@ -83,6 +83,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	s.mux.HandleFunc("POST /api/v1/jobs", s.createJob)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
+	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
+	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
+	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
 	s.mux.HandleFunc("GET /api/v1/actions", s.listActions)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
@@ -125,6 +128,78 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job, "attempts": attempts})
+}
+
+func (s *Server) jobEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid job id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	job, err := s.store.GetJobForOrg(r.Context(), id, p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if job == nil {
+		writeError(w, 404, "job not found")
+		return
+	}
+	events, err := s.store.ListEvents(r.Context(), id, 200)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"events": events})
+}
+
+func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid job id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	job, err := s.store.GetJobForOrg(r.Context(), id, p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if job == nil {
+		writeError(w, 404, "job not found")
+		return
+	}
+	logs, err := s.store.ListLogs(r.Context(), id, 200)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"logs": logs})
+}
+
+func (s *Server) jobActions(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid job id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	job, err := s.store.GetJobForOrg(r.Context(), id, p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if job == nil {
+		writeError(w, 404, "job not found")
+		return
+	}
+	actions, err := s.store.ListActionsForJob(r.Context(), id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"actions": actions})
 }
 
 func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {

@@ -101,3 +101,33 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 		t.Fatalf("audit count = %d, want 2", auditCount)
 	}
 }
+
+func TestCrossOrgActionAndJobScoping(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgA, queueA := seedOrgAndQueue(t, s)
+	orgB, queueB := seedOrgAndQueue(t, s)
+
+	jobA, err := s.AdmitJob(ctx, orgA, queueA, "task_a", nil, "scope-a")
+	if err != nil {
+		t.Fatalf("admit A: %v", err)
+	}
+	jobB, err := s.AdmitJob(ctx, orgB, queueB, "task_b", nil, "scope-b")
+	if err != nil {
+		t.Fatalf("admit B: %v", err)
+	}
+	if got, err := s.GetJobForOrg(ctx, jobB.ID, orgA); err != nil || got != nil {
+		t.Fatalf("cross-org get = %+v, err=%v", got, err)
+	}
+	if _, err := s.CreateAction(ctx, orgA, jobB.ID, "k1", "refund", "x", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org create action err = %v, want ErrNotFound", err)
+	}
+	actionB, err := s.CreateAction(ctx, orgB, jobB.ID, "k1", "refund", "x", nil)
+	if err != nil {
+		t.Fatalf("create B action: %v", err)
+	}
+	if got, err := s.ResolveAction(ctx, orgA, actionB.ID, "applied", "user_a", "reason"); err != nil || got != nil {
+		t.Fatalf("cross-org resolve = %+v, err=%v", got, err)
+	}
+	_ = jobA
+}
