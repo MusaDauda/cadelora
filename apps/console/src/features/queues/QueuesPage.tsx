@@ -9,9 +9,9 @@ export function QueuesPage() {
   const { isOperator } = useRole()
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
-  const [loaded, setLoaded] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -45,36 +45,49 @@ export function QueuesPage() {
     }
   }
 
+  const active = queues.filter((q) => !q.paused).length
+  const waiting = queues.reduce((n, q) => n + q.ready + q.retryWait, 0)
+  const running = queues.reduce((n, q) => n + q.running, 0)
+
   return (
     <>
-      <PageHeader title="Queues" subtitle="Pause a queue to stop new work from being claimed while runs finish.">
+      <PageHeader title="Queues" subtitle="Waiting, running and failed work by queue.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="card">
-        {loading && !loaded ? <div className="empty">Loading queues…</div>
-          : queues.length === 0 ? (error ? null : <div className="empty">No queues yet.</div>)
-          : (
-            <table>
-              <thead><tr><th>Queue</th><th>Status</th><th>Ready</th><th>Running</th><th>Succeeded</th><th>Failed</th><th>Dead lettered</th><th>Needs a check</th><th></th></tr></thead>
-              <tbody>
-                {queues.map((q) => (
-                  <tr key={q.id}>
-                    <td>{q.name}<div className="muted mono">{q.id}</div></td>
-                    <td>{q.paused ? <span className="chip retry">paused</span> : <span className="chip succeeded">active</span>}</td>
-                    <td>{q.ready + q.retryWait}</td>
-                    <td>{q.running}</td>
-                    <td>{q.succeeded}</td>
-                    <td>{q.failed}</td>
-                    <td>{q.deadLettered}</td>
-                    <td>{q.pendingActions}</td>
-                    <td>{isOperator && <button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+      <div className="stat-grid">
+        <div className="stat"><div className="label">Queues</div><div className="value">{queues.length}</div><div className="muted">{active} active · {queues.length - active} paused</div></div>
+        <div className="stat"><div className="label">Runs waiting</div><div className="value">{waiting}</div><div className="muted">across all queues</div></div>
+        <div className="stat"><div className="label">Running now</div><div className="value">{running}</div><div className="muted">across all queues</div></div>
+        <div className="stat"><div className="label">Needs a check</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div><div className="muted">pending actions</div></div>
       </div>
+      {loading && !loaded ? <div className="empty">Loading queues…</div>
+        : queues.length === 0 ? (error ? null : <div className="card"><div className="empty">No queues yet.</div></div>)
+        : (
+          <div className="queue-grid">
+            {queues.map((q) => (
+              <section className="queue-card" key={q.id}>
+                <div className="queue-head">
+                  <div>
+                    <div className="queue-name">{q.name}</div>
+                    <div className="muted mono">{q.id}</div>
+                  </div>
+                  {q.paused ? <span className="chip retry">paused</span> : <span className="chip succeeded">active</span>}
+                </div>
+                <div className="queue-stats">
+                  <div><div className="queue-value">{q.ready + q.retryWait}</div><div className="muted small">Waiting</div></div>
+                  <div><div className="queue-value">{q.running}</div><div className="muted small">Running</div></div>
+                  <div><div className="queue-value">{q.succeeded}</div><div className="muted small">Succeeded</div></div>
+                  <div><div className="queue-value">{q.failed + q.deadLettered}</div><div className="muted small">Failed</div></div>
+                </div>
+                <div className="queue-foot">
+                  <span className="muted small">{q.pendingActions > 0 ? `${q.pendingActions} waiting for a check` : q.paused ? 'Paused' : 'No pending actions'}</span>
+                  {isOperator && <button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
     </>
   )
 }

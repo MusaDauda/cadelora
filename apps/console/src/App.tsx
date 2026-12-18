@@ -17,7 +17,7 @@ import { AuditPage } from './features/audit/AuditPage'
 export default function App() {
   return (
     <>
-      <Show when="signed-out"><div className="auth-screen"><SignIn /></div></Show>
+      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div><SignIn /></div></Show>
       <Show when="signed-in">
         <Routes>
           <Route element={<Shell />}>
