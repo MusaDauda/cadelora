@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 function minutes(seconds: number) { return Math.round(seconds / 60) }
 
 export function UsageBillingPage() {
   const { getToken } = useAuth()
+  const { canBill } = useRole()
   const [summary, setSummary] = useState<UsageSummary | null>(null)
   const [events, setEvents] = useState<UsageEvent[]>([])
   const [billing, setBilling] = useState<Billing | null>(null)
@@ -103,10 +105,11 @@ export function UsageBillingPage() {
             {billing?.customerId && (
               <div className="billing-current">
                 <span>Billing status: <b>{billing.status.replaceAll('_', ' ')}</b></span>
-                {billing.currentPeriodEnd && <span className="muted">Renews {new Date(billing.currentPeriodEnd).toLocaleDateString()}</span>}
-                <button className="btn" disabled={busy === 'portal'} onClick={() => void openPortal()}>{busy === 'portal' ? 'Opening…' : 'Manage billing'}</button>
+                {billing.currentPeriodEnd && <span className="muted">{billing.cancelAtPeriodEnd ? 'Ends' : 'Renews'} {new Date(billing.currentPeriodEnd).toLocaleDateString()}</span>}
+                {canBill && <button className="btn" disabled={busy === 'portal'} onClick={() => void openPortal()}>{busy === 'portal' ? 'Opening…' : 'Manage billing'}</button>}
               </div>
             )}
+            {!canBill && <p className="muted">Only workspace owners, admins or billing can change the plan.</p>}
             <div className="plan-grid">
               {plans.map((plan) => {
                 const current = billing?.plan === plan.id && billing?.status === 'active'
@@ -116,9 +119,9 @@ export function UsageBillingPage() {
                     <div className="plan-name">{plan.name}</div>
                     <div className="muted">{minutes(plan.includedSeconds)} worker minutes / month</div>
                     <div className="muted">Up to {plan.maxConcurrency} concurrent runs</div>
-                    <button className="btn primary" disabled={!configured || !plan.available || busy === plan.id || current || hasSubscription} onClick={() => void startCheckout(plan.id)}>
+                    {canBill && <button className="btn primary" disabled={!configured || !plan.available || busy === plan.id || current || hasSubscription} onClick={() => void startCheckout(plan.id)}>
                       {current ? 'Current plan' : busy === plan.id ? 'Starting…' : hasSubscription ? 'Manage plan above' : `Choose ${plan.name}`}
-                    </button>
+                    </button>}
                   </div>
                 )
               })}

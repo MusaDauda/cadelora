@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type Artifact } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', buf)
@@ -16,6 +17,7 @@ function formatBytes(n: number) {
 
 export function ArtifactsPage() {
   const { getToken } = useAuth()
+  const { canOperate } = useRole()
   const [artifacts, setArtifacts] = useState<Artifact[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -98,7 +100,7 @@ export function ArtifactsPage() {
       link.href = url
       link.download = a.name
       link.click()
-      URL.revokeObjectURL(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Download failed.')
     } finally {
@@ -126,14 +128,14 @@ export function ArtifactsPage() {
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <form className="card pad form-card" onSubmit={(e) => void upload(e)}>
+      {canOperate && <form className="card pad form-card" onSubmit={(e) => void upload(e)}>
         <h2>Upload artifact</h2>
         <div className="form-grid">
           <label className="field"><span>Name (optional)</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="invoice.pdf" /></label>
           <label className="field"><span>File (max 10 MiB)</span><input className="input" type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} required /></label>
           <div className="form-actions"><button className="btn primary" disabled={uploading || !file}>{uploading ? 'Uploading…' : 'Upload'}</button></div>
         </div>
-      </form>
+      </form>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading artifacts…</div>
           : artifacts.length === 0 ? (error ? null : <div className="empty">No artifacts yet.</div>)
@@ -150,7 +152,7 @@ export function ArtifactsPage() {
                     <td>{new Date(a.createdAt).toLocaleString()}</td>
                     <td className="decision">
                       <button className="btn" disabled={busy === a.id || a.state !== 'ready'} onClick={() => void download(a)}>Download</button>
-                      <button className="btn" disabled={busy === a.id} onClick={() => void remove(a)}>Delete</button>
+                      {canOperate && <button className="btn" disabled={busy === a.id} onClick={() => void remove(a)}>Delete</button>}
                     </td>
                   </tr>
                 ))}

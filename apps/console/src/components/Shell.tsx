@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { UserButton } from '@clerk/clerk-react'
+import { UserButton, useOrganization } from '@clerk/clerk-react'
 
 const nav = [
   { label: 'Runs', path: '/' },
@@ -9,17 +9,17 @@ const nav = [
   { label: 'Artifacts', path: '/artifacts' },
   { label: 'Queues', path: '/queues' },
   { label: 'Workers', path: '/workers' },
-  { label: 'Sandboxes', path: '/sandboxes' },
   { label: 'Usage & billing', path: '/usage-billing' },
   { label: 'Settings', path: '/settings' },
 ]
 
 export function Shell() {
+  const { organization } = useOrganization()
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="brand">cadelora</div>
-        <div className="workspace">Acme Production</div>
+        <div className="workspace">{organization?.name || 'Workspace'}</div>
         {nav.map((item) => (
           <NavLink key={item.path} to={item.path} end={item.path === '/'} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             {item.label}
@@ -28,7 +28,7 @@ export function Shell() {
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="crumb">Acme Production / <b>Cadelora</b></div>
+          <div className="crumb">{organization?.name || 'Workspace'} / <b>Cadelora</b></div>
           <div className="topbar-right"><UserButton /></div>
         </header>
         <main className="content"><Outlet /></main>

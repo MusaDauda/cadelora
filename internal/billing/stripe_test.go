@@ -105,6 +105,14 @@ func TestParseSubscriptionEvents(t *testing.T) {
 	if !ok || u.CancelAtEnd == nil || *u.CancelAtEnd {
 		t.Fatalf("resume update = %+v ok=%v", u, ok)
 	}
+	// The subscription price is authoritative for plan changes made in the Billing Portal.
+	evt.Data.Object["items"] = map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_team"}}}}
+	u, ok = ParseSubscriptionEventWithPrices(evt, "price_pro", "price_team")
+	if !ok || u.Plan != "team" {
+		t.Fatalf("price mapped update = %+v ok=%v", u, ok)
+	}
+	delete(evt.Data.Object, "items")
+	evt.Data.Object["metadata"] = map[string]any{"org_id": "org_1"}
 	evt.Type = "customer.subscription.deleted"
 	u, ok = ParseSubscriptionEvent(evt)
 	if !ok || u.State != "cancelled" {

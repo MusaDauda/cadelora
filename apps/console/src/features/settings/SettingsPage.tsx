@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type UsageSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 export function SettingsPage() {
   const { getToken } = useAuth()
+  const { isAdmin } = useRole()
   const [members, setMembers] = useState<Member[]>([])
   const [keys, setKeys] = useState<APIKey[]>([])
   const [summary, setSummary] = useState<UsageSummary | null>(null)
@@ -22,14 +24,18 @@ export function SettingsPage() {
     setError('')
     try {
       const token = await getToken()
-      const [memberData, keyData, usageData] = await Promise.all([
+      const [memberData, usageData] = await Promise.all([
         apiFetch<{ members: Member[] }>('/api/v1/members', token),
-        apiFetch<{ apiKeys: APIKey[] }>('/api/v1/api-keys', token),
         apiFetch<{ summary: UsageSummary }>('/api/v1/usage', token),
       ])
       setMembers(memberData.members ?? [])
-      setKeys(keyData.apiKeys ?? [])
       setSummary(usageData.summary)
+      if (isAdmin) {
+        const keyData = await apiFetch<{ apiKeys: APIKey[] }>('/api/v1/api-keys', token)
+        setKeys(keyData.apiKeys ?? [])
+      } else {
+        setKeys([])
+      }
       setLoaded(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load settings.')
@@ -38,7 +44,7 @@ export function SettingsPage() {
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [isAdmin])
 
   async function create(event: FormEvent) {
     event.preventDefault()
@@ -101,7 +107,7 @@ export function SettingsPage() {
       )}
       {loading && !loaded ? <div className="empty">Loading settings…</div> : !loaded ? null : (
         <>
-          <section className="card pad form-card">
+          {isAdmin ? <section className="card pad form-card">
             <h2>API keys</h2>
             <form className="form-grid" onSubmit={(e) => void create(e)}>
               <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required /></label>
@@ -123,7 +129,7 @@ export function SettingsPage() {
                 ))}
               </tbody>
             </table>
-          </section>
+          </section> : <section className="card pad"><h2>API keys</h2><p className="muted">Only workspace owners and admins can manage API keys.</p></section>}
           <section className="card">
             <table>
               <thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>

@@ -121,6 +121,23 @@ func (s *Store) MarkArtifactReady(ctx context.Context, orgID, artifactID, verifi
 	return a, err
 }
 
+// LockArtifact serializes upload/finalize work for one artifact across API instances.
+func (s *Store) LockArtifact(ctx context.Context, orgID, artifactID string) (func(), error) {
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key := "artifact:" + orgID + ":" + artifactID
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1)::bigint)`, key); err != nil {
+		conn.Release()
+		return nil, err
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext($1)::bigint)`, key)
+		conn.Release()
+	}, nil
+}
+
 func (s *Store) MarkArtifactDeleted(ctx context.Context, orgID, artifactID string) (*Artifact, error) {
 	a, err := scanArtifact(s.Pool.QueryRow(ctx, `
 		UPDATE cadelora.artifacts SET state='deleted'

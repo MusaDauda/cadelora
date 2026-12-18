@@ -329,7 +329,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	} else {
 		nextStatus := "retry_wait"
 		if attemptNo >= maxAttempts {
-			nextStatus = "failed"
+			nextStatus = "dead_lettered"
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE cadelora.attempts
@@ -374,11 +374,12 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 	defer tx.Rollback(ctx)
 
 	type expired struct {
-		attemptID, jobID, orgID string
-		attemptNo, maxAttempts  int
+		attemptID, jobID, orgID, task string
+		attemptNo, maxAttempts        int
+		started                       bool
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT a.attempt_id::text, a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts
+		SELECT a.attempt_id::text, a.job_id::text, j.org_id::text, j.task, a.attempt_no, j.max_attempts, a.started_at IS NOT NULL
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.status IN ('leased', 'running') AND a.lease_expires_at < now()
@@ -390,7 +391,7 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 	var expiredList []expired
 	for rows.Next() {
 		var e expired
-		if err := rows.Scan(&e.attemptID, &e.jobID, &e.orgID, &e.attemptNo, &e.maxAttempts); err != nil {
+		if err := rows.Scan(&e.attemptID, &e.jobID, &e.orgID, &e.task, &e.attemptNo, &e.maxAttempts, &e.started); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -408,9 +409,25 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 		}
 		nextStatus := "retry_wait"
 		if e.attemptNo >= e.maxAttempts {
-			nextStatus = "failed"
+			nextStatus = "dead_lettered"
 		}
-		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status=$2, updated_at=now() WHERE job_id=$1::uuid`, e.jobID, nextStatus); err != nil {
+		actionID := ""
+		// A started webhook may already have reached the receiver. Hold the job
+		// for a person instead of retrying and sending the side effect twice.
+		if e.task == "webhook.deliver" && e.started {
+			nextStatus = "held"
+			actionID = uuid.NewString()
+			evidence, _ := json.Marshal(map[string]any{"task": e.task, "attemptId": e.attemptID, "attemptNo": e.attemptNo})
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cadelora.actions (action_id, org_id, job_id, attempt_id, action_key, kind, summary, status, evidence)
+				VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'unknown_external_action',
+				        'Check whether the webhook was delivered before retrying', 'pending', $6::jsonb)
+				ON CONFLICT (org_id, job_id, action_key) DO NOTHING`,
+				actionID, e.orgID, e.jobID, e.attemptID, "attempt:"+e.attemptID, string(evidence)); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status=$2, updated_at=now() WHERE job_id=$1::uuid AND status='leased'`, e.jobID, nextStatus); err != nil {
 			return 0, err
 		}
 		if err := s.Budget.RecordUsage(ctx, tx, e.orgID, e.jobID, e.attemptID, "system_error_free", 0, 0); err != nil {
@@ -419,7 +436,11 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 		if err := s.Budget.ReleaseForJob(ctx, tx, e.orgID, e.jobID); err != nil {
 			return 0, err
 		}
-		if err := insertEvent(ctx, tx, e.orgID, e.jobID, e.attemptID, "attempt.lease_expired", map[string]any{"nextStatus": nextStatus}); err != nil {
+		eventData := map[string]any{"nextStatus": nextStatus}
+		if actionID != "" {
+			eventData["actionId"] = actionID
+		}
+		if err := insertEvent(ctx, tx, e.orgID, e.jobID, e.attemptID, "attempt.lease_expired", eventData); err != nil {
 			return 0, err
 		}
 	}

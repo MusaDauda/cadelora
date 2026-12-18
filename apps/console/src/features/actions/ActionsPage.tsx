@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type Action } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 export function ActionsPage() {
   const { getToken } = useAuth()
+  const { isOperator } = useRole()
   const [actions, setActions] = useState<Action[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -74,13 +76,13 @@ export function ActionsPage() {
                     <td>{a.summary || a.kind}</td>
                     <td><StatusChip status={a.status} /></td>
                     <td>
-                      {a.status === 'pending' ? (
+                      {a.status === 'pending' ? (isOperator ? (
                         <div className="decision">
                           <input className="input" placeholder="Reason (required)" value={reasons[a.id] || ''} onChange={(e) => setReasons({ ...reasons, [a.id]: e.target.value })} />
                           <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'applied')}>It happened</button>
                           <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'absent')}>It didn't happen — replay</button>
                         </div>
-                      ) : <span className="muted">{a.resolvedBy ? `by ${a.resolvedBy}` : 'resolved'}</span>}
+                      ) : <span className="muted">Needs an operator</span>) : <span className="muted">{a.resolvedBy ? `by ${a.resolvedBy}` : 'resolved'}</span>}
                     </td>
                   </tr>
                 ))}

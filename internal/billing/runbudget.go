@@ -69,7 +69,7 @@ func check(e entitlement, u usage) error {
 	default:
 		return ErrBlocked
 	}
-	if e.capMode == "hard_cap" && u.usedSeconds >= e.includedSecond {
+	if u.usedSeconds >= e.includedSecond {
 		return ErrLimitReached
 	}
 	if e.spendCapCents > 0 && u.billedCents >= e.spendCapCents {

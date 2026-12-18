@@ -174,6 +174,10 @@ type SubscriptionUpdate struct {
 }
 
 func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
+	return ParseSubscriptionEventWithPrices(evt, "", "")
+}
+
+func ParseSubscriptionEventWithPrices(evt StripeEvent, pricePro, priceTeam string) (*SubscriptionUpdate, bool) {
 	obj := evt.Data.Object
 	meta, _ := obj["metadata"].(map[string]any)
 	orgID, _ := meta["org_id"].(string)
@@ -195,9 +199,6 @@ func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
 		subID, _ = obj["subscription"].(string)
 		if orgID == "" || subID == "" {
 			return nil, false
-		}
-		if plan == "" {
-			plan = "pro"
 		}
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "active"}, true
 	case "customer.subscription.updated", "customer.subscription.created":
@@ -225,8 +226,12 @@ func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
 				}
 			}
 		}
-		if plan == "" {
-			plan = "pro"
+		if price := subscriptionPriceID(obj); price != "" {
+			if pricePro != "" && price == pricePro {
+				plan = "pro"
+			} else if priceTeam != "" && price == priceTeam {
+				plan = "team"
+			}
 		}
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: state, PeriodEnd: periodEnd, CancelAtEnd: cancelPtr}, true
 	case "customer.subscription.deleted":
@@ -248,6 +253,27 @@ func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, State: "active"}, true
 	}
 	return nil, false
+}
+
+func subscriptionPriceID(obj map[string]any) string {
+	items, ok := obj["items"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	data, ok := items["data"].([]any)
+	if !ok || len(data) == 0 {
+		return ""
+	}
+	item, ok := data[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	price, ok := item["price"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	id, _ := price["id"].(string)
+	return id
 }
 
 func mapSubscriptionStatus(status string) string {

@@ -6,22 +6,23 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 
 ## Features
 
-- Runs move through admit, claim, lease, heartbeat, complete, retry, and dead-letter. Fencing tokens stop stale workers from finishing a job.
+- Runs move through admit, claim, lease, heartbeat, complete, retry, dead-letter, and held states. Fencing tokens stop stale workers from finishing a job.
 - Usage limits check monthly worker-seconds, concurrency, and spend caps before work is dispatched.
-- When a worker dies mid-side-effect, the run stops and asks a person whether the action happened. Marking it applied completes the run. Marking it absent makes the run safe to replay.
+- If a worker dies while a started webhook is in flight, the run is held and an action asks a person whether it was delivered. Marking it applied completes the run. Marking it absent makes the run safe to replay.
+- Workers send logs through the API, and run detail shows attempts, logs, events, and actions.
 - Ask Cadelora uses Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs and cancel the whole batch, including active attempts and reservations.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion.
-- Settings shows workspace members, Clerk roles, and hashed `cdlr_live_` API keys.
-- `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key.
+- First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
+- `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key or a signed-in developer session.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
 - The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Usage & billing, and Settings.
 
 ## Local setup
 
-You need Go 1.24+, Node 20+, PostgreSQL 16+, and a Clerk application. Docker is optional. `infra/compose.yaml` includes PostgreSQL and local service containers.
+You need Go 1.24+, Node 20+, PostgreSQL 16+, and a Clerk application. Docker is optional. `infra/compose.yaml` includes PostgreSQL.
 
 ```bash
 cp .env.example .env
@@ -42,11 +43,11 @@ npm --prefix apps/console install
 npm --prefix apps/console run dev
 ```
 
-The console runs at `http://localhost:5174` and proxies `/api`, `/healthz`, and `/mcp` to the API on `:8090`.
+The console runs at `http://localhost:5174` and proxies `/api`, `/healthz`, and `/mcp` to the API on `:8090`. After signing in, copy the default queue UUID from the Queues page for `CADELORA_WORKER_QUEUE_ID`.
 
 ### Clerk
 
-Set `CLERK_JWKS_URL` for the API and `VITE_CLERK_PUBLISHABLE_KEY` for the console. The API reads `org_id` and `org_role` from the Clerk session token. Add a token template in Clerk with:
+Set `CLERK_JWKS_URL` for the API and `VITE_CLERK_PUBLISHABLE_KEY` for the console. The API reads `org_id` and `org_role` from the default Clerk session token. Add these claims to the default session token in Clerk (not only a named template, because the console calls `getToken()` without a template name):
 
 ```json
 {
@@ -59,8 +60,8 @@ Workspace roles:
 
 - `owner` and `admin` can manage everything, including API keys.
 - `billing` can use checkout and the billing portal.
-- `operator` can pause queues and resolve actions.
-- `developer` can create runs, schedules, and batches, and use Ask Cadelora.
+- `operator` can pause queues, resolve actions, and also create runs, schedules, batches, and artifacts.
+- `developer` can create runs, schedules, batches, and artifacts, and use Ask Cadelora.
 - `viewer` is read-only.
 
 API keys use the developer role. They cannot read billing, members, or other API keys, and cannot resolve actions or pause queues.
@@ -82,8 +83,10 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 
 Tests use a real PostgreSQL database.
 
+Create the test database once (for example `docker compose -f infra/compose.yaml exec postgres createdb -U cadelora cadelora_test`), then run:
+
 ```bash
-TEST_DATABASE_URL="postgres://postgres:postgres@localhost:5432/cadelora_test?sslmode=disable" go test ./...
+TEST_DATABASE_URL="postgres://cadelora:cadelora@localhost:55004/cadelora_test?sslmode=disable" go test ./...
 go vet ./...
 go build ./...
 npm --prefix apps/console run build

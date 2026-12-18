@@ -445,4 +445,17 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "duplicate") {
 		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
 	}
+
+	// A Clerk org id is mapped to an internal workspace with a default queue.
+	clerkSrv := NewWithAuth(cfg, store, orgAuth{orgID: "org_clerk_new", role: "admin"}).Handler()
+	rec = httptest.NewRecorder()
+	clerkSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/queues", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"default"`) {
+		t.Fatalf("clerk workspace queues = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	clerkSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/members", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"role":"admin"`) {
+		t.Fatalf("clerk workspace members = %d %s", rec.Code, rec.Body.String())
+	}
 }

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"crypto/hmac"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -63,7 +64,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(path, "/api/v1/workers/") || strings.HasPrefix(path, "/api/v1/attempts/") {
-			if s.workerToken == "" || r.Header.Get("X-Worker-Token") != s.workerToken {
+			if s.workerToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Worker-Token")), []byte(s.workerToken)) != 1 {
 				writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "A valid worker token is required.")
 				return
 			}
@@ -89,6 +90,14 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
 			return
 		}
+		if _, err := uuid.Parse(p.OrgID); err != nil {
+			orgID, err := s.store.EnsureWorkspace(r.Context(), p.OrgID, p.UserID, p.Email, p.Name, p.Role)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			p.OrgID = orgID
+		}
 		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 	})
 }
@@ -100,9 +109,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{
 			"status":           "operational",
-			"storageProvider":  s.cfg.StorageProvider,
-			"sandboxesEnabled": s.cfg.SandboxesEnabled,
-			"sandboxProvider":  s.cfg.SandboxProvider,
+			"artifactProvider": "local",
 			"aiModel":          s.cfg.FireworksModel,
 		})
 	})
@@ -146,6 +153,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/start", s.startAttempt)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/heartbeat", s.heartbeat)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/complete", s.completeAttempt)
+	s.mux.HandleFunc("POST /api/v1/attempts/{id}/logs", s.attemptLog)
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +289,13 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	if _, err := uuid.Parse(req.QueueID); err != nil {
 		writeError(w, 400, "invalid queueId")
 		return
+	}
+	if len(req.Payload) > 0 && string(req.Payload) != "null" {
+		var obj map[string]any
+		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
+			writeError(w, 400, "payload must be a JSON object")
+			return
+		}
 	}
 	job, err := s.store.AdmitJob(r.Context(), p.OrgID, req.QueueID, req.Task, req.Payload, req.IdempotencyKey)
 	if errors.Is(err, billing.ErrLimitReached) {
@@ -434,6 +449,12 @@ func (s *Server) uploadArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid artifact id")
 		return
 	}
+	unlock, err := s.store.LockArtifact(r.Context(), p.OrgID, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer unlock()
 	a, err := s.store.GetArtifact(r.Context(), p.OrgID, id)
 	if err != nil {
 		writeInternalError(w, err)
@@ -541,13 +562,12 @@ func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "artifact not found")
 		return
 	}
-	if err := s.artifacts.Delete(r.Context(), artifactKey(p.OrgID, id)); err != nil {
-		writeInternalError(w, err)
-		return
-	}
 	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id); err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	if err := s.artifacts.Delete(r.Context(), artifactKey(p.OrgID, id)); err != nil {
+		log.Printf("artifact delete %s: %v", id, err)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -685,13 +705,10 @@ func (s *Server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"received": true, "duplicate": true})
 		return
 	}
-	if update, ok := billing.ParseSubscriptionEvent(evt); ok {
+	if update, ok := billing.ParseSubscriptionEventWithPrices(evt, s.cfg.StripePricePro, s.cfg.StripePriceTeam); ok {
 		if err := s.store.ApplySubscription(r.Context(), update); err != nil {
-			if !errors.Is(err, postgres.ErrNotFound) {
-				writeInternalError(w, err)
-				return
-			}
-			log.Printf("stripe event %s: org not found for customer %s", evt.ID, update.CustomerID)
+			writeInternalError(w, err)
+			return
 		}
 	}
 	if err := s.store.FinishStripeEvent(r.Context(), evt.ID); err != nil {
@@ -1240,6 +1257,35 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"leaseExpiresAt": expires})
 }
 
+func (s *Server) attemptLog(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid attempt id")
+		return
+	}
+	var req struct {
+		FencingToken int64  `json:"fencingToken"`
+		Level        string `json:"level"`
+		Line         string `json:"line"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Line) == "" {
+		writeError(w, 400, "line is required")
+		return
+	}
+	err := s.store.AppendAttemptLog(r.Context(), r.PathValue("id"), req.FencingToken, req.Level, req.Line)
+	if errors.Is(err, postgres.ErrStaleFence) {
+		writeError(w, 409, err.Error())
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
@@ -1278,6 +1324,10 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 	p0, _ := auth.FromContext(r.Context())
 	if isAPIKeyPrincipal(p0) || !canOperate(p0) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Ask Cadelora is available to signed-in workspace members.")
+		return
+	}
+	if s.cfg.FireworksAPIKey == "" {
+		writeErrorCode(w, 503, "AI_NOT_CONFIGURED", "Ask Cadelora is not configured yet.")
 		return
 	}
 	var req struct {

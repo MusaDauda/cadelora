@@ -162,8 +162,8 @@ func TestFailedAttemptRetriesUntilDead(t *testing.T) {
 		if attempt < job.MaxAttempts && updated.Status != "retry_wait" {
 			t.Fatalf("attempt %d job status = %q, want retry_wait", attempt, updated.Status)
 		}
-		if attempt == job.MaxAttempts && updated.Status != "failed" {
-			t.Fatalf("final job status = %q, want failed", updated.Status)
+		if attempt == job.MaxAttempts && updated.Status != "dead_lettered" {
+			t.Fatalf("final job status = %q, want dead_lettered", updated.Status)
 		}
 	}
 }
@@ -219,5 +219,56 @@ func TestReaperRequeuesExpiredLeaseAndCompleteIsIdempotent(t *testing.T) {
 	}
 	if events == 0 || rollups == 0 {
 		t.Fatalf("usage not recorded: events=%d rollups=%d", events, rollups)
+	}
+}
+
+func TestReaperHoldsStartedWebhookForAction(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "webhook.deliver", []byte(`{"url":"https://example.com/hook"}`), "reap-webhook"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendAttemptLog(ctx, a.AttemptID, a.FencingToken, "info", "handler started"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendAttemptLog(ctx, a.AttemptID, a.FencingToken+1, "info", "stale"); !errors.Is(err, ErrStaleFence) {
+		t.Fatalf("stale log err = %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.attempts SET lease_expires_at = now() - interval '1 minute' WHERE attempt_id=$1::uuid`, a.AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.ReapExpiredLeases(ctx, 10)
+	if err != nil || n != 1 {
+		t.Fatalf("reap n=%d err=%v", n, err)
+	}
+	job, _ := s.GetJobForOrg(ctx, a.JobID, orgID)
+	if job.Status != "held" {
+		t.Fatalf("job status = %s, want held", job.Status)
+	}
+	actions, _ := s.ListActionsForJob(ctx, a.JobID)
+	if len(actions) != 1 || actions[0].Status != "pending" || actions[0].Kind != "unknown_external_action" {
+		t.Fatalf("actions = %+v", actions)
+	}
+	if _, err := s.ResolveAction(ctx, orgID, actions[0].ID, "absent", "operator_1", "receiver did not see it"); err != nil {
+		t.Fatal(err)
+	}
+	job, _ = s.GetJobForOrg(ctx, a.JobID, orgID)
+	if job.Status != "ready" {
+		t.Fatalf("job after absent = %s, want ready", job.Status)
+	}
+	if _, err := s.ClaimWork(ctx, queueID, "w-2", 30*time.Second); err != nil {
+		t.Fatalf("replay claim: %v", err)
+	}
+	logs, err := s.ListLogs(ctx, a.JobID, 10)
+	if err != nil || len(logs) != 1 || logs[0].Line != "handler started" {
+		t.Fatalf("logs = %+v err=%v", logs, err)
 	}
 }

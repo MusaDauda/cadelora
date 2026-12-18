@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type QueueSummary, type Schedule } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 export function SchedulesPage() {
   const { getToken } = useAuth()
+  const { canOperate } = useRole()
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -87,7 +89,7 @@ export function SchedulesPage() {
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <form className="card pad form-card" onSubmit={(e) => void create(e)}>
+      {canOperate && <form className="card pad form-card" onSubmit={(e) => void create(e)}>
         <h2>New schedule</h2>
         <div className="form-grid">
           <label className="field"><span>Queue</span>
@@ -103,7 +105,7 @@ export function SchedulesPage() {
           <label className="field"><span>Payload (JSON)</span><input className="input" value={payload} onChange={(e) => setPayload(e.target.value)} /></label>
         </div>
         <div className="form-actions"><button className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create schedule'}</button></div>
-      </form>
+      </form>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading schedules…</div>
           : schedules.length === 0 ? (error ? null : <div className="empty">No schedules yet.</div>)
@@ -119,7 +121,7 @@ export function SchedulesPage() {
                     <td className="mono">{s.cron} <span className="muted">{s.timezone}</span></td>
                     <td>{s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</td>
                     <td>{s.enabled ? <span className="chip succeeded">active</span> : <span className="chip retry">paused</span>}</td>
-                    <td><button className="btn" disabled={busy === s.id} aria-busy={busy === s.id} onClick={() => void toggle(s)}>{busy === s.id ? 'Saving…' : s.enabled ? 'Pause' : 'Resume'}</button></td>
+                    <td>{canOperate && <button className="btn" disabled={busy === s.id} aria-busy={busy === s.id} onClick={() => void toggle(s)}>{busy === s.id ? 'Saving…' : s.enabled ? 'Pause' : 'Resume'}</button>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -20,6 +20,8 @@ type Principal struct {
 	UserID string
 	OrgID  string
 	Role   string
+	Email  string
+	Name   string
 }
 
 type Authenticator interface {
@@ -92,10 +94,18 @@ func (c *Clerk) Authenticate(r *http.Request) (Principal, error) {
 		}
 	}
 	role = strings.TrimPrefix(role, "org:")
+	if role == "member" {
+		role = "developer"
+	}
+	email, _ := claims["email"].(string)
+	name, _ := claims["name"].(string)
+	if name == "" {
+		name, _ = claims["full_name"].(string)
+	}
 	if userID == "" || orgID == "" {
 		return Principal{}, errors.New("token is missing user or organization")
 	}
-	return Principal{UserID: userID, OrgID: orgID, Role: role}, nil
+	return Principal{UserID: userID, OrgID: orgID, Role: role, Email: email, Name: name}, nil
 }
 
 func (c *Clerk) jwks(ctx context.Context) (map[string]*rsa.PublicKey, error) {

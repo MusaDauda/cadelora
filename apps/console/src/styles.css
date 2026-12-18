@@ -86,7 +86,10 @@ td a:hover { text-decoration: underline; }
 @media (max-width: 900px) {
   .detail-grid { grid-template-columns: 1fr; }
   .app { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
+  .sidebar { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); padding: 8px; }
+  .brand, .workspace { display: none; }
+  .nav-item { white-space: nowrap; }
+  .main { min-width: 0; }
 }
 .form-card { margin-bottom: 16px; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

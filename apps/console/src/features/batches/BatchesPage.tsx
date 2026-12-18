@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type Batch, type QueueSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 function BatchChip({ status }: { status: string }) {
   const cls = status === 'completed' ? 'succeeded' : status === 'completed_with_failures' ? 'failed' : status === 'cancelled' ? 'ready' : 'running'
@@ -10,6 +11,7 @@ function BatchChip({ status }: { status: string }) {
 
 export function BatchesPage() {
   const { getToken } = useAuth()
+  const { canOperate } = useRole()
   const [batches, setBatches] = useState<Batch[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -94,7 +96,7 @@ export function BatchesPage() {
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <form className="card pad form-card" onSubmit={(e) => void create(e)}>
+      {canOperate && <form className="card pad form-card" onSubmit={(e) => void create(e)}>
         <h2>New batch</h2>
         <div className="form-grid">
           <label className="field"><span>Queue</span>
@@ -110,7 +112,7 @@ export function BatchesPage() {
           </label>
         </div>
         <div className="form-actions"><button className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create batch'}</button></div>
-      </form>
+      </form>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading batches…</div>
           : batches.length === 0 ? (error ? null : <div className="empty">No batches yet.</div>)
@@ -129,7 +131,7 @@ export function BatchesPage() {
                     <td>{b.succeeded}</td>
                     <td>{b.failed + b.deadLettered}</td>
                     <td>{b.cancelled}</td>
-                    <td>{b.status === 'running' && <button className="btn" disabled={busy === b.id} aria-busy={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</td>
+                    <td>{canOperate && b.status === 'running' && <button className="btn" disabled={busy === b.id} aria-busy={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</td>
                   </tr>
                 ))}
               </tbody>

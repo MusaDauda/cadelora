@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bufio"
 	"os"
 	"strings"
 )
@@ -15,9 +16,6 @@ type Config struct {
 	FireworksAPIKey     string
 	FireworksBaseURL    string
 	FireworksModel      string
-	StorageProvider     string
-	SandboxProvider     string
-	SandboxesEnabled    bool
 	ConsoleOrigin       string
 	WorkerToken         string
 	WorkerAPIURL        string
@@ -31,6 +29,7 @@ type Config struct {
 }
 
 func Load() Config {
+	loadDotEnv()
 	return Config{
 		Env:                 env("CADELORA_ENV", "development"),
 		HTTPAddr:            env("CADELORA_HTTP_ADDR", ":8090"),
@@ -41,9 +40,6 @@ func Load() Config {
 		FireworksAPIKey:     os.Getenv("FIREWORKS_API_KEY"),
 		FireworksBaseURL:    env("FIREWORKS_BASE_URL", "https://api.fireworks.ai/inference/v1"),
 		FireworksModel:      env("FIREWORKS_MODEL", "auto"),
-		StorageProvider:     env("STORAGE_PROVIDER", "minio"),
-		SandboxProvider:     env("SANDBOX_DEFAULT_PROVIDER", "archil"),
-		SandboxesEnabled:    env("SANDBOXES_ENABLED", "true") == "true",
 		ConsoleOrigin:       env("CADELORA_CONSOLE_ORIGIN", "http://localhost:5174"),
 		WorkerToken:         os.Getenv("WORKER_API_TOKEN"),
 		WorkerAPIURL:        env("CADELORA_API_URL", "http://localhost:8090"),
@@ -62,4 +58,32 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// loadDotEnv fills unset environment variables from a local .env file.
+// Real process environment variables always win.
+func loadDotEnv() {
+	f, err := os.Open(".env")
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		value = strings.Trim(value, `"'`)
+		if key == "" || os.Getenv(key) != "" {
+			continue
+		}
+		_ = os.Setenv(key, value)
+	}
 }

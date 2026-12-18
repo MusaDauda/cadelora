@@ -184,3 +184,32 @@ func (s *Store) AppendLog(ctx context.Context, orgID, jobID, attemptID, level, l
 		orgID, jobID, attemptID, level, line)
 	return err
 }
+
+// AppendAttemptLog records a worker log line only when the attempt holds the
+// current fencing token and is still active.
+func (s *Store) AppendAttemptLog(ctx context.Context, attemptID string, fencingToken int64, level, line string) error {
+	if level == "" {
+		level = "info"
+	}
+	if len(level) > 16 {
+		level = level[:16]
+	}
+	if len(line) > 2000 {
+		line = line[:2000]
+	}
+	tag, err := s.Pool.Exec(ctx, `
+		INSERT INTO cadelora.attempt_logs (org_id, job_id, attempt_id, level, line)
+		SELECT j.org_id, a.job_id, a.attempt_id, $3, $4
+		FROM cadelora.attempts a
+		JOIN cadelora.jobs j ON j.job_id = a.job_id
+		WHERE a.attempt_id = $1::uuid AND a.fencing_token = $2
+		  AND a.status IN ('leased', 'running')`,
+		attemptID, fencingToken, level, line)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrStaleFence
+	}
+	return nil
+}

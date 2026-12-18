@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type QueueSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 export function QueuesPage() {
   const { getToken } = useAuth()
+  const { isOperator } = useRole()
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -58,7 +60,7 @@ export function QueuesPage() {
               <tbody>
                 {queues.map((q) => (
                   <tr key={q.id}>
-                    <td>{q.name}</td>
+                    <td>{q.name}<div className="muted mono">{q.id}</div></td>
                     <td>{q.paused ? <span className="chip retry">paused</span> : <span className="chip succeeded">active</span>}</td>
                     <td>{q.ready + q.retryWait}</td>
                     <td>{q.running}</td>
@@ -66,7 +68,7 @@ export function QueuesPage() {
                     <td>{q.failed}</td>
                     <td>{q.deadLettered}</td>
                     <td>{q.pendingActions}</td>
-                    <td><button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button></td>
+                    <td>{isOperator && <button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>}</td>
                   </tr>
                 ))}
               </tbody>

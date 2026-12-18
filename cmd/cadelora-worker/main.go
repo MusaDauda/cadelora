@@ -80,6 +80,7 @@ func main() {
 			}
 		}()
 		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
+		_ = logAttempt(ctx, client, cfg, w, "info", fmt.Sprintf("handler started: %s", w.Task))
 		runErr := registry.Dispatch(ctx, worker.Job{
 			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
 			FencingToken: w.FencingToken, Task: w.Task, Payload: w.Payload,
@@ -98,12 +99,21 @@ func main() {
 			payload["errorClass"] = class
 			payload["errorMessage"] = msg
 			log.Printf("handler %s failed (%s): %v", w.Task, class, runErr)
+			_ = logAttempt(completeCtx, client, cfg, w, "error", fmt.Sprintf("handler failed (%s): %s", class, msg))
+		} else {
+			_ = logAttempt(completeCtx, client, cfg, w, "info", "handler completed")
 		}
 		if err := post(completeCtx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", payload); err != nil {
 			log.Printf("complete %s: %v", w.JobID, err)
 		}
 		cancel()
 	}
+}
+
+func logAttempt(ctx context.Context, client *http.Client, cfg config.Config, w *work, level, line string) error {
+	return post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/logs", map[string]any{
+		"fencingToken": w.FencingToken, "level": level, "line": line,
+	})
 }
 
 func claim(ctx context.Context, client *http.Client, cfg config.Config, workerID string) (*work, error) {

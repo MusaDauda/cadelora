@@ -61,6 +61,25 @@ func TestRunBudgetLimitsAndConcurrency(t *testing.T) {
 	}
 }
 
+func TestRunBudgetSoftCapStillEnforcesAllowance(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `
+		UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=10 WHERE org_id=$1::uuid`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, `
+		INSERT INTO cadelora.usage_rollups (org_id, period_month, used_worker_seconds)
+		VALUES ($1::uuid, date_trunc('month', now())::date, 10)
+		ON CONFLICT (org_id, period_month) DO UPDATE SET used_worker_seconds = 10`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "task_over", nil, "soft-over"); !errors.Is(err, billing.ErrLimitReached) {
+		t.Fatalf("soft cap overage err = %v, want ErrLimitReached", err)
+	}
+}
+
 func TestRunBudgetBlockedState(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

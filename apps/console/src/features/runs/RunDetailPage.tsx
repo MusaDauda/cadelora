@@ -3,10 +3,12 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/clerk-react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { useRole } from '../../lib/role'
 
 export function RunDetailPage() {
   const { id = '' } = useParams()
   const { getToken } = useAuth()
+  const { canOperate } = useRole()
   const [job, setJob] = useState<Job | null>(null)
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [actions, setActions] = useState<Action[]>([])
@@ -25,6 +27,15 @@ export function RunDetailPage() {
     setAnswer(null)
     setAskError('')
   }, [id])
+
+  useEffect(() => {
+    if (!askOpen) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setAskOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [askOpen])
 
   useEffect(() => {
     let active = true
@@ -79,7 +90,7 @@ export function RunDetailPage() {
       <div className="crumb back"><Link to="/">← Runs</Link> / <span className="mono">{job.id}</span></div>
       <PageHeader title={job.task} subtitle={`Run ${job.id}`}>
         <StatusChip status={job.status} />
-        <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>
+        {canOperate && <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
       </PageHeader>
 
       <div className="detail-grid">
@@ -140,7 +151,7 @@ export function RunDetailPage() {
         <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
           <aside className="drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head"><div><h2>Ask Cadelora</h2><p className="muted">Grounded in this run's logs, attempts and events.</p></div><button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button></div>
-            <textarea className="input ask-input" value={question} onChange={(e) => setQuestion(e.target.value)} rows={3} />
+            <textarea aria-label="Question for Ask Cadelora" className="input ask-input" value={question} onChange={(e) => setQuestion(e.target.value)} rows={3} />
             <button className="btn primary full" disabled={asking || !question.trim()} onClick={() => void ask()}>{asking ? 'Investigating…' : 'Ask'}</button>
             {askError && <div className="callout error">{askError}</div>}
             {answer && (
