@@ -54,9 +54,28 @@ func main() {
 			log.Printf("start %s: %v", w.JobID, err)
 			continue
 		}
+		// Keep the lease alive while the handler runs.
+		hbDone := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(20 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-hbDone:
+					return
+				case <-ticker.C:
+					if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/heartbeat", map[string]any{
+						"fencingToken": w.FencingToken, "leaseSeconds": 60,
+					}); err != nil {
+						log.Printf("heartbeat %s: %v", w.JobID, err)
+					}
+				}
+			}
+		}()
 		// Execute the task. Handlers will grow behind a registry in the next increment.
 		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
 		time.Sleep(200 * time.Millisecond)
+		close(hbDone)
 		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", map[string]any{
 			"fencingToken": w.FencingToken, "succeeded": true,
 		}); err != nil {

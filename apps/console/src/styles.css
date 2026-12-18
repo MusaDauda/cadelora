@@ -34,3 +34,53 @@ tr:last-child td { border-bottom: none; }
 .btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--strong); background: var(--card); color: var(--ink); font-weight: 600; font-size: 12px; cursor: pointer; }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: transparent; }
 .empty { padding: 40px; text-align: center; color: var(--muted); }
+.workspace { color: var(--muted); font-size: 11.5px; padding: 0 9px 10px; }
+.topbar-right { margin-left: auto; }
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: transparent; }
+.btn.full { width: 100%; }
+.card.pad { padding: 16px; }
+.card h2 { font-size: 14px; margin: 0 0 12px; }
+.clickable { cursor: pointer; }
+tr.clickable:hover td { background: rgba(255,255,255,.04); }
+td a { color: var(--ink); text-decoration: none; }
+td a:hover { text-decoration: underline; }
+.chip.retry { color: var(--retry); background: #1C1810; border: 1px solid #5A4618; }
+.empty.error, .callout.error { color: var(--failed); }
+.callout { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; }
+.callout.success { color: var(--success); border-color: #1F4D38; background: #0E1B15; }
+.callout.error { border-color: #5A2A2A; background: #1D1213; }
+.crumb.back { margin-bottom: 8px; }
+.crumb.back a { color: var(--ink2); text-decoration: none; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+.detail-main, .detail-side { display: flex; flex-direction: column; gap: 16px; }
+.attempt-row { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.attempt-row:first-of-type { border-top: none; }
+.attempt-row > div:first-child { display: flex; align-items: center; gap: 8px; }
+.muted { color: var(--muted); font-size: 12px; }
+.small { font-size: 11px; }
+.kv { display: grid; grid-template-columns: 90px 1fr; gap: 8px 10px; margin: 0; font-size: 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.event-row { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 11px; }
+.event-row:first-of-type { border-top: none; }
+.log-lines { background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-family: "JetBrains Mono", monospace; font-size: 11px; max-height: 240px; overflow: auto; }
+.log-line { padding: 3px 0; color: var(--ink2); }
+.log-line.error { color: var(--failed); }
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 40; display: flex; justify-content: flex-end; }
+.drawer { width: min(460px, 100vw); background: var(--card); border-left: 1px solid var(--line); padding: 20px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.drawer-head h2 { margin: 0 0 4px; font-size: 16px; }
+.icon-btn { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink2); cursor: pointer; width: 28px; height: 28px; }
+.input { border: 1px solid var(--strong); background: var(--card); border-radius: 7px; padding: 8px 10px; color: var(--ink); font-size: 12px; }
+.ask-input { width: 100%; resize: vertical; }
+.answer { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--sunken); }
+.answer-text { margin: 0 0 8px; line-height: 1.55; white-space: pre-wrap; }
+.tools-used { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tool-chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 10.5px; color: var(--ink2); font-family: "JetBrains Mono", monospace; }
+.decision { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.decision .input { width: 170px; }
+.auth-screen { display: grid; place-items: center; min-height: 100vh; }
+.link { color: var(--focus); text-decoration: none; font-size: 12px; }

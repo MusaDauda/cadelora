@@ -1,0 +1,44 @@
+export type Job = {
+  id: string; orgId: string; queueId: string; task: string; status: string
+  attemptCount: number; maxAttempts: number; createdAt: string; updatedAt: string
+}
+export type Attempt = {
+  id: string; jobId: string; attemptNo: number; status: string; workerId?: string
+  fencingToken: number; controlEpoch: number; leaseExpiresAt?: string
+  startedAt?: string; finishedAt?: string; errorClass?: string; errorMessage?: string
+}
+export type Action = {
+  id: string; jobId: string; actionKey: string; kind: string; summary?: string
+  status: string; evidence?: unknown; resolvedBy?: string; resolvedAt?: string; createdAt: string
+}
+export type Event = { id: number; type: string; attemptId?: string; data: unknown; createdAt: string }
+export type LogLine = { level: string; line: string; attemptId?: string; createdAt: string }
+export type Answer = {
+  runId: string; answer: string; model: string
+  toolsUsed: { tool: string; args?: unknown; result?: unknown }[]
+}
+
+export async function apiFetch<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  headers.set('Content-Type', 'application/json')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const resp = await fetch(path, { ...init, headers })
+  const text = await resp.text()
+  let body: unknown = null
+  if (text) {
+    try { body = JSON.parse(text) } catch { body = text }
+  }
+  if (!resp.ok) {
+    const message = typeof body === 'object' && body && 'error' in body
+      ? extractError((body as { error: unknown }).error)
+      : `Request failed (${resp.status})`
+    throw new Error(message)
+  }
+  return body as T
+}
+
+function extractError(err: unknown): string {
+  if (typeof err === 'string') return err
+  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message)
+  return 'Request failed'
+}
