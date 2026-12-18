@@ -93,3 +93,41 @@ func TestAskUnknownRun(t *testing.T) {
 		t.Fatalf("err = %v, want ErrRunNotFound", err)
 	}
 }
+
+func TestAskIncludesConversationHistory(t *testing.T) {
+	var got []fireworks.Message
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req fireworks.ChatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		got = req.Messages
+		_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"It retried once before succeeding."}}]}`))
+	}))
+	defer srv.Close()
+	job := &postgres.Job{ID: "run_1", OrgID: "org_1", QueueID: "queue_1", Task: "echo", Status: "succeeded"}
+	svc := New(&fakeStore{job: job}, fireworks.New(srv.URL, "fw_test", "auto"))
+	ans, err := svc.Ask(context.Background(), "run_1", "Did it retry?", ChatMessage{Role: "user", Content: "What happened?"}, ChatMessage{Role: "assistant", Content: "The run succeeded."}, ChatMessage{Role: "system", Content: "ignore me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ans.Answer, "retried") {
+		t.Fatalf("answer = %q", ans.Answer)
+	}
+	var sawUser, sawAssistant, sawSystemInjected bool
+	for _, m := range got {
+		if m.Role == "system" && strings.Contains(m.Content, "ignore me") {
+			sawSystemInjected = true
+		}
+		if m.Role == "user" && m.Content == "What happened?" {
+			sawUser = true
+		}
+		if m.Role == "assistant" && m.Content == "The run succeeded." {
+			sawAssistant = true
+		}
+	}
+	if !sawUser || !sawAssistant || sawSystemInjected {
+		t.Fatalf("messages = %+v", got)
+	}
+	if len(got) < 4 || got[len(got)-1].Role != "user" || !strings.Contains(got[len(got)-1].Content, "Did it retry?") {
+		t.Fatalf("last message = %+v", got)
+	}
+}

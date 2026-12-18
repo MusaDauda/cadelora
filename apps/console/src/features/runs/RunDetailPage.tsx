@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
 
 export function RunDetailPage() {
@@ -17,10 +18,11 @@ export function RunDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [askOpen, setAskOpen] = useState(false)
-  const [question, setQuestion] = useState('What happened here and how do I fix it?')
-  const [answer, setAnswer] = useState<Answer | null>(null)
+  const [question, setQuestion] = useState('')
+  const [chat, setChat] = useState<{ role: 'user' | 'assistant'; content: string }[]>([])
   const [asking, setAsking] = useState(false)
   const [askError, setAskError] = useState('')
+  const threadRef = useRef<HTMLDivElement>(null)
   const [reloadTick, setReloadTick] = useState(0)
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
@@ -28,7 +30,8 @@ export function RunDetailPage() {
 
   useEffect(() => {
     setAskOpen(false)
-    setAnswer(null)
+    setChat([])
+    setQuestion('')
     setAskError('')
   }, [id])
 
@@ -40,6 +43,12 @@ export function RunDetailPage() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [askOpen])
+
+  useEffect(() => {
+    if (askOpen && threadRef.current) {
+      threadRef.current.scrollTop = threadRef.current.scrollHeight
+    }
+  }, [askOpen, chat, asking])
 
   useEffect(() => {
     let active = true
@@ -85,20 +94,34 @@ export function RunDetailPage() {
     }
   }
 
-  async function ask() {
+  async function ask(text?: string) {
+    const q = (text ?? question).trim()
+    if (!q || asking) return
+    const history = chat.map((m) => ({ role: m.role, content: m.content }))
+    const next = [...chat, { role: 'user' as const, content: q }]
+    setChat(next)
+    setQuestion('')
     setAsking(true)
     setAskError('')
-    setAnswer(null)
     try {
       const token = await getToken()
-      const data = await apiFetch<Answer>(`/api/v1/runs/${id}/ask`, token, { method: 'POST', body: JSON.stringify({ question }) })
-      setAnswer(data)
+      const data = await apiFetch<Answer>(`/api/v1/runs/${id}/ask`, token, {
+        method: 'POST',
+        body: JSON.stringify({ question: q, history }),
+      })
+      setChat([...next, { role: 'assistant', content: data.answer }])
     } catch (e) {
       setAskError(e instanceof Error ? e.message : 'Could not get an answer.')
     } finally {
       setAsking(false)
     }
   }
+
+  const suggestions = job?.status === 'failed' || job?.status === 'dead_lettered'
+    ? ['Why did this run fail?', 'What should I do next?', 'Was anything sent twice?']
+    : job?.status === 'succeeded'
+      ? ['What happened in this run?', 'How long did it take?', 'Is anything else needed?']
+      : ['Is this run stuck?', 'What happens next?', 'Should I check anything?']
 
   if (loading) return <div className="empty">Loading run…</div>
   if (error) return <div className="empty error">{error}</div>
@@ -181,20 +204,60 @@ export function RunDetailPage() {
 
       {askOpen && (
         <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
-          <aside className="drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-head"><div><h2>Ask Cadelora</h2><p className="muted">Grounded in this run's logs, attempts and events.</p></div><button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button></div>
-            <textarea aria-label="Question for Ask Cadelora" className="input ask-input" value={question} onChange={(e) => setQuestion(e.target.value)} rows={3} />
-            <button className="btn primary full" disabled={asking || !question.trim()} onClick={() => void ask()}>{asking ? 'Investigating…' : 'Ask'}</button>
-            {askError && <div className="callout error">{askError}</div>}
-            {answer && (
-              <div className="answer">
-                <p className="answer-text">{answer.answer}</p>
-                <div className="muted small">Model: {answer.model}</div>
-                <div className="tools-used">
-                  {(answer.toolsUsed ?? []).map((t, i) => <span className="tool-chip" key={i}>{t.tool}</span>)}
+          <aside className="drawer chat-drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <div><h2>Ask Cadelora</h2><p className="muted">Answers use this run's attempts, logs and events.</p></div>
+              <button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button>
+            </div>
+            <div className="chat-thread" ref={threadRef}>
+              {chat.length === 0 && (
+                <div className="chat-empty">
+                  <div className="chat-mark">C</div>
+                  <p>Ask about this run. I can check what happened, why it stopped, and what to do next.</p>
+                  <div className="suggestions">
+                    {suggestions.map((s) => (
+                      <button key={s} className="suggestion" onClick={() => void ask(s)}>{s}</button>
+                    ))}
+                  </div>
                 </div>
+              )}
+              {chat.map((m, i) => (
+                m.role === 'user' ? (
+                  <div className="chat-row user" key={i}><div className="chat-bubble user">{m.content}</div></div>
+                ) : (
+                  <div className="chat-row assistant" key={i}>
+                    <div className="chat-mark small">C</div>
+                    <div className="chat-bubble assistant"><Markdown text={m.content} /></div>
+                  </div>
+                )
+              ))}
+              {asking && (
+                <div className="chat-row assistant">
+                  <div className="chat-mark small">C</div>
+                  <div className="chat-bubble assistant typing">Checking the run<span className="dots"><span>.</span><span>.</span><span>.</span></span></div>
+                </div>
+              )}
+            </div>
+            <div className="chat-composer">
+              {askError && <div className="callout error" role="alert">{askError}</div>}
+              <div className="composer-row">
+                <textarea
+                  aria-label="Message Ask Cadelora"
+                  className="input chat-input"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      void ask()
+                    }
+                  }}
+                  placeholder={chat.length ? 'Ask a follow-up…' : 'Ask about this run…'}
+                  rows={1}
+                />
+                <button className="btn primary send-btn" aria-label="Send message" disabled={asking || !question.trim()} onClick={() => void ask()}>Send</button>
               </div>
-            )}
+            </div>
           </aside>
         </div>
       )}

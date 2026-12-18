@@ -1384,7 +1384,8 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Question string `json:"question"`
+		Question string                  `json:"question"`
+		History  []assistant.ChatMessage `json:"history"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -1408,7 +1409,7 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "run not found")
 		return
 	}
-	answer, err := s.assistant.Ask(r.Context(), runID, req.Question)
+	answer, err := s.assistant.Ask(r.Context(), runID, req.Question, req.History...)
 	if errors.Is(err, assistant.ErrRunNotFound) {
 		writeError(w, 404, "run not found")
 		return

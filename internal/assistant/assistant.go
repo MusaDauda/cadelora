@@ -48,7 +48,12 @@ type Answer struct {
 	ToolsUsed []ToolTrace `json:"toolsUsed"`
 }
 
-func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, error) {
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+func (s *Service) Ask(ctx context.Context, runID, question string, history ...ChatMessage) (*Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	job, err := s.Store.GetJob(ctx, runID)
@@ -62,10 +67,26 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 		return nil, errors.New("question is required")
 	}
 
-	messages := []fireworks.Message{
-		{Role: "system", Content: systemPrompt},
-		{Role: "user", Content: fmt.Sprintf("Run ID: %s\nQuestion: %s", runID, question)},
+	messages := []fireworks.Message{{Role: "system", Content: systemPrompt}}
+	if len(history) > 12 {
+		history = history[len(history)-12:]
 	}
+	for _, h := range history {
+		if h.Role != "user" && h.Role != "assistant" {
+			continue
+		}
+		content := strings.TrimSpace(h.Content)
+		if content == "" {
+			continue
+		}
+		if len(content) > 4000 {
+			content = content[:4000]
+		}
+		messages = append(messages, fireworks.Message{Role: h.Role, Content: content})
+	}
+	messages = append(messages, fireworks.Message{
+		Role: "user", Content: fmt.Sprintf("Run ID: %s\nQuestion: %s", runID, question),
+	})
 	traces := []ToolTrace{}
 	toolCalls := 0
 
@@ -133,11 +154,17 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 	return &Answer{RunID: runID, Answer: msg.Content, Model: resp.Model, ToolsUsed: traces}, nil
 }
 
-const systemPrompt = `You are Ask Cadelora, an investigation assistant for a background job platform.
-Use the provided tools to inspect the run before answering. Never invent facts or IDs.
-Answer in plain English: what happened, why it likely failed, and what the user should do next.
-Cite concrete evidence (run ID, attempt number, timestamps, log lines, action IDs) from tool results.
-If data is missing, say so clearly. Do not suggest destructive actions without explaining the consequence.`
+const systemPrompt = `You are Ask Cadelora, a helpful assistant inside a background job platform.
+Use the tools to inspect this run before answering. Never invent facts.
+Talk like a calm teammate, not a report. Keep answers short: usually 2-4 short paragraphs, or a few bullets when listing steps.
+Start with the direct answer. For example: "This run succeeded." or "It failed because the webhook returned 500."
+Then explain only the details that help the user understand or act. Use plain product words: run, queue, worker, attempt, action, logs.
+Do not mention tool names, function calls, models, JSON, database columns, or internal field names.
+Do not dump raw IDs, timestamps, or log lines unless the user asks for them or they are needed to tell two things apart.
+Do not use markdown headings, tables, or fenced code blocks. Short bold phrases or inline code are okay only when they genuinely help.
+If the run succeeded and nothing is wrong, say so clearly and do not invent a problem.
+If something needs a decision or a retry, say what to do next and why. Do not suggest destructive actions without explaining the consequence.
+For follow-up questions, use the conversation so far and inspect the run again when needed.`
 
 func toolDefinitions() []fireworks.Tool {
 	empty := map[string]any{"type": "object", "properties": map[string]any{}}
