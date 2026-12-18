@@ -343,12 +343,16 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
+	if !isAPIKeyPrincipal(p) && !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot use the MCP endpoint.")
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		writeError(w, 400, "invalid payload")
 		return
 	}
-	_, resp := s.mcp.Handle(r.Context(), p.OrgID, body)
+	resp := s.mcp.Handle(r.Context(), p.OrgID, body)
 	if resp == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -1119,9 +1123,14 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", s.origin)
+		origin := r.Header.Get("Origin")
+		if r.URL.Path == "/mcp" && origin != "" && s.allowedMCPOrigin(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", s.origin)
+		}
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Worker-Token")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Worker-Token, Mcp-Protocol-Version, Mcp-Method, Mcp-Name")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)

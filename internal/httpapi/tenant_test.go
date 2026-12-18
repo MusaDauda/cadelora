@@ -280,6 +280,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated mcp status = %d, want 401", rec.Code)
 	}
+	viewerSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "viewer"}).Handler()
+	rec = httptest.NewRecorder()
+	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo"}}}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer mcp status = %d, want 403", rec.Code)
+	}
 	rec, out := mcpCall(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`, created.APIKey.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mcp initialize status = %d: %s", rec.Code, rec.Body.String())

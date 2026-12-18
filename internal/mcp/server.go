@@ -93,16 +93,16 @@ type rpcError struct {
 
 // Handle processes one JSON-RPC request. A nil response means the request was
 // a notification and needs no body.
-func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) ([]byte, *rpcResponse) {
+func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) *rpcResponse {
 	var req rpcRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		return nil, &rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: -32700, Message: "parse error"}}
+		return &rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: -32700, Message: "parse error"}}
 	}
 	if req.JSONRPC != "2.0" || req.Method == "" {
-		return nil, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32600, Message: "invalid request"}}
+		return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32600, Message: "invalid request"}}
 	}
-	if req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
-		return nil, nil
+	if len(req.ID) == 0 || strings.HasPrefix(req.Method, "notifications/") {
+		return nil
 	}
 	resp := &rpcResponse{JSONRPC: "2.0", ID: req.ID}
 	switch req.Method {
@@ -160,7 +160,7 @@ func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) ([]byte, 
 	default:
 		resp.Error = &rpcError{Code: -32601, Message: "method not found"}
 	}
-	return nil, resp
+	return resp
 }
 
 func (s *Server) listRuns(ctx context.Context, orgID string, args map[string]any) (any, error) {
@@ -169,15 +169,22 @@ func (s *Server) listRuns(ctx context.Context, orgID string, args map[string]any
 		return nil, errors.New("limit must be between 1 and 100")
 	}
 	status, _ := args["status"].(string)
-	jobs, err := s.store.ListJobs(ctx, orgID, limit)
+	fetch := limit
+	if status != "" {
+		fetch = 200
+	}
+	jobs, err := s.store.ListJobs(ctx, orgID, fetch)
 	if err != nil {
 		return nil, errors.New("could not list runs")
 	}
 	if status != "" {
-		filtered := jobs[:0]
+		filtered := make([]postgres.Job, 0, len(jobs))
 		for _, j := range jobs {
 			if j.Status == status {
 				filtered = append(filtered, j)
+				if len(filtered) == limit {
+					break
+				}
 			}
 		}
 		jobs = filtered
