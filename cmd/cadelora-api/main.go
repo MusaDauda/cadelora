@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/config"
-	"github.com/MusaDauda/cadelora-/internal/httpapi"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/httpapi"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 func main() {

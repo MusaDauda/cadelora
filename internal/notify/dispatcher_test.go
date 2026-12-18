@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 type fakeStore struct {

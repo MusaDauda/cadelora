@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/billing"
-	"github.com/MusaDauda/cadelora-/internal/scheduling"
+	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

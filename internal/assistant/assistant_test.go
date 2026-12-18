@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MusaDauda/cadelora-/internal/fireworks"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/fireworks"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 type fakeStore struct {

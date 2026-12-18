@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/MusaDauda/cadelora-/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/billing"
 	"github.com/jackc/pgx/v5"
 )
 

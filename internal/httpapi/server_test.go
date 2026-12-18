@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MusaDauda/cadelora-/internal/auth"
-	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora/internal/auth"
+	"github.com/MusaDauda/cadelora/internal/config"
 )
 
 type fakeAuth struct{}

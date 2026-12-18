@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/MusaDauda/cadelora-/internal/billing"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
 )
 

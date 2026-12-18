@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/netguard"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/netguard"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 type Store interface {

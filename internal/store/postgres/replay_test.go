@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/billing"
 )
 
 func TestReplayRunFailedAndDeadLettered(t *testing.T) {

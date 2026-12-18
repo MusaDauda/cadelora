@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/config"
-	"github.com/MusaDauda/cadelora-/internal/worker"
+	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/worker"
 )
 
 type work struct {

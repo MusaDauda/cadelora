@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/fireworks"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/fireworks"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 var ErrRunNotFound = errors.New("run not found")

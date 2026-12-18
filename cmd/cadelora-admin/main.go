@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/MusaDauda/cadelora-/internal/config"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 func main() {

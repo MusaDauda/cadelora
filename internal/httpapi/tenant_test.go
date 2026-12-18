@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MusaDauda/cadelora-/internal/auth"
-	"github.com/MusaDauda/cadelora-/internal/config"
-	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/auth"
+	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
 )
 
