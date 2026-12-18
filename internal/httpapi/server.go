@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -25,6 +26,7 @@ type Server struct {
 	authn       auth.Authenticator
 	origin      string
 	workerToken string
+	stripe      *billing.StripeClient
 	mux         *http.ServeMux
 }
 
@@ -36,7 +38,8 @@ func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authentica
 	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
-		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken, mux: http.NewServeMux(),
+		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
+		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mux: http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -47,7 +50,7 @@ func (s *Server) Handler() http.Handler { return s.cors(s.requireAuth(s.mux)) }
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/healthz" || path == "/api/v1/status" {
+		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -101,6 +104,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
+	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
+	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
+	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
+	s.mux.HandleFunc("POST /api/v1/billing/webhook", s.stripeWebhook)
 	s.mux.HandleFunc("GET /api/v1/usage", s.getUsage)
 	s.mux.HandleFunc("GET /api/v1/members", s.listMembers)
 	s.mux.HandleFunc("GET /api/v1/api-keys", s.listAPIKeys)
@@ -307,6 +314,145 @@ func isOperator(p auth.Principal) bool {
 		return true
 	}
 	return false
+}
+
+func canManageBilling(p auth.Principal) bool {
+	switch p.Role {
+	case "owner", "admin", "billing":
+		return true
+	}
+	return false
+}
+
+func (s *Server) getBilling(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot read billing data.")
+		return
+	}
+	b, err := s.store.GetBilling(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	plans := []map[string]any{
+		{"id": "pro", "name": "Pro", "includedSeconds": 7200, "maxConcurrency": 5, "available": s.cfg.StripePricePro != ""},
+		{"id": "team", "name": "Team", "includedSeconds": 36000, "maxConcurrency": 20, "available": s.cfg.StripePriceTeam != ""},
+	}
+	writeJSON(w, 200, map[string]any{"billing": b, "configured": s.stripe.Configured(), "plans": plans})
+}
+
+func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !canManageBilling(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners, admins or billing can change the plan.")
+		return
+	}
+	var req struct {
+		Plan string `json:"plan"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	var priceID string
+	switch req.Plan {
+	case "pro":
+		priceID = s.cfg.StripePricePro
+	case "team":
+		priceID = s.cfg.StripePriceTeam
+	default:
+		writeError(w, 400, "plan must be pro or team")
+		return
+	}
+	if !s.stripe.Configured() || priceID == "" {
+		writeErrorCode(w, 503, "BILLING_NOT_CONFIGURED", "Billing is not configured for this plan yet.")
+		return
+	}
+	b, err := s.store.GetBilling(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	customerID := ""
+	if b != nil {
+		customerID = b.CustomerID
+	}
+	base := strings.TrimRight(s.origin, "/")
+	url, err := s.stripe.CreateCheckoutSession(r.Context(), p.OrgID, req.Plan, priceID,
+		base+"/usage-billing?checkout=success", base+"/usage-billing?checkout=cancelled", customerID)
+	if err != nil {
+		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not start checkout. Please try again.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"url": url})
+}
+
+func (s *Server) createPortal(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !canManageBilling(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners, admins or billing can manage billing.")
+		return
+	}
+	if !s.stripe.Configured() {
+		writeErrorCode(w, 503, "BILLING_NOT_CONFIGURED", "Billing is not configured yet.")
+		return
+	}
+	b, err := s.store.GetBilling(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if b == nil || b.CustomerID == "" {
+		writeErrorCode(w, 400, "NO_BILLING_ACCOUNT", "Choose a plan before opening the billing portal.")
+		return
+	}
+	base := strings.TrimRight(s.origin, "/")
+	url, err := s.stripe.CreatePortalSession(r.Context(), b.CustomerID, base+"/usage-billing")
+	if err != nil {
+		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not open the billing portal. Please try again.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"url": url})
+}
+
+func (s *Server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeError(w, 400, "invalid payload")
+		return
+	}
+	if err := billing.VerifyStripeSignature(r.Header.Get("Stripe-Signature"), body, s.cfg.StripeWebhookSecret, time.Now()); err != nil {
+		writeErrorCode(w, 400, "INVALID_SIGNATURE", "Webhook signature is invalid.")
+		return
+	}
+	var evt billing.StripeEvent
+	if err := json.Unmarshal(body, &evt); err != nil || evt.ID == "" || evt.Type == "" {
+		writeError(w, 400, "invalid event")
+		return
+	}
+	fresh, err := s.store.StartStripeEvent(r.Context(), evt.ID, evt.Type, body)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if !fresh {
+		writeJSON(w, 200, map[string]any{"received": true, "duplicate": true})
+		return
+	}
+	if update, ok := billing.ParseSubscriptionEvent(evt); ok {
+		if err := s.store.ApplySubscription(r.Context(), update); err != nil {
+			if !errors.Is(err, postgres.ErrNotFound) {
+				writeInternalError(w, err)
+				return
+			}
+			log.Printf("stripe event %s: org not found for customer %s", evt.ID, update.CustomerID)
+		}
+	}
+	if err := s.store.FinishStripeEvent(r.Context(), evt.ID); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"received": true})
 }
 
 func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/clerk-react'
-import { apiFetch, type UsageEvent, type UsageSummary } from '../../lib/api'
+import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
 
 function minutes(seconds: number) { return Math.round(seconds / 60) }
@@ -9,27 +9,68 @@ export function UsageBillingPage() {
   const { getToken } = useAuth()
   const [summary, setSummary] = useState<UsageSummary | null>(null)
   const [events, setEvents] = useState<UsageEvent[]>([])
+  const [billing, setBilling] = useState<Billing | null>(null)
+  const [plans, setPlans] = useState<BillingPlan[]>([])
+  const [configured, setConfigured] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [busy, setBusy] = useState('')
 
   async function load() {
     setLoading(true)
     setError('')
     try {
       const token = await getToken()
-      const data = await apiFetch<{ summary: UsageSummary; events: UsageEvent[] }>('/api/v1/usage', token)
-      setSummary(data.summary)
-      setEvents(data.events ?? [])
+      const [usageData, billingData] = await Promise.all([
+        apiFetch<{ summary: UsageSummary; events: UsageEvent[] }>('/api/v1/usage', token),
+        apiFetch<{ billing: Billing | null; configured: boolean; plans: BillingPlan[] }>('/api/v1/billing', token),
+      ])
+      setSummary(usageData.summary)
+      setEvents(usageData.events ?? [])
+      setBilling(billingData.billing)
+      setPlans(billingData.plans ?? [])
+      setConfigured(billingData.configured)
+      setLoaded(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load usage.')
     } finally {
       setLoading(false)
-      setLoaded(true)
     }
   }
 
   useEffect(() => { void load() }, [])
+
+  async function startCheckout(planId: string) {
+    setBusy(planId)
+    setActionError('')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ url: string }>('/api/v1/billing/checkout', token, {
+        method: 'POST', body: JSON.stringify({ plan: planId }),
+      })
+      window.location.assign(data.url)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Could not start checkout.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function openPortal() {
+    setBusy('portal')
+    setActionError('')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ url: string }>('/api/v1/billing/portal', token, { method: 'POST' })
+      window.location.assign(data.url)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Could not open the billing portal.')
+    } finally {
+      setBusy('')
+    }
+  }
 
   const usedPercent = summary && summary.includedSeconds > 0
     ? Math.min(100, Math.round((summary.usedSeconds / summary.includedSeconds) * 100))
@@ -37,11 +78,12 @@ export function UsageBillingPage() {
 
   return (
     <>
-      <PageHeader title="Usage & billing" subtitle="Worker minutes and spend for the current billing period.">
+      <PageHeader title="Usage & billing" subtitle="Worker minutes, plan and spend for the current billing period.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      {loading && !loaded ? <div className="empty">Loading usage…</div> : summary && (
+      {actionError && <div className="callout error" role="alert">{actionError}</div>}
+      {loading && !loaded ? <div className="empty">Loading usage…</div> : loaded && summary && (
         <>
           <div className="stat-grid">
             <div className="stat"><div className="label">Plan</div><div className="value">{summary.plan}</div><div className="muted">{summary.state.replaceAll('_', ' ')}</div></div>
@@ -56,6 +98,32 @@ export function UsageBillingPage() {
             </div>
             <p className="muted">{usedPercent}% of the monthly allowance used.</p>
           </div>
+          <section className="card pad">
+            <h2>Plan & billing</h2>
+            {billing?.customerId && (
+              <div className="billing-current">
+                <span>Billing status: <b>{billing.status.replaceAll('_', ' ')}</b></span>
+                {billing.currentPeriodEnd && <span className="muted">Renews {new Date(billing.currentPeriodEnd).toLocaleDateString()}</span>}
+                <button className="btn" disabled={busy === 'portal'} onClick={() => void openPortal()}>{busy === 'portal' ? 'Opening…' : 'Manage billing'}</button>
+              </div>
+            )}
+            <div className="plan-grid">
+              {plans.map((plan) => {
+                const current = billing?.plan === plan.id && billing?.status === 'active'
+                return (
+                  <div className="plan" key={plan.id}>
+                    <div className="plan-name">{plan.name}</div>
+                    <div className="muted">{minutes(plan.includedSeconds)} worker minutes / month</div>
+                    <div className="muted">Up to {plan.maxConcurrency} concurrent runs</div>
+                    <button className="btn primary" disabled={!configured || !plan.available || busy === plan.id || current} onClick={() => void startCheckout(plan.id)}>
+                      {current ? 'Current plan' : busy === plan.id ? 'Starting…' : `Choose ${plan.name}`}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            {!configured && <p className="muted">Billing checkout is not configured in this environment.</p>}
+          </section>
           <div className="card">
             <table>
               <thead><tr><th>When</th><th>Run</th><th>Reason</th><th>Seconds</th><th>Cost</th></tr></thead>

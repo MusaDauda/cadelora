@@ -44,7 +44,7 @@ func (s *Store) GetUsageSummary(ctx context.Context, orgID string) (*UsageSummar
 	var u UsageSummary
 	var period time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT o.plan, e.state, e.cap_mode, date_trunc('month', now())::date,
+		SELECT e.plan, e.state, e.cap_mode, date_trunc('month', now())::date,
 		       e.included_worker_seconds, COALESCE(r.used_worker_seconds, 0),
 		       e.spend_cap_cents, COALESCE(r.billed_cents, 0), e.max_concurrency,
 		       (SELECT count(*) FROM cadelora.run_budget_reservations res

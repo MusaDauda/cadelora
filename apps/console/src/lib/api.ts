@@ -79,3 +79,11 @@ export type APIKey = {
   lastUsedAt?: string; revokedAt?: string; createdAt: string
 }
 export type CreatedAPIKey = APIKey & { token: string }
+
+export type Billing = {
+  orgId: string; customerId?: string; subscriptionId?: string; plan: string
+  status: string; currentPeriodEnd?: string; cancelAtPeriodEnd: boolean; updatedAt: string
+}
+export type BillingPlan = {
+  id: string; name: string; includedSeconds: number; maxConcurrency: number; available: boolean
+}

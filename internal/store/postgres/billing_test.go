@@ -1,0 +1,72 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/MusaDauda/cadelora-/internal/billing"
+)
+
+func TestApplySubscriptionAndEntitlements(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if b, err := s.GetBilling(ctx, orgID); err != nil || b != nil {
+		t.Fatalf("initial billing = %+v err=%v", b, err)
+	}
+	periodEnd := time.Now().UTC().Add(30 * 24 * time.Hour)
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{
+		OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "team", State: "active",
+		PeriodEnd: &periodEnd,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.GetBilling(ctx, orgID)
+	if err != nil || b == nil || b.Plan != "team" || b.Status != "active" || b.CustomerID != "cus_1" || b.PeriodEnd == nil {
+		t.Fatalf("billing = %+v err=%v", b, err)
+	}
+	summary, _ := s.GetUsageSummary(ctx, orgID)
+	if summary.Plan != "team" || summary.IncludedSeconds != 36000 || summary.MaxConcurrency != 20 {
+		t.Fatalf("summary after team = %+v", summary)
+	}
+	// Invoice events resolve the org from the customer id.
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{CustomerID: "cus_1", State: "past_due_grace"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.Status != "past_due_grace" || b.Plan != "team" {
+		t.Fatalf("billing after past_due = %+v", b)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{CustomerID: "cus_1", State: "cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "blocked-after-cancel"); !errors.Is(err, billing.ErrBlocked) {
+		t.Fatalf("admit after cancel err = %v, want ErrBlocked", err)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{OrgID: "00000000-0000-0000-0000-000000000000", State: "active"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown org err = %v", err)
+	}
+}
+
+func TestStripeEventIdempotency(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	payload := []byte(`{"id":"evt_1"}`)
+	fresh, err := s.StartStripeEvent(ctx, "evt_1", "checkout.session.completed", payload)
+	if err != nil || !fresh {
+		t.Fatalf("first start fresh=%v err=%v", fresh, err)
+	}
+	fresh, err = s.StartStripeEvent(ctx, "evt_1", "checkout.session.completed", payload)
+	if err != nil || !fresh {
+		t.Fatalf("unprocessed retry fresh=%v err=%v", fresh, err)
+	}
+	if err := s.FinishStripeEvent(ctx, "evt_1"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err = s.StartStripeEvent(ctx, "evt_1", "checkout.session.completed", payload)
+	if err != nil || fresh {
+		t.Fatalf("processed retry fresh=%v err=%v", fresh, err)
+	}
+}

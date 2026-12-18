@@ -2,7 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/auth"
 	"github.com/MusaDauda/cadelora-/internal/config"
@@ -17,6 +22,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func stripeSignature(payload []byte, secret string, ts int64) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(mac, "%d.", ts)
+	mac.Write(payload)
+	return fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
+}
 
 type orgAuth struct {
 	orgID string
@@ -100,8 +112,9 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.batches (batch_id,org_id,queue_id,name,task,status,total) VALUES ($1::uuid,$2::uuid,$3::uuid,'batch-b','echo','running',1)`, batchB, orgB, queueB); err != nil {
 		t.Fatal(err)
 	}
-	srv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA}).Handler()
-	operatorSrv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA, role: "operator"}).Handler()
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", StripeWebhookSecret: "whsec_test"}
+	srv := NewWithAuth(cfg, store, orgAuth{orgID: orgA}).Handler()
+	operatorSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "operator"}).Handler()
 
 	for _, path := range []string{
 		"/api/v1/jobs/" + jobB + "/events",
@@ -213,7 +226,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("developer api key create status = %d, want 403", rec.Code)
 	}
 	// Admins can create keys, the key can call the API, and revocation blocks it.
-	adminSrv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA, role: "admin"}).Handler()
+	adminSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "admin"}).Handler()
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"CI key"}`)))
 	if rec.Code != http.StatusCreated {
@@ -261,5 +274,44 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked api key status = %d, want 401", rec.Code)
+	}
+
+	// Billing status is readable; checkout is unavailable until Stripe is configured.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/billing", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("billing status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout", strings.NewReader(`{"plan":"team"}`)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured checkout status = %d, want 503", rec.Code)
+	}
+	// Stripe webhook is public but requires a valid signature.
+	event := `{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"client_reference_id":"` + orgA + `","customer":"cus_a","subscription":"sub_a","metadata":{"plan":"team"}}}}`
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/webhook", strings.NewReader(event)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unsigned webhook status = %d, want 400", rec.Code)
+	}
+	sig := stripeSignature([]byte(event), "whsec_test", time.Now().Unix())
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/billing/webhook", strings.NewReader(event))
+	req.Header.Set("Stripe-Signature", sig)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed webhook status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/usage", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"plan":"team"`) {
+		t.Fatalf("usage after webhook = %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/billing/webhook", strings.NewReader(event))
+	req.Header.Set("Stripe-Signature", sig)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "duplicate") {
+		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
 	}
 }

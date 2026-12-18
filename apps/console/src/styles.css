@@ -104,3 +104,8 @@ td a:hover { text-decoration: underline; }
 .key-reveal { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .code { font-family: "JetBrains Mono", monospace; font-size: 11px; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; word-break: break-all; }
 @media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.billing-current { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.plan { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.plan-name { font-weight: 650; font-size: 15px; }
+@media (max-width: 700px) { .plan-grid { grid-template-columns: 1fr; } }
