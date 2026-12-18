@@ -5,6 +5,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
-    proxy: { '/api': 'http://localhost:8090', '/healthz': 'http://localhost:8090' },
+    proxy: { '/api': 'http://localhost:8090', '/healthz': 'http://localhost:8090', '/mcp': 'http://localhost:8090' },
   },
 })

@@ -262,6 +262,69 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 			t.Fatalf("api key %s %s status = %d, want 403", tc.method, tc.path, rec.Code)
 		}
 	}
+	// MCP endpoint uses the API key and exposes the core tools.
+	mcpCall := func(body string, token string) (*httptest.ResponseRecorder, map[string]any) {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec, out
+	}
+	rec = httptest.NewRecorder()
+	New(cfg, store).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated mcp status = %d, want 401", rec.Code)
+	}
+	rec, out := mcpCall(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`, created.APIKey.Token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("mcp initialize status = %d: %s", rec.Code, rec.Body.String())
+	}
+	result, _ := out["result"].(map[string]any)
+	if result["protocolVersion"] != "2025-06-18" {
+		t.Fatalf("mcp initialize = %v", out)
+	}
+	rec, _ = mcpCall(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, created.APIKey.Token)
+	if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
+		t.Fatalf("mcp notification status = %d body=%q", rec.Code, rec.Body.String())
+	}
+	_, out = mcpCall(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, created.APIKey.Token)
+	tools, _ := out["result"].(map[string]any)["tools"].([]any)
+	if len(tools) < 5 {
+		t.Fatalf("mcp tools = %v", out)
+	}
+	_, out = mcpCall(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo","payload":{"from":"mcp"}}}}`, created.APIKey.Token)
+	structured, _ := out["result"].(map[string]any)["structuredContent"].(map[string]any)
+	run, _ := structured["run"].(map[string]any)
+	runID, _ := run["id"].(string)
+	if runID == "" {
+		t.Fatalf("mcp run_task = %v", out)
+	}
+	_, out = mcpCall(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"`+runID+`"}}}`, created.APIKey.Token)
+	if out["result"].(map[string]any)["isError"] == true {
+		t.Fatalf("mcp get_run error = %v", out)
+	}
+	_, out = mcpCall(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"not-a-uuid"}}}`, created.APIKey.Token)
+	if out["result"].(map[string]any)["isError"] != true {
+		t.Fatalf("mcp invalid get_run = %v", out)
+	}
+	_, out = mcpCall(`{"jsonrpc":"2.0","id":6,"method":"missing"}`, created.APIKey.Token)
+	errObj, _ := out["error"].(map[string]any)
+	if errObj == nil || errObj["code"].(float64) != -32601 {
+		t.Fatalf("mcp unknown method = %v", out)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("mcp bad origin status = %d, want 403", rec.Code)
+	}
 	req = httptest.NewRequest(http.MethodDelete, "/api/v1/api-keys/"+created.APIKey.ID, nil)
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, req)

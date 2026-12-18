@@ -14,6 +14,7 @@ import (
 	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/fireworks"
+	"github.com/MusaDauda/cadelora-/internal/mcp"
 	"github.com/MusaDauda/cadelora-/internal/scheduling"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 	"github.com/google/uuid"
@@ -27,6 +28,7 @@ type Server struct {
 	origin      string
 	workerToken string
 	stripe      *billing.StripeClient
+	mcp         *mcp.Server
 	mux         *http.ServeMux
 }
 
@@ -39,7 +41,7 @@ func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authentica
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
-		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mux: http.NewServeMux(),
+		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store), mux: http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -104,6 +106,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
+	s.mux.HandleFunc("POST /mcp", s.mcpEndpoint)
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
 	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
 	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
@@ -314,6 +317,43 @@ func isOperator(p auth.Principal) bool {
 		return true
 	}
 	return false
+}
+
+func (s *Server) allowedMCPOrigin(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	if origin == s.origin {
+		return true
+	}
+	switch origin {
+	case "https://claude.ai", "https://claude.com", "https://chatgpt.com", "https://www.chatgpt.com",
+		"https://chat.openai.com", "cursor://", "vscode-webview://":
+		return true
+	}
+	if s.cfg.Env != "production" && (strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+		return true
+	}
+	return false
+}
+
+func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
+	if !s.allowedMCPOrigin(r.Header.Get("Origin")) {
+		writeErrorCode(w, 403, "ORIGIN_NOT_ALLOWED", "This origin cannot call the MCP endpoint.")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeError(w, 400, "invalid payload")
+		return
+	}
+	_, resp := s.mcp.Handle(r.Context(), p.OrgID, body)
+	if resp == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	writeJSON(w, 200, resp)
 }
 
 func canManageBilling(p auth.Principal) bool {

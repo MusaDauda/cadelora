@@ -107,6 +107,7 @@ export function SettingsPage() {
               <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required /></label>
               <div className="form-actions"><button className="btn primary" disabled={creating}>{creating ? 'Creating…' : 'Create API key'}</button></div>
             </form>
+            <p className="muted">MCP endpoint: <code className="code">{window.location.origin}/mcp</code>. Send an API key as <code>Authorization: Bearer …</code>.</p>
             <table>
               <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
               <tbody>
