@@ -32,6 +32,9 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 	if len(payload) == 0 {
 		payload = []byte("{}")
 	}
+	if err := s.Budget.CheckAdmission(ctx, orgID); err != nil {
+		return nil, err
+	}
 	id := uuid.NewString()
 	var j Job
 	err := s.Pool.QueryRow(ctx, `
@@ -71,13 +74,13 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 	}
 	defer tx.Rollback(ctx)
 
-	var jobID string
+	var jobID, orgID string
 	err = tx.QueryRow(ctx, `
-		SELECT job_id::text FROM cadelora.jobs
+		SELECT job_id::text, org_id::text FROM cadelora.jobs
 		WHERE queue_id = $1::uuid AND status IN ('ready', 'retry_wait')
 		ORDER BY created_at
 		FOR UPDATE SKIP LOCKED
-		LIMIT 1`, queueID).Scan(&jobID)
+		LIMIT 1`, queueID).Scan(&jobID, &orgID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoWork
 	}
@@ -85,8 +88,10 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 		return nil, err
 	}
 
+	if err := s.Budget.ReserveForJob(ctx, tx, orgID, jobID, lease); err != nil {
+		return nil, err
+	}
 	var a Assignment
-	var orgID string
 	var maxAttempts int
 	err = tx.QueryRow(ctx, `
 		UPDATE cadelora.jobs
@@ -184,12 +189,13 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	var jobID, orgID string
 	var attemptNo, maxAttempts int
 	var attemptStatus string
+	var startedAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status
+		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, a.started_at
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.attempt_id = $1::uuid
-		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus)
+		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &startedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -232,6 +238,20 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		}); err != nil {
 			return nil, err
 		}
+	}
+
+	var usedSeconds int64
+	if startedAt != nil {
+		usedSeconds = int64(time.Since(*startedAt).Seconds())
+		if usedSeconds < 1 {
+			usedSeconds = 1
+		}
+	}
+	if err := s.Budget.RecordUsage(ctx, tx, orgID, jobID, attemptID, "included_allowance", usedSeconds, 0); err != nil {
+		return nil, err
+	}
+	if err := s.Budget.ReleaseForJob(ctx, tx, orgID, jobID); err != nil {
+		return nil, err
 	}
 
 	j, err := scanJob(ctx, tx, jobID)

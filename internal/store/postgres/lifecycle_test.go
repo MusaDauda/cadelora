@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -43,7 +44,7 @@ func testStore(t *testing.T) *Store {
 			t.Fatalf("apply %s: %v", f, err)
 		}
 	}
-	return &Store{Pool: pool}
+	return &Store{Pool: pool, Budget: billing.New(pool)}
 }
 
 func seedOrgAndQueue(t *testing.T, s *Store) (string, string) {
@@ -55,6 +56,9 @@ func seedOrgAndQueue(t *testing.T, s *Store) (string, string) {
 	}
 	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.queues (queue_id, org_id, name) VALUES ($1::uuid, $2::uuid, 'payments')`, queueID, orgID); err != nil {
 		t.Fatalf("seed queue: %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.org_entitlements (org_id) VALUES ($1::uuid) ON CONFLICT DO NOTHING`, orgID); err != nil {
+		t.Fatalf("seed entitlement: %v", err)
 	}
 	return orgID, queueID
 }

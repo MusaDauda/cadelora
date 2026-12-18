@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 )
@@ -95,6 +96,14 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := s.store.AdmitJob(r.Context(), req.OrgID, req.QueueID, req.Task, req.Payload, req.IdempotencyKey)
+	if errors.Is(err, billing.ErrLimitReached) {
+		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
+		return
+	}
+	if errors.Is(err, billing.ErrBlocked) {
+		writeErrorCode(w, 403, "RUN_BUDGET_BLOCKED", "This workspace cannot run work while billing is on hold.")
+		return
+	}
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -162,6 +171,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.ClaimWork(r.Context(), req.QueueID, req.WorkerID, lease)
 	if errors.Is(err, postgres.ErrNoWork) {
 		writeJSON(w, 200, map[string]any{"work": nil})
+		return
+	}
+	if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) {
+		writeJSON(w, 200, map[string]any{"work": nil, "reason": err.Error()})
 		return
 	}
 	if err != nil {
@@ -271,4 +284,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+func writeErrorCode(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg}})
 }

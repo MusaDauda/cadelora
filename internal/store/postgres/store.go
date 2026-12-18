@@ -6,11 +6,15 @@ import (
 	"errors"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Store struct{ Pool *pgxpool.Pool }
+type Store struct {
+	Pool   *pgxpool.Pool
+	Budget *billing.RunBudget
+}
 
 func Open(ctx context.Context, url string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
@@ -21,7 +25,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &Store{Pool: pool}, nil
+	return &Store{Pool: pool, Budget: billing.New(pool)}, nil
 }
 
 func (s *Store) Close() { s.Pool.Close() }
