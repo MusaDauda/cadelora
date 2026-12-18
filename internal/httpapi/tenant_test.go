@@ -101,6 +101,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA}).Handler()
+	operatorSrv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA, role: "operator"}).Handler()
 
 	for _, path := range []string{
 		"/api/v1/jobs/" + jobB + "/events",
@@ -125,9 +126,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueB+"/pause", nil))
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueB+"/pause", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-org queue pause status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer queue pause status = %d, want 403", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workers", nil))
@@ -146,12 +152,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("queues response leaked other org: %s", body)
 	}
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/not-a-uuid/pause", nil))
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/not-a-uuid/pause", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid queue pause status = %d, want 400", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("own queue pause status = %d, want 200", rec.Code)
 	}
@@ -195,7 +201,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 			t.Fatalf("%s status = %d, want 200", path, rec.Code)
 		}
 	}
-	// Developers cannot manage API keys.
+	// Developers cannot list or create API keys.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/api-keys", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer api key list status = %d, want 403", rec.Code)
+	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"CI key"}`)))
 	if rec.Code != http.StatusForbidden {
@@ -223,6 +234,20 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("api key jobs status = %d: %s", rec.Code, rec.Body.String())
+	}
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/api-keys", ""},
+		{http.MethodGet, "/api/v1/usage", ""},
+		{http.MethodGet, "/api/v1/members", ""},
+		{http.MethodPost, "/api/v1/runs/" + jobB + "/ask", `{"question":"why?"}`},
+	} {
+		req = httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("api key %s %s status = %d, want 403", tc.method, tc.path, rec.Code)
+		}
 	}
 	req = httptest.NewRequest(http.MethodDelete, "/api/v1/api-keys/"+created.APIKey.ID, nil)
 	rec = httptest.NewRecorder()

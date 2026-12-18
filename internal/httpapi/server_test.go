@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/MusaDauda/cadelora-/internal/auth"
@@ -45,6 +46,21 @@ func TestAuthAndValidationGuards(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != 400 {
 		t.Fatalf("worker invalid body status = %d, want 400", rec.Code)
+	}
+}
+
+func TestCORSPreflightAllowsDelete(t *testing.T) {
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174"}
+	srv := New(cfg, nil).Handler()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/api-keys/abc", nil)
+	req.Header.Set("Origin", "http://localhost:5174")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, "DELETE") {
+		t.Fatalf("allow methods = %q", got)
 	}
 }
 

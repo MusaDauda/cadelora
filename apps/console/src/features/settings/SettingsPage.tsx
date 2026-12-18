@@ -30,11 +30,11 @@ export function SettingsPage() {
       setMembers(memberData.members ?? [])
       setKeys(keyData.apiKeys ?? [])
       setSummary(usageData.summary)
+      setLoaded(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load settings.')
     } finally {
       setLoading(false)
-      setLoaded(true)
     }
   }
 
@@ -99,7 +99,7 @@ export function SettingsPage() {
           </div>
         </div>
       )}
-      {loading && !loaded ? <div className="empty">Loading settings…</div> : (
+      {loading && !loaded ? <div className="empty">Loading settings…</div> : !loaded ? null : (
         <>
           <section className="card pad form-card">
             <h2>API keys</h2>

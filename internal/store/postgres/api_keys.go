@@ -136,12 +136,22 @@ func (s *Store) ValidateAPIKey(ctx context.Context, token string) (*APIKey, erro
 	}
 	var k APIKey
 	err := s.Pool.QueryRow(ctx, `
-		UPDATE cadelora.api_keys SET last_used_at = now()
-		WHERE key_hash = $1 AND revoked_at IS NULL
-		RETURNING api_key_id::text, org_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at`,
+		SELECT api_key_id::text, org_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		FROM cadelora.api_keys
+		WHERE key_hash = $1 AND revoked_at IS NULL`,
 		hashAPIKey(token)).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.CreatedBy, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &k, err
+	if err != nil {
+		return nil, err
+	}
+	// Touch last_used_at at most once every five minutes to avoid a write per request.
+	if k.LastUsedAt == nil || time.Since(*k.LastUsedAt) > 5*time.Minute {
+		now := time.Now().UTC()
+		if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.api_keys SET last_used_at = $2 WHERE api_key_id = $1::uuid`, k.ID, now); err == nil {
+			k.LastUsedAt = &now
+		}
+	}
+	return &k, nil
 }

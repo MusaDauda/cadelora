@@ -61,11 +61,15 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		}
 		if token := bearerToken(r); strings.HasPrefix(token, "cdlr_live_") {
 			key, err := s.store.ValidateAPIKey(r.Context(), token)
-			if err != nil {
+			if errors.Is(err, postgres.ErrNotFound) {
 				writeErrorCode(w, 401, "API_KEY_INVALID", "This API key is invalid or revoked.")
 				return
 			}
-			p := auth.Principal{UserID: "api_key:" + key.Prefix, OrgID: key.OrgID, Role: "developer"}
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			p := auth.Principal{UserID: "api_key:" + key.ID, OrgID: key.OrgID, Role: "developer"}
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 			return
 		}
@@ -297,6 +301,14 @@ func canOperate(p auth.Principal) bool {
 	return false
 }
 
+func isOperator(p auth.Principal) bool {
+	switch p.Role {
+	case "owner", "admin", "operator":
+		return true
+	}
+	return false
+}
+
 func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	if isAPIKeyPrincipal(p) {
@@ -336,6 +348,10 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage API keys.")
+		return
+	}
 	keys, err := s.store.ListAPIKeys(r.Context(), p.OrgID)
 	if err != nil {
 		writeInternalError(w, err)
@@ -598,7 +614,7 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused bool) {
 	p0, _ := auth.FromContext(r.Context())
-	if !canOperate(p0) {
+	if !isOperator(p0) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot pause or resume queues.")
 		return
 	}
@@ -667,7 +683,7 @@ func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p0, _ := auth.FromContext(r.Context())
-	if !canOperate(p0) {
+	if !isOperator(p0) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot record actions.")
 		return
 	}
@@ -704,7 +720,7 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
-	if !canOperate(p) {
+	if !isOperator(p) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot resolve actions.")
 		return
 	}
@@ -867,6 +883,11 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
+	p0, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p0) || !canOperate(p0) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Ask Cadelora is available to signed-in workspace members.")
+		return
+	}
 	var req struct {
 		Question string `json:"question"`
 	}
@@ -909,7 +930,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", s.origin)
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Worker-Token")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
 			return

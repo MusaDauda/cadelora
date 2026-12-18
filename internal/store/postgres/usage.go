@@ -78,7 +78,7 @@ func (s *Store) ListUsageEvents(ctx context.Context, orgID string, limit int) ([
 		SELECT usage_event_id, COALESCE(job_id::text, ''), COALESCE(attempt_id::text, ''),
 		       billed_reason, billable_seconds, cost_cents, created_at
 		FROM cadelora.usage_events
-		WHERE org_id = $1::uuid
+		WHERE org_id = $1::uuid AND created_at >= date_trunc('month', now())
 		ORDER BY created_at DESC
 		LIMIT $2`, orgID, limit)
 	if err != nil {

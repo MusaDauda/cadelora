@@ -22,8 +22,15 @@ func TestAPIKeyLifecycle(t *testing.T) {
 	if !strings.HasPrefix(created.Token, "cdlr_live_") || len(created.Token) < 40 {
 		t.Fatalf("token = %q", created.Token)
 	}
-	if created.Prefix == "" || strings.Contains(created.Prefix, created.Token[25:]) {
-		t.Fatalf("prefix leaks token: %q", created.Prefix)
+	if created.Prefix != created.Token[:20] || len(created.Prefix) != 20 {
+		t.Fatalf("prefix = %q, token prefix = %q", created.Prefix, created.Token[:20])
+	}
+	var storedHash string
+	if err := s.Pool.QueryRow(ctx, `SELECT key_hash FROM cadelora.api_keys WHERE api_key_id=$1::uuid`, created.ID).Scan(&storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if storedHash == created.Token || len(storedHash) != 64 {
+		t.Fatalf("stored hash = %q", storedHash)
 	}
 	valid, err := s.ValidateAPIKey(ctx, created.Token)
 	if err != nil {
@@ -49,5 +56,12 @@ func TestAPIKeyLifecycle(t *testing.T) {
 	keys, _ = s.ListAPIKeys(ctx, orgID)
 	if len(keys) != 1 || keys[0].RevokedAt == nil {
 		t.Fatalf("keys after revoke = %+v", keys)
+	}
+	var audits int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action IN ('api_key.created','api_key.revoked')`, orgID).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 2 {
+		t.Fatalf("api key audit rows = %d, want 2", audits)
 	}
 }
