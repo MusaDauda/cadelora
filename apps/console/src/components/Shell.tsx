@@ -6,6 +6,7 @@ const nav = [
   { label: 'Actions', path: '/actions' },
   { label: 'Schedules', path: '/schedules' },
   { label: 'Batches', path: '/batches' },
+  { label: 'Artifacts', path: '/artifacts' },
   { label: 'Queues', path: '/queues' },
   { label: 'Workers', path: '/workers' },
   { label: 'Sandboxes', path: '/sandboxes' },

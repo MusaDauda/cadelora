@@ -112,9 +112,10 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.batches (batch_id,org_id,queue_id,name,task,status,total) VALUES ($1::uuid,$2::uuid,$3::uuid,'batch-b','echo','running',1)`, batchB, orgB, queueB); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", StripeWebhookSecret: "whsec_test"}
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", StripeWebhookSecret: "whsec_test", ArtifactDir: t.TempDir()}
 	srv := NewWithAuth(cfg, store, orgAuth{orgID: orgA}).Handler()
 	operatorSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "operator"}).Handler()
+	viewerSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "viewer"}).Handler()
 
 	for _, path := range []string{
 		"/api/v1/jobs/" + jobB + "/events",
@@ -262,6 +263,62 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 			t.Fatalf("api key %s %s status = %d, want 403", tc.method, tc.path, rec.Code)
 		}
 	}
+	// Artifact upload intent, verified upload, download, and cleanup.
+	artSum := sha256.Sum256([]byte("hello"))
+	artSHA := hex.EncodeToString(artSum[:])
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/artifacts", strings.NewReader(`{"name":"hello.txt","mediaType":"text/plain","byteCount":5,"sha256":"`+artSHA+`"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("artifact create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var artResp struct {
+		Artifact struct {
+			ID string `json:"id"`
+		} `json:"artifact"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &artResp); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/artifacts/"+artResp.Artifact.ID+"/content", strings.NewReader("hello"))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("artifact upload status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/artifacts/"+artResp.Artifact.ID+"/content", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "hello" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("artifact download status = %d body=%q headers=%v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	// Checksum mismatch leaves the artifact staging and stores no content.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/artifacts", strings.NewReader(`{"name":"bad.txt","byteCount":5,"sha256":"`+artSHA+`"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("second artifact create status = %d", rec.Code)
+	}
+	var badResp struct {
+		Artifact struct {
+			ID string `json:"id"`
+		} `json:"artifact"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &badResp)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/artifacts/"+badResp.Artifact.ID+"/content", strings.NewReader("world"))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "CHECKSUM_MISMATCH") {
+		t.Fatalf("checksum mismatch status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/artifacts/"+artResp.Artifact.ID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("artifact delete status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/artifacts", strings.NewReader(`{"name":"v.txt","byteCount":1,"sha256":"`+artSHA+`"}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer artifact create status = %d, want 403", rec.Code)
+	}
+
 	// MCP endpoint uses the API key and exposes the core tools.
 	mcpCall := func(body string, token string) (*httptest.ResponseRecorder, map[string]any) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
@@ -280,7 +337,6 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated mcp status = %d, want 401", rec.Code)
 	}
-	viewerSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "viewer"}).Handler()
 	rec = httptest.NewRecorder()
 	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo"}}}`)))
 	if rec.Code != http.StatusForbidden {

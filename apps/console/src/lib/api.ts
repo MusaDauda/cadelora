@@ -87,3 +87,9 @@ export type Billing = {
 export type BillingPlan = {
   id: string; name: string; includedSeconds: number; maxConcurrency: number; available: boolean
 }
+
+export type Artifact = {
+  id: string; jobId?: string; name: string; mediaType: string; byteCount: number
+  declaredSha256: string; verifiedSha256?: string; provider: string; state: string
+  createdBy: string; createdAt: string; readyAt?: string
+}

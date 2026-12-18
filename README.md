@@ -13,10 +13,11 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs and cancel the whole batch, including active attempts and reservations.
+- Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion.
 - Settings shows workspace members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
-- The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Usage & billing, and Settings.
+- The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Usage & billing, and Settings.
 
 ## Local setup
 
@@ -74,6 +75,7 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - `WORKER_API_TOKEN` is the shared secret between the worker and API.
 - `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_TEAM` enable billing.
+- `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes.
 - `CADELORA_CONSOLE_ORIGIN` is the allowed console origin for CORS and Stripe redirects.
 
 ## Tests
@@ -96,6 +98,7 @@ cmd/
   cadelora-worker/     claims and executes jobs over HTTP
   cadelora-admin/      migrations
 internal/
+  artifacts/           local artifact storage and SHA-256 helpers
   assistant/           Ask Cadelora tool loop
   auth/                Clerk JWT verification
   billing/             usage limits and Stripe

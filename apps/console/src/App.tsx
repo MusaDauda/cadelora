@@ -8,6 +8,7 @@ import { QueuesPage } from './features/queues/QueuesPage'
 import { WorkersPage } from './features/workers/WorkersPage'
 import { SchedulesPage } from './features/schedules/SchedulesPage'
 import { BatchesPage } from './features/batches/BatchesPage'
+import { ArtifactsPage } from './features/artifacts/ArtifactsPage'
 import { UsageBillingPage } from './features/usage/UsageBillingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/actions" element={<ActionsPage />} />
             <Route path="/schedules" element={<SchedulesPage />} />
             <Route path="/batches" element={<BatchesPage />} />
+            <Route path="/artifacts" element={<ArtifactsPage />} />
             <Route path="/queues" element={<QueuesPage />} />
             <Route path="/workers" element={<WorkersPage />} />
             <Route path="/sandboxes" element={<Placeholder title="Sandboxes" />} />

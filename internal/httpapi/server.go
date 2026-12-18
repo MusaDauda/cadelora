@@ -1,14 +1,18 @@
 package httpapi
 
 import (
+	"crypto/hmac"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/artifacts"
 	"github.com/MusaDauda/cadelora-/internal/assistant"
 	"github.com/MusaDauda/cadelora-/internal/auth"
 	"github.com/MusaDauda/cadelora-/internal/billing"
@@ -29,6 +33,7 @@ type Server struct {
 	workerToken string
 	stripe      *billing.StripeClient
 	mcp         *mcp.Server
+	artifacts   artifacts.Store
 	mux         *http.ServeMux
 }
 
@@ -41,7 +46,8 @@ func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authentica
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
-		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store), mux: http.NewServeMux(),
+		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store),
+		artifacts: artifacts.NewLocal(cfg.ArtifactDir), mux: http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -107,6 +113,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
 	s.mux.HandleFunc("POST /mcp", s.mcpEndpoint)
+	s.mux.HandleFunc("GET /api/v1/artifacts", s.listArtifacts)
+	s.mux.HandleFunc("POST /api/v1/artifacts", s.createArtifact)
+	s.mux.HandleFunc("PUT /api/v1/artifacts/{id}/content", s.uploadArtifact)
+	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.downloadArtifact)
+	s.mux.HandleFunc("DELETE /api/v1/artifacts/{id}", s.deleteArtifact)
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
 	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
 	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
@@ -358,6 +369,191 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, resp)
+}
+
+func artifactKey(orgID, artifactID string) string {
+	return "artifacts/" + orgID + "/" + artifactID
+}
+
+func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	list, err := s.store.ListArtifacts(r.Context(), p.OrgID, 100)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"artifacts": list})
+}
+
+func (s *Server) createArtifact(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot upload artifacts.")
+		return
+	}
+	var req struct {
+		Name      string `json:"name"`
+		MediaType string `json:"mediaType"`
+		ByteCount int64  `json:"byteCount"`
+		SHA256    string `json:"sha256"`
+		JobID     string `json:"jobId"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.JobID != "" {
+		if _, err := uuid.Parse(req.JobID); err != nil {
+			writeError(w, 400, "invalid jobId")
+			return
+		}
+	}
+	a, err := s.store.CreateArtifact(r.Context(), p.OrgID, req.JobID, req.Name, req.MediaType, req.ByteCount, strings.ToLower(req.SHA256), p.UserID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name, byteCount (max 10 MiB) and 64-character sha256 are required")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "job not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"artifact": a})
+}
+
+func (s *Server) uploadArtifact(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot upload artifacts.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid artifact id")
+		return
+	}
+	a, err := s.store.GetArtifact(r.Context(), p.OrgID, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if a == nil {
+		writeError(w, 404, "artifact not found")
+		return
+	}
+	if a.State != "staging" {
+		writeErrorCode(w, 409, "ARTIFACT_NOT_STAGING", "This artifact is no longer accepting uploads.")
+		return
+	}
+	key := artifactKey(p.OrgID, id)
+	limited := io.LimitReader(r.Body, artifacts.MaxBytes+1)
+	size, sum, err := s.artifacts.Put(r.Context(), key, limited, artifacts.MaxBytes)
+	if errors.Is(err, artifacts.ErrTooLarge) {
+		writeErrorCode(w, 413, "ARTIFACT_TOO_LARGE", "Artifacts are limited to 10 MiB.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if size != a.ByteCount {
+		_ = s.artifacts.Delete(r.Context(), key)
+		writeErrorCode(w, 400, "SIZE_MISMATCH", "Uploaded size does not match the upload intent.")
+		return
+	}
+	if !hmac.Equal([]byte(sum), []byte(a.DeclaredSHA256)) {
+		_ = s.artifacts.Delete(r.Context(), key)
+		writeErrorCode(w, 400, "CHECKSUM_MISMATCH", "Uploaded content does not match the declared sha256.")
+		return
+	}
+	ready, err := s.store.MarkArtifactReady(r.Context(), p.OrgID, id, sum)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		_ = s.artifacts.Delete(r.Context(), key)
+		writeErrorCode(w, 409, "ARTIFACT_NOT_STAGING", "This artifact is no longer accepting uploads.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"artifact": ready})
+}
+
+func (s *Server) downloadArtifact(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid artifact id")
+		return
+	}
+	a, err := s.store.GetArtifact(r.Context(), p.OrgID, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if a == nil || a.State == "deleted" {
+		writeError(w, 404, "artifact not found")
+		return
+	}
+	if a.State != "ready" {
+		writeErrorCode(w, 409, "ARTIFACT_NOT_READY", "This artifact is still uploading.")
+		return
+	}
+	rc, err := s.artifacts.Open(r.Context(), artifactKey(p.OrgID, id))
+	if errors.Is(err, artifacts.ErrNotFound) {
+		writeError(w, 404, "artifact content not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rc.Close()
+	w.Header().Set("Content-Type", a.MediaType)
+	w.Header().Set("Content-Length", fmtInt(a.ByteCount))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": a.Name}); disp != "" {
+		w.Header().Set("Content-Disposition", disp)
+	}
+	w.WriteHeader(200)
+	_, _ = io.Copy(w, rc)
+}
+
+func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot delete artifacts.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid artifact id")
+		return
+	}
+	a, err := s.store.GetArtifact(r.Context(), p.OrgID, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if a == nil || a.State == "deleted" {
+		writeError(w, 404, "artifact not found")
+		return
+	}
+	if err := s.artifacts.Delete(r.Context(), artifactKey(p.OrgID, id)); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func fmtInt(n int64) string {
+	return strconv.FormatInt(n, 10)
 }
 
 func canManageBilling(p auth.Principal) bool {
@@ -1131,7 +1327,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Worker-Token, Mcp-Protocol-Version, Mcp-Method, Mcp-Name")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
 			return

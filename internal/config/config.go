@@ -27,6 +27,7 @@ type Config struct {
 	StripePricePro      string
 	StripePriceTeam     string
 	StripeAPIBase       string
+	ArtifactDir         string
 }
 
 func Load() Config {
@@ -52,6 +53,7 @@ func Load() Config {
 		StripePricePro:      os.Getenv("STRIPE_PRICE_PRO"),
 		StripePriceTeam:     os.Getenv("STRIPE_PRICE_TEAM"),
 		StripeAPIBase:       env("STRIPE_API_BASE", "https://api.stripe.com"),
+		ArtifactDir:         env("ARTIFACT_STORAGE_DIR", "./data/artifacts"),
 	}
 }
 
