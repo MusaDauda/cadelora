@@ -149,6 +149,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
+	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
 	s.mux.HandleFunc("POST /api/v1/workers/claim", s.claimWork)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/start", s.startAttempt)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/heartbeat", s.heartbeat)
@@ -1314,6 +1315,55 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "attempt not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"job": job})
+}
+
+func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can replay runs.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid run id")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(strings.TrimSpace(req.Reason)) < 4 {
+		writeError(w, 400, "reason is required")
+		return
+	}
+	job, err := s.store.ReplayRun(r.Context(), p.OrgID, id, p.UserID, req.Reason)
+	if errors.Is(err, billing.ErrLimitReached) {
+		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
+		return
+	}
+	if errors.Is(err, billing.ErrBlocked) {
+		writeErrorCode(w, 403, "RUN_BUDGET_BLOCKED", "This workspace cannot run work while billing is on hold.")
+		return
+	}
+	if errors.Is(err, billing.ErrNoEntitlement) {
+		writeErrorCode(w, 402, "RUN_BUDGET_NOT_CONFIGURED", "This workspace has no active plan yet.")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "run not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 409, "RUN_NOT_REPLAYABLE", "Only failed or dead-lettered runs without pending actions can be replayed.")
 		return
 	}
 	if err != nil {

@@ -8,7 +8,7 @@ import { useRole } from '../../lib/role'
 export function RunDetailPage() {
   const { id = '' } = useParams()
   const { getToken } = useAuth()
-  const { canOperate } = useRole()
+  const { canOperate, isOperator } = useRole()
   const [job, setJob] = useState<Job | null>(null)
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [actions, setActions] = useState<Action[]>([])
@@ -21,6 +21,10 @@ export function RunDetailPage() {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asking, setAsking] = useState(false)
   const [askError, setAskError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
+  const [replayReason, setReplayReason] = useState('')
+  const [replaying, setReplaying] = useState(false)
+  const [replayError, setReplayError] = useState('')
 
   useEffect(() => {
     setAskOpen(false)
@@ -64,7 +68,22 @@ export function RunDetailPage() {
     }
     void load()
     return () => { active = false }
-  }, [id, getToken])
+  }, [id, getToken, reloadTick])
+
+  async function replay() {
+    setReplaying(true)
+    setReplayError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/runs/${id}/replay`, token, { method: 'POST', body: JSON.stringify({ reason: replayReason }) })
+      setReplayReason('')
+      setReloadTick((n) => n + 1)
+    } catch (e) {
+      setReplayError(e instanceof Error ? e.message : 'Could not replay run.')
+    } finally {
+      setReplaying(false)
+    }
+  }
 
   async function ask() {
     setAsking(true)
@@ -137,7 +156,20 @@ export function RunDetailPage() {
               <dt>Attempts</dt><dd>{job.attemptCount} of {job.maxAttempts}</dd>
               <dt>Created</dt><dd>{new Date(job.createdAt).toLocaleString()}</dd>
             </dl>
+            <h2 className="section-gap">Payload</h2>
+            <pre className="payload">{JSON.stringify(job.payload ?? {}, null, 2)}</pre>
           </section>
+          {isOperator && (job.status === 'failed' || job.status === 'dead_lettered') && (
+            <section className="card pad">
+              <h2>Replay run</h2>
+              <p className="muted">Put this run back in the ready queue with a fresh attempt budget.</p>
+              {replayError && <div className="callout error" role="alert">{replayError}</div>}
+              <label className="field"><span>Reason</span>
+                <input className="input" value={replayReason} onChange={(e) => setReplayReason(e.target.value)} placeholder="Fixed the upstream error" />
+              </label>
+              <button className="btn primary" disabled={replaying || replayReason.trim().length < 4} onClick={() => void replay()}>{replaying ? 'Replaying…' : 'Replay run'}</button>
+            </section>
+          )}
           <section className="card pad">
             <h2>Events</h2>
             {events.length === 0 ? <p className="muted">No events yet.</p> : events.slice(-8).reverse().map((e) => (

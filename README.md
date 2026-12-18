@@ -6,7 +6,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 
 ## Features
 
-- Runs move through admit, claim, lease, heartbeat, complete, retry, dead-letter, and held states. Fencing tokens stop stale workers from finishing a job.
+- Runs move through admit, claim, lease, heartbeat, complete, retry, dead-letter, and held states. Fencing tokens stop stale workers from finishing a job, and failed or dead-lettered runs can be replayed with a reason.
 - Usage limits check monthly worker-seconds, concurrency, and spend caps before work is dispatched.
 - If a worker dies while a started webhook is in flight, the run is held and an action asks a person whether it was delivered. Marking it applied completes the run. Marking it absent makes the run safe to replay.
 - Workers send logs through the API, and run detail shows attempts, logs, events, and actions.
@@ -47,7 +47,7 @@ The console runs at `http://localhost:5174` and proxies `/api`, `/healthz`, and 
 
 ### Clerk
 
-Set `CLERK_JWKS_URL` for the API and `VITE_CLERK_PUBLISHABLE_KEY` for the console. The API reads `org_id` and `org_role` from the default Clerk session token. Add these claims to the default session token in Clerk (not only a named template, because the console calls `getToken()` without a template name):
+Set `CLERK_JWKS_URL` in the root `.env` for the API, and put `VITE_CLERK_PUBLISHABLE_KEY` in `apps/console/.env.local` for the console. The API reads `org_id` and `org_role` from the default Clerk session token. Add these claims to the default session token in Clerk (not only a named template, because the console calls `getToken()` without a template name):
 
 ```json
 {

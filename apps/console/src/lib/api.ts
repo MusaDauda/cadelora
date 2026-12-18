@@ -1,5 +1,5 @@
 export type Job = {
-  id: string; orgId: string; queueId: string; task: string; status: string
+  id: string; orgId: string; queueId: string; task: string; payload?: unknown; status: string
   attemptCount: number; maxAttempts: number; createdAt: string; updatedAt: string
 }
 export type Attempt = {

@@ -446,6 +446,37 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
 	}
 
+	// Replay is operator-only and org-scoped.
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(`{"queueId":"`+queueA+`","task":"echo"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create run for replay status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var runResp struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &runResp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.jobs SET status='failed' WHERE job_id=$1::uuid`, runResp.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+runResp.ID+"/replay", strings.NewReader(`{"reason":"fixed upstream"}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"ready"`) {
+		t.Fatalf("operator replay status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+runResp.ID+"/replay", strings.NewReader(`{"reason":"developer attempt"}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer replay status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+jobB+"/replay", strings.NewReader(`{"reason":"cross org attempt"}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org replay status = %d, want 404", rec.Code)
+	}
+
 	// A Clerk org id is mapped to an internal workspace with a default queue.
 	clerkSrv := NewWithAuth(cfg, store, orgAuth{orgID: "org_clerk_new", role: "admin"}).Handler()
 	rec = httptest.NewRecorder()
