@@ -38,7 +38,8 @@ const queueSummaryQuery = `
 SELECT q.queue_id::text, q.name, q.paused, q.created_at,
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'ready'),
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'leased'),
-  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'running'),
+  (SELECT count(*) FROM cadelora.attempts a JOIN cadelora.jobs j ON j.job_id = a.job_id
+     WHERE j.queue_id = q.queue_id AND a.status = 'running'),
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'retry_wait'),
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'succeeded'),
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'failed'),
@@ -98,12 +99,12 @@ func (s *Store) ListWorkers(ctx context.Context, orgID string) ([]WorkerSummary,
 		  count(*),
 		  count(*) FILTER (WHERE a.status = 'succeeded'),
 		  count(*) FILTER (WHERE a.status = 'failed'),
-		  max(COALESCE(a.finished_at, a.lease_expires_at, a.created_at))
+		  max(COALESCE(a.finished_at, a.started_at, a.created_at))
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE j.org_id = $1::uuid AND a.worker_id IS NOT NULL AND a.worker_id <> ''
 		GROUP BY a.worker_id
-		ORDER BY max(COALESCE(a.finished_at, a.lease_expires_at, a.created_at)) DESC
+		ORDER BY max(COALESCE(a.finished_at, a.started_at, a.created_at)) DESC
 		LIMIT 200`, orgID)
 	if err != nil {
 		return nil, err

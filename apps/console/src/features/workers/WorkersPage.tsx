@@ -8,6 +8,7 @@ export function WorkersPage() {
   const [workers, setWorkers] = useState<WorkerSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -20,6 +21,7 @@ export function WorkersPage() {
       setError(e instanceof Error ? e.message : 'Could not load workers.')
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }
 
@@ -30,11 +32,10 @@ export function WorkersPage() {
       <PageHeader title="Workers" subtitle="Worker leases and attempt history across your queues.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
-      {error && <div className="callout error">{error}</div>}
+      {error && <div className="callout error" role="alert">{error}</div>}
       <div className="card">
-        {loading ? <div className="empty">Loading workers…</div>
-          : error ? null
-          : workers.length === 0 ? <div className="empty">No workers have claimed work yet.</div>
+        {loading && !loaded ? <div className="empty">Loading workers…</div>
+          : workers.length === 0 ? (error ? null : <div className="empty">No workers have claimed work yet.</div>)
           : (
             <table>
               <thead><tr><th>Worker</th><th>Status</th><th>Active leases</th><th>Running</th><th>Attempts</th><th>Succeeded</th><th>Failed</th><th>Last seen</th></tr></thead>

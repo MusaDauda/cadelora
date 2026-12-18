@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/MusaDauda/cadelora-/internal/auth"
@@ -80,6 +81,9 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.jobs (job_id,org_id,queue_id,task,status) VALUES ($1::uuid,$2::uuid,$3::uuid,'task_b','ready')`, jobB, orgB, queueB); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.attempts (attempt_id,job_id,attempt_no,status,worker_id,fencing_token) VALUES ($1::uuid,$2::uuid,1,'succeeded','worker-b',1)`, uuid.NewString(), jobB); err != nil {
+		t.Fatal(err)
+	}
 	srv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA}).Handler()
 
 	for _, path := range []string{
@@ -113,5 +117,26 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workers", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("workers status = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); strings.Contains(body, "worker-b") {
+		t.Fatalf("workers response leaked other org: %s", body)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/queues", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queues status = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); strings.Contains(body, `"qb"`) || strings.Contains(body, queueB) {
+		t.Fatalf("queues response leaked other org: %s", body)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/not-a-uuid/pause", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid queue pause status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("own queue pause status = %d, want 200", rec.Code)
 	}
 }

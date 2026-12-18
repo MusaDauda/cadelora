@@ -40,13 +40,17 @@ func TestSleepHonoursContextAndLimits(t *testing.T) {
 func TestWebhookDeliver(t *testing.T) {
 	var gotHeaders http.Header
 	var gotBody string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHeaders = r.Header.Clone()
 		b, _ := io.ReadAll(r.Body)
 		gotBody = string(b)
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
+
+	prev := webhookClient
+	webhookClient = srv.Client()
+	defer func() { webhookClient = prev }()
 
 	reg := NewRegistry()
 	payload, _ := json.Marshal(map[string]any{"url": srv.URL, "body": map[string]any{"order": 42}})
@@ -61,13 +65,49 @@ func TestWebhookDeliver(t *testing.T) {
 		t.Fatalf("body = %q", gotBody)
 	}
 
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	bad := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nope", http.StatusBadGateway)
 	}))
 	defer bad.Close()
+	webhookClient = bad.Client()
 	payload, _ = json.Marshal(map[string]any{"url": bad.URL})
 	err := reg.Dispatch(context.Background(), Job{Task: "webhook.deliver", Payload: payload})
 	if ErrorClass(err) != "webhook_failed" {
 		t.Fatalf("bad webhook err = %v class=%q", err, ErrorClass(err))
+	}
+}
+
+func TestWebhookRejectsUnsafeTargets(t *testing.T) {
+	reg := NewRegistry()
+	for _, raw := range []string{
+		"http://example.com/hook",
+		"https://127.0.0.1/hook",
+		"https://169.254.169.254/latest/meta-data/",
+		"https://[::1]/hook",
+		"https://localhost/hook",
+		"https://user:pass@example.com/hook",
+		"file:///etc/passwd",
+	} {
+		payload, _ := json.Marshal(map[string]any{"url": raw})
+		err := reg.Dispatch(context.Background(), Job{Task: "webhook.deliver", Payload: payload})
+		if ErrorClass(err) != "invalid_payload" && ErrorClass(err) != "webhook_blocked" {
+			t.Fatalf("url %q err = %v class=%q", raw, err, ErrorClass(err))
+		}
+	}
+}
+
+func TestWebhookDoesNotFollowRedirects(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://169.254.169.254/latest/meta-data/", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	prev := webhookClient
+	webhookClient = srv.Client()
+	defer func() { webhookClient = prev }()
+
+	payload, _ := json.Marshal(map[string]any{"url": srv.URL})
+	err := NewRegistry().Dispatch(context.Background(), Job{Task: "webhook.deliver", Payload: payload})
+	if ErrorClass(err) != "webhook_failed" {
+		t.Fatalf("redirect err = %v class=%q", err, ErrorClass(err))
 	}
 }

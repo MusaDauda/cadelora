@@ -9,6 +9,7 @@ export function QueuesPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [loaded, setLoaded] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -21,6 +22,7 @@ export function QueuesPage() {
       setError(e instanceof Error ? e.message : 'Could not load queues.')
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }
 
@@ -46,11 +48,10 @@ export function QueuesPage() {
       <PageHeader title="Queues" subtitle="Pause a queue to stop new work from being claimed while runs finish.">
         <button className="btn" onClick={() => void load()}>Refresh</button>
       </PageHeader>
-      {error && <div className="callout error">{error}</div>}
+      {error && <div className="callout error" role="alert">{error}</div>}
       <div className="card">
-        {loading ? <div className="empty">Loading queues…</div>
-          : error ? null
-          : queues.length === 0 ? <div className="empty">No queues yet.</div>
+        {loading && !loaded ? <div className="empty">Loading queues…</div>
+          : queues.length === 0 ? (error ? null : <div className="empty">No queues yet.</div>)
           : (
             <table>
               <thead><tr><th>Queue</th><th>Status</th><th>Ready</th><th>Running</th><th>Succeeded</th><th>Failed</th><th>Dead lettered</th><th>Needs a check</th><th></th></tr></thead>
@@ -60,12 +61,12 @@ export function QueuesPage() {
                     <td>{q.name}</td>
                     <td>{q.paused ? <span className="chip retry">paused</span> : <span className="chip succeeded">active</span>}</td>
                     <td>{q.ready + q.retryWait}</td>
-                    <td>{q.leased + q.running}</td>
+                    <td>{q.running}</td>
                     <td>{q.succeeded}</td>
                     <td>{q.failed}</td>
                     <td>{q.deadLettered}</td>
                     <td>{q.pendingActions}</td>
-                    <td><button className="btn" disabled={busy === q.id} onClick={() => void toggle(q)}>{q.paused ? 'Resume' : 'Pause'}</button></td>
+                    <td><button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button></td>
                   </tr>
                 ))}
               </tbody>
