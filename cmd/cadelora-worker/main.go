@@ -16,14 +16,16 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/worker"
 )
 
 type work struct {
-	AttemptID    string `json:"attemptId"`
-	JobID        string `json:"jobId"`
-	AttemptNo    int    `json:"attemptNo"`
-	FencingToken int64  `json:"fencingToken"`
-	Task         string `json:"task"`
+	AttemptID    string          `json:"attemptId"`
+	JobID        string          `json:"jobId"`
+	AttemptNo    int             `json:"attemptNo"`
+	FencingToken int64           `json:"fencingToken"`
+	Task         string          `json:"task"`
+	Payload      json.RawMessage `json:"payload"`
 }
 
 func main() {
@@ -39,6 +41,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 20 * time.Second}
+	registry := worker.NewRegistry()
 	log.Printf("cadelora-worker %s started for queue %s", workerID, cfg.WorkerQueueID)
 	for ctx.Err() == nil {
 		w, err := claim(ctx, client, cfg, workerID)
@@ -76,16 +79,30 @@ func main() {
 				}
 			}
 		}()
-		// Execute the task. Handlers will grow behind a registry in the next increment.
 		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
-		time.Sleep(200 * time.Millisecond)
+		runErr := registry.Dispatch(ctx, worker.Job{
+			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
+			FencingToken: w.FencingToken, Task: w.Task, Payload: w.Payload,
+		})
 		close(hbDone)
 		hbWG.Wait()
-		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", map[string]any{
-			"fencingToken": w.FencingToken, "succeeded": true,
-		}); err != nil {
+
+		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		payload := map[string]any{"fencingToken": w.FencingToken, "succeeded": runErr == nil}
+		if runErr != nil {
+			class := worker.ErrorClass(runErr)
+			msg := runErr.Error()
+			if len(msg) > 1000 {
+				msg = msg[:1000]
+			}
+			payload["errorClass"] = class
+			payload["errorMessage"] = msg
+			log.Printf("handler %s failed (%s): %v", w.Task, class, runErr)
+		}
+		if err := post(completeCtx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", payload); err != nil {
 			log.Printf("complete %s: %v", w.JobID, err)
 		}
+		cancel()
 	}
 }
 

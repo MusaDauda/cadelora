@@ -104,4 +104,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 			t.Fatalf("%s invalid uuid status = %d, want 400", path, rec.Code)
 		}
 	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueB+"/pause", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org queue pause status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workers", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("workers status = %d, want 200", rec.Code)
+	}
 }

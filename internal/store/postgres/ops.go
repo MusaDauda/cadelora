@@ -1,0 +1,126 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type QueueSummary struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Paused         bool      `json:"paused"`
+	Ready          int       `json:"ready"`
+	Leased         int       `json:"leased"`
+	Running        int       `json:"running"`
+	RetryWait      int       `json:"retryWait"`
+	Succeeded      int       `json:"succeeded"`
+	Failed         int       `json:"failed"`
+	DeadLettered   int       `json:"deadLettered"`
+	PendingActions int       `json:"pendingActions"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type WorkerSummary struct {
+	ID            string     `json:"id"`
+	Status        string     `json:"status"`
+	ActiveLeases  int        `json:"activeLeases"`
+	Running       int        `json:"running"`
+	TotalAttempts int        `json:"totalAttempts"`
+	Succeeded     int        `json:"succeeded"`
+	Failed        int        `json:"failed"`
+	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty"`
+}
+
+const queueSummaryQuery = `
+SELECT q.queue_id::text, q.name, q.paused, q.created_at,
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'ready'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'leased'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'running'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'retry_wait'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'succeeded'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'failed'),
+  (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'dead_lettered'),
+  (SELECT count(*) FROM cadelora.actions a JOIN cadelora.jobs j ON j.job_id = a.job_id
+     WHERE j.queue_id = q.queue_id AND a.status = 'pending')
+FROM cadelora.queues q
+WHERE q.org_id = $1::uuid`
+
+func scanQueue(row pgx.Row) (*QueueSummary, error) {
+	var q QueueSummary
+	err := row.Scan(&q.ID, &q.Name, &q.Paused, &q.CreatedAt, &q.Ready, &q.Leased, &q.Running,
+		&q.RetryWait, &q.Succeeded, &q.Failed, &q.DeadLettered, &q.PendingActions)
+	if err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+func (s *Store) ListQueues(ctx context.Context, orgID string) ([]QueueSummary, error) {
+	rows, err := s.Pool.Query(ctx, queueSummaryQuery+` ORDER BY q.name`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []QueueSummary{}
+	for rows.Next() {
+		q, err := scanQueue(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *q)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetQueuePaused(ctx context.Context, orgID, queueID string, paused bool) (*QueueSummary, error) {
+	tag, err := s.Pool.Exec(ctx, `UPDATE cadelora.queues SET paused=$3 WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID, paused)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	q, err := scanQueue(s.Pool.QueryRow(ctx, queueSummaryQuery+` AND q.queue_id = $2::uuid`, orgID, queueID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return q, err
+}
+
+func (s *Store) ListWorkers(ctx context.Context, orgID string) ([]WorkerSummary, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT a.worker_id,
+		  count(*) FILTER (WHERE a.status IN ('leased','running') AND a.lease_expires_at > now()),
+		  count(*) FILTER (WHERE a.status = 'running'),
+		  count(*),
+		  count(*) FILTER (WHERE a.status = 'succeeded'),
+		  count(*) FILTER (WHERE a.status = 'failed'),
+		  max(COALESCE(a.finished_at, a.lease_expires_at, a.created_at))
+		FROM cadelora.attempts a
+		JOIN cadelora.jobs j ON j.job_id = a.job_id
+		WHERE j.org_id = $1::uuid AND a.worker_id IS NOT NULL AND a.worker_id <> ''
+		GROUP BY a.worker_id
+		ORDER BY max(COALESCE(a.finished_at, a.lease_expires_at, a.created_at)) DESC
+		LIMIT 200`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WorkerSummary{}
+	for rows.Next() {
+		var w WorkerSummary
+		if err := rows.Scan(&w.ID, &w.ActiveLeases, &w.Running, &w.TotalAttempts, &w.Succeeded, &w.Failed, &w.LastSeenAt); err != nil {
+			return nil, err
+		}
+		if w.ActiveLeases > 0 {
+			w.Status = "active"
+		} else {
+			w.Status = "idle"
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}

@@ -4,6 +4,8 @@ import { Shell } from './components/Shell'
 import { RunsPage } from './features/runs/RunsPage'
 import { RunDetailPage } from './features/runs/RunDetailPage'
 import { ActionsPage } from './features/actions/ActionsPage'
+import { QueuesPage } from './features/queues/QueuesPage'
+import { WorkersPage } from './features/workers/WorkersPage'
 
 function Placeholder({ title }: { title: string }) {
   return <><h1>{title}</h1><p className="sub">This surface is being wired to the Cadelora control plane.</p><div className="card"><div className="empty">Coming online.</div></div></>
@@ -21,8 +23,8 @@ export default function App() {
             <Route path="/actions" element={<ActionsPage />} />
             <Route path="/schedules" element={<Placeholder title="Schedules" />} />
             <Route path="/batches" element={<Placeholder title="Batches" />} />
-            <Route path="/queues" element={<Placeholder title="Queues" />} />
-            <Route path="/workers" element={<Placeholder title="Workers" />} />
+            <Route path="/queues" element={<QueuesPage />} />
+            <Route path="/workers" element={<WorkersPage />} />
             <Route path="/sandboxes" element={<Placeholder title="Sandboxes" />} />
             <Route path="/usage-billing" element={<Placeholder title="Usage & billing" />} />
             <Route path="/settings" element={<Placeholder title="Settings" />} />

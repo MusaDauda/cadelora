@@ -42,3 +42,14 @@ function extractError(err: unknown): string {
   if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message)
   return 'Request failed'
 }
+
+export type QueueSummary = {
+  id: string; name: string; paused: boolean
+  ready: number; leased: number; running: number; retryWait: number
+  succeeded: number; failed: number; deadLettered: number; pendingActions: number
+  createdAt: string
+}
+export type WorkerSummary = {
+  id: string; status: string; activeLeases: number; running: number
+  totalAttempts: number; succeeded: number; failed: number; lastSeenAt?: string
+}

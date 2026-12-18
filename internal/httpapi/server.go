@@ -86,6 +86,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
+	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
+	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
+	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
+	s.mux.HandleFunc("GET /api/v1/workers", s.listWorkers)
 	s.mux.HandleFunc("GET /api/v1/actions", s.listActions)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
@@ -248,6 +252,53 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, job)
+}
+
+func (s *Server) listQueues(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	queues, err := s.store.ListQueues(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"queues": queues})
+}
+
+func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused bool) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid queue id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	q, err := s.store.SetQueuePaused(r.Context(), p.OrgID, id, paused)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"queue": q})
+}
+
+func (s *Server) pauseQueue(w http.ResponseWriter, r *http.Request) {
+	s.setQueuePaused(w, r, true)
+}
+
+func (s *Server) resumeQueue(w http.ResponseWriter, r *http.Request) {
+	s.setQueuePaused(w, r, false)
+}
+
+func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	workers, err := s.store.ListWorkers(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"workers": workers})
 }
 
 func (s *Server) listActions(w http.ResponseWriter, r *http.Request) {
