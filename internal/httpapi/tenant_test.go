@@ -20,7 +20,6 @@ import (
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func stripeSignature(payload []byte, secret string, ts int64) string {
@@ -49,7 +48,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := postgres.OpenPool(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}

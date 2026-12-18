@@ -17,12 +17,8 @@ type Store struct {
 }
 
 func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := OpenPool(ctx, url)
 	if err != nil {
-		return nil, err
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
 		return nil, err
 	}
 	return &Store{Pool: pool, Budget: billing.New(pool)}, nil

@@ -21,7 +21,7 @@ func testStore(t *testing.T) *Store {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := OpenPool(ctx, url)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

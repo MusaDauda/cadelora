@@ -77,6 +77,7 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_TEAM` enable billing.
 - `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes.
+- Hosted Postgres providers that require direct TLS (for example Archil) can use `?sslnegotiation=direct&sslmode=verify-full` in `DATABASE_URL`; Cadelora handles that TLS mode.
 - `CADELORA_CONSOLE_ORIGIN` is the allowed console origin for CORS and Stripe redirects.
 
 ## Tests

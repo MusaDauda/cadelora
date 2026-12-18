@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/MusaDauda/cadelora-/internal/config"
-	"github.com/jackc/pgx/v5"
+	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 )
 
 func main() {
@@ -20,7 +20,7 @@ func main() {
 	}
 	cfg := config.Load()
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, cfg.DatabaseURL)
+	conn, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}
