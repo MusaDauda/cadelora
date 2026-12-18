@@ -71,4 +71,12 @@ func TestBatchCreateCancel(t *testing.T) {
 	if len(actions) != 1 || actions[0].Status != "failed" {
 		t.Fatalf("actions = %+v", actions)
 	}
+	var usageEvents int
+	var usageSeconds int64
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(billable_seconds),0) FROM cadelora.usage_events WHERE org_id=$1::uuid AND job_id=$2::uuid`, orgID, a.JobID).Scan(&usageEvents, &usageSeconds); err != nil {
+		t.Fatal(err)
+	}
+	if usageEvents != 1 || usageSeconds < 1 {
+		t.Fatalf("usage events=%d seconds=%d, want 1 event with >=1 second", usageEvents, usageSeconds)
+	}
 }

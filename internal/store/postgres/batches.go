@@ -177,6 +177,37 @@ func (s *Store) CancelBatch(ctx context.Context, orgID, batchID string) (*Batch,
 	}
 	rows.Close()
 	for _, jobID := range jobIDs {
+		attemptRows, err := tx.Query(ctx, `
+			SELECT attempt_id::text,
+			  CASE WHEN started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - started_at))))::bigint END
+			FROM cadelora.attempts
+			WHERE job_id=$1::uuid AND status IN ('leased','running')`, jobID)
+		if err != nil {
+			return nil, err
+		}
+		type activeAttempt struct {
+			id      string
+			seconds int64
+		}
+		var active []activeAttempt
+		for attemptRows.Next() {
+			var aa activeAttempt
+			if err := attemptRows.Scan(&aa.id, &aa.seconds); err != nil {
+				attemptRows.Close()
+				return nil, err
+			}
+			active = append(active, aa)
+		}
+		if err := attemptRows.Err(); err != nil {
+			attemptRows.Close()
+			return nil, err
+		}
+		attemptRows.Close()
+		for _, aa := range active {
+			if err := s.Budget.RecordUsage(ctx, tx, orgID, jobID, aa.id, "included_allowance", aa.seconds, 0); err != nil {
+				return nil, err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status='cancelled', finished_at=now() WHERE job_id=$1::uuid AND status IN ('leased','running')`, jobID); err != nil {
 			return nil, err
 		}

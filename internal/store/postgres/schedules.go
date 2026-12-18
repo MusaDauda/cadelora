@@ -47,7 +47,7 @@ func (s *Store) CreateSchedule(ctx context.Context, orgID, queueID, name, task, 
 	if err := scheduling.Validate(cron, timezone); err != nil {
 		return nil, err
 	}
-	if len(payload) == 0 {
+	if len(payload) == 0 || string(payload) == "null" {
 		payload = []byte("{}")
 	}
 	var queueExists bool
@@ -154,16 +154,20 @@ func (s *Store) RunDueSchedules(ctx context.Context, now time.Time, limit int) (
 	rows.Close()
 
 	fired := 0
+	var firstErr error
 	for _, id := range ids {
 		ok, err := s.runSchedule(ctx, id, now)
 		if err != nil {
-			return fired, fmt.Errorf("schedule %s: %w", id, err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("schedule %s: %w", id, err)
+			}
+			continue
 		}
 		if ok {
 			fired++
 		}
 	}
-	return fired, nil
+	return fired, firstErr
 }
 
 func (s *Store) runSchedule(ctx context.Context, scheduleID string, now time.Time) (bool, error) {

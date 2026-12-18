@@ -55,8 +55,8 @@ func Parse(expr string) (*Cron, error) {
 	if dow[7] {
 		c.dow[0] = true
 	}
-	c.domStar = fields[2] == "*" || strings.HasPrefix(fields[2], "*/")
-	c.dowStar = fields[4] == "*" || strings.HasPrefix(fields[4], "*/")
+	c.domStar = fields[2] == "*"
+	c.dowStar = fields[4] == "*"
 	return c, nil
 }
 
@@ -108,6 +108,9 @@ func parseField(field string, min, max int, names map[string]int, out []bool) er
 					return fmt.Errorf("value %d out of bounds", v)
 				}
 				start, end = v, v
+				if strings.Contains(part, "/") {
+					end = max
+				}
 			}
 		}
 		for v := start; v <= end; v += step {
@@ -132,28 +135,18 @@ func parseValue(s string, names map[string]int) (int, error) {
 	return v, nil
 }
 
-// Next returns the first matching wall-clock minute strictly after the given instant.
+// Next returns the first matching instant strictly after the given time.
+// Iterating absolute minutes keeps progress monotonic across DST changes:
+// spring-forward gaps are skipped and repeated fall-back minutes are distinct.
 func (c *Cron) Next(after time.Time, loc *time.Location) time.Time {
-	t := after.In(loc).Truncate(time.Minute).Add(time.Minute)
+	t := after.Truncate(time.Minute).Add(time.Minute)
 	limit := t.AddDate(5, 0, 0)
 	for !t.After(limit) {
-		if !c.month[int(t.Month())] {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc)
-			continue
+		local := t.In(loc)
+		if c.month[int(local.Month())] && c.dayMatches(local) && c.hour[local.Hour()] && c.minute[local.Minute()] {
+			return t
 		}
-		if !c.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
-			continue
-		}
-		if !c.hour[t.Hour()] {
-			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc)
-			continue
-		}
-		if !c.minute[t.Minute()] {
-			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute()+1, 0, 0, loc)
-			continue
-		}
-		return t
+		t = t.Add(time.Minute)
 	}
 	return time.Time{}
 }
@@ -173,13 +166,18 @@ func (c *Cron) dayMatches(t time.Time) bool {
 	return domMatch || dowMatch
 }
 
-// Validate checks the expression and IANA timezone.
+// Validate checks the expression, IANA timezone and that an occurrence exists.
 func Validate(expr, timezone string) error {
-	if _, err := Parse(expr); err != nil {
+	c, err := Parse(expr)
+	if err != nil {
 		return err
 	}
-	if _, err := time.LoadLocation(timezone); err != nil {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
 		return fmt.Errorf("invalid timezone %q", timezone)
+	}
+	if c.Next(time.Now().UTC(), loc).IsZero() {
+		return fmt.Errorf("cron expression has no upcoming occurrences")
 	}
 	return nil
 }

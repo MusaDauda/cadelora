@@ -49,4 +49,45 @@ func TestParseRejectsBadExpressions(t *testing.T) {
 	if err := Validate("0 9 * * *", "Not/AZone"); err == nil {
 		t.Fatal("bad timezone accepted")
 	}
+	if err := Validate("0 0 31 2 *", "UTC"); err == nil {
+		t.Fatal("impossible cron accepted")
+	}
+}
+
+func TestCronStepsAndDOMDOW(t *testing.T) {
+	loc, _ := time.LoadLocation("UTC")
+	c, err := Parse("5/10 * * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := c.Next(time.Date(2026, 1, 1, 10, 5, 0, 0, loc), loc)
+	if want := time.Date(2026, 1, 1, 10, 15, 0, 0, loc); !next.Equal(want) {
+		t.Fatalf("step next = %v, want %v", next, want)
+	}
+	c, err = Parse("0 0 */2 * MON")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next = c.Next(time.Date(2025, 12, 31, 23, 0, 0, 0, loc), loc)
+	if want := time.Date(2026, 1, 1, 0, 0, 0, 0, loc); !next.Equal(want) {
+		t.Fatalf("dom/dow next = %v, want %v", next, want)
+	}
+}
+
+func TestCronDSTSpringForward(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := Parse("0 9 * * *")
+	start := time.Date(2026, 3, 8, 0, 0, 0, 0, loc)
+	next := c.Next(start, loc)
+	if next.In(loc).Hour() != 9 || next.In(loc).Day() != 8 {
+		t.Fatalf("9am across DST = %v", next.In(loc))
+	}
+	c, _ = Parse("30 2 * * *")
+	next = c.Next(start, loc)
+	if next.In(loc).Day() != 9 || next.In(loc).Hour() != 2 || next.In(loc).Minute() != 30 {
+		t.Fatalf("skipped 2:30 should land next day, got %v", next.In(loc))
+	}
 }

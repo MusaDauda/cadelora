@@ -172,4 +172,10 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid batch cancel status = %d, want 400", rec.Code)
 	}
+	body := `{"queueId":"` + queueA + `","name":"bad","task":"echo","cron":"0 0 31 2 *","timezone":"UTC"}`
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/schedules", strings.NewReader(body)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("impossible cron create status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
 }
