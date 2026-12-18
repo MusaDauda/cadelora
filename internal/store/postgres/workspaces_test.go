@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"sync"
 	"testing"
 )
 
@@ -27,5 +28,30 @@ func TestEnsureWorkspaceCreatesDefaultQueueAndMember(t *testing.T) {
 	summary, err := s.GetUsageSummary(ctx, orgID)
 	if err != nil || summary.Plan != "pro" {
 		t.Fatalf("summary = %+v err=%v", summary, err)
+	}
+}
+
+func TestEnsureWorkspaceConcurrentFirstRequests(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	const n = 4
+	ids := make([]string, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ids[i], errs[i] = s.EnsureWorkspace(ctx, "org_race_test", "user_race", "race@example.com", "Race", "admin")
+		}(i)
+	}
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		if errs[i] != nil {
+			t.Fatalf("ensure %d: %v", i, errs[i])
+		}
+		if ids[i] != ids[0] {
+			t.Fatalf("org ids differ: %v", ids)
+		}
 	}
 }

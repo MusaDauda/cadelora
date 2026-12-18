@@ -87,6 +87,11 @@ func main() {
 		})
 		close(hbDone)
 		hbWG.Wait()
+		if runErr != nil && ctx.Err() != nil && w.Task == "webhook.deliver" {
+			// Leave the lease to expire so the reaper holds the side effect for a person.
+			log.Printf("shutdown during side-effect %s; leaving lease to expire", w.JobID)
+			return
+		}
 
 		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		payload := map[string]any{"fencingToken": w.FencingToken, "succeeded": runErr == nil}

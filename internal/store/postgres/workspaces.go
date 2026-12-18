@@ -17,6 +17,9 @@ func (s *Store) EnsureWorkspace(ctx context.Context, externalOrgID, userID, emai
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, "clerk-org:"+externalOrgID); err != nil {
+		return "", err
+	}
 
 	var orgID string
 	err = tx.QueryRow(ctx, `SELECT org_id::text FROM cadelora.org_identities WHERE provider='clerk' AND external_id=$1 FOR UPDATE`, externalOrgID).Scan(&orgID)

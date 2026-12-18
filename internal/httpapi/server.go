@@ -562,7 +562,10 @@ func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "artifact not found")
 		return
 	}
-	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id); err != nil {
+	if _, err := s.store.MarkArtifactDeleted(r.Context(), p.OrgID, id); errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "artifact not found")
+		return
+	} else if err != nil {
 		writeInternalError(w, err)
 		return
 	}

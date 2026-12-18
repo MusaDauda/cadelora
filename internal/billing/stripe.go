@@ -202,7 +202,7 @@ func ParseSubscriptionEventWithPrices(evt StripeEvent, pricePro, priceTeam strin
 		}
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "active"}, true
 	case "customer.subscription.updated", "customer.subscription.created":
-		if orgID == "" || subID == "" {
+		if subID == "" || (orgID == "" && customer == "") {
 			return nil, false
 		}
 		status, _ := obj["status"].(string)
@@ -235,7 +235,7 @@ func ParseSubscriptionEventWithPrices(evt StripeEvent, pricePro, priceTeam strin
 		}
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: state, PeriodEnd: periodEnd, CancelAtEnd: cancelPtr}, true
 	case "customer.subscription.deleted":
-		if orgID == "" || subID == "" {
+		if subID == "" || (orgID == "" && customer == "") {
 			return nil, false
 		}
 		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "cancelled"}, true

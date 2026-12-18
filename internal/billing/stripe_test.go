@@ -124,6 +124,13 @@ func TestParseSubscriptionEvents(t *testing.T) {
 	if !ok || u.State != "past_due_grace" || u.CustomerID != "cus_1" || u.SubscriptionID != "sub_1" || u.EventType != "invoice.payment_failed" {
 		t.Fatalf("invoice failed = %+v ok=%v", u, ok)
 	}
+	// A subscription updated without metadata can still resolve by customer id.
+	evtNoMeta := StripeEvent{ID: "evt_meta", Type: "customer.subscription.updated"}
+	evtNoMeta.Data.Object = map[string]any{"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": map[string]any{}}
+	u, ok = ParseSubscriptionEvent(evtNoMeta)
+	if !ok || u.CustomerID != "cus_1" || u.OrgID != "" || u.SubscriptionID != "sub_1" {
+		t.Fatalf("no-metadata update = %+v ok=%v", u, ok)
+	}
 	evt = StripeEvent{ID: "evt_4", Type: "invoice.paid"}
 	evt.Data.Object = map[string]any{"customer": "cus_1", "subscription": "sub_1"}
 	u, ok = ParseSubscriptionEvent(evt)

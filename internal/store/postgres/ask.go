@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -195,7 +196,7 @@ func (s *Store) AppendAttemptLog(ctx context.Context, attemptID string, fencingT
 		level = level[:16]
 	}
 	if len(line) > 2000 {
-		line = line[:2000]
+		line = strings.ToValidUTF8(line[:2000], "")
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		INSERT INTO cadelora.attempt_logs (org_id, job_id, attempt_id, level, line)
