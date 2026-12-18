@@ -23,7 +23,7 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	action, err := s.CreateAction(ctx, job.ID, "refund:"+job.ID, "refund", "$420.00 refund to Acme", []byte(`{"provider":"stripe"}`))
+	action, err := s.CreateAction(ctx, orgID, job.ID, "refund:"+job.ID, "refund", "$420.00 refund to Acme", []byte(`{"provider":"stripe"}`))
 	if err != nil {
 		t.Fatalf("create action: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 		t.Fatalf("action status = %q, want pending", action.Status)
 	}
 
-	resolved, err := s.ResolveAction(ctx, action.ID, "absent", "ada@acme.dev", "Provider confirms no refund was sent")
+	resolved, err := s.ResolveAction(ctx, orgID, action.ID, "absent", "ada@acme.dev", "Provider confirms no refund was sent")
 	if err != nil {
 		t.Fatalf("resolve absent: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 	if j.Status != "ready" {
 		t.Fatalf("job status = %q, want ready after absent", j.Status)
 	}
-	if _, err := s.ResolveAction(ctx, action.ID, "applied", "ada@acme.dev", "second resolution"); !errors.Is(err, ErrInvalidState) {
+	if _, err := s.ResolveAction(ctx, orgID, action.ID, "applied", "ada@acme.dev", "second resolution"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("second resolve err = %v, want ErrInvalidState", err)
 	}
 
@@ -78,11 +78,11 @@ func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admit job2: %v", err)
 	}
-	action2, err := s.CreateAction(ctx, job2.ID, "refund:"+job2.ID, "refund", "$50.00 refund", nil)
+	action2, err := s.CreateAction(ctx, orgID, job2.ID, "refund:"+job2.ID, "refund", "$50.00 refund", nil)
 	if err != nil {
 		t.Fatalf("create action2: %v", err)
 	}
-	if _, err := s.ResolveAction(ctx, action2.ID, "applied", "ada@acme.dev", "Receipt found from provider"); err != nil {
+	if _, err := s.ResolveAction(ctx, orgID, action2.ID, "applied", "ada@acme.dev", "Receipt found from provider"); err != nil {
 		t.Fatalf("resolve applied: %v", err)
 	}
 	j2, err := s.GetJob(ctx, job2.ID)

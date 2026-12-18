@@ -20,6 +20,8 @@ type Config struct {
 	SandboxesEnabled bool
 	ConsoleOrigin    string
 	WorkerToken      string
+	WorkerAPIURL     string
+	WorkerQueueID    string
 }
 
 func Load() Config {
@@ -38,6 +40,8 @@ func Load() Config {
 		SandboxesEnabled: env("SANDBOXES_ENABLED", "true") == "true",
 		ConsoleOrigin:    env("CADELORA_CONSOLE_ORIGIN", "http://localhost:5174"),
 		WorkerToken:      os.Getenv("WORKER_API_TOKEN"),
+		WorkerAPIURL:     env("CADELORA_API_URL", "http://localhost:8090"),
+		WorkerQueueID:    os.Getenv("CADELORA_WORKER_QUEUE_ID"),
 	}
 }
 

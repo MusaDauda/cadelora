@@ -113,11 +113,7 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*C
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			msg := strings.TrimSpace(string(raw))
-			if len(msg) > 512 {
-				msg = msg[:512]
-			}
-			return nil, fmt.Errorf("fireworks: HTTP %d: %s", resp.StatusCode, msg)
+			return nil, fmt.Errorf("fireworks: HTTP %d", resp.StatusCode)
 		}
 		var out ChatResponse
 		if err := json.Unmarshal(raw, &out); err != nil {

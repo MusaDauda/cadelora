@@ -22,3 +22,5 @@ DROP TRIGGER IF EXISTS trg_org_default_entitlement ON cadelora.orgs;
 CREATE TRIGGER trg_org_default_entitlement
 AFTER INSERT ON cadelora.orgs
 FOR EACH ROW EXECUTE FUNCTION cadelora.create_default_entitlement();
+
+INSERT INTO cadelora.org_entitlements (org_id) SELECT org_id FROM cadelora.orgs ON CONFLICT (org_id) DO NOTHING;

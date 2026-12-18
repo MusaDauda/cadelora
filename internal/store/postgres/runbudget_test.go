@@ -92,11 +92,11 @@ func TestReplayReleasesReservationAtConcurrencyOne(t *testing.T) {
 	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	action, err := s.CreateAction(ctx, job.ID, "refund-1", "refund", "refund", []byte(`null`))
+	action, err := s.CreateAction(ctx, orgID, job.ID, "refund-1", "refund", "refund", []byte(`null`))
 	if err != nil {
 		t.Fatalf("create action: %v", err)
 	}
-	if _, err := s.ResolveAction(ctx, action.ID, "absent", "user_1", "no refund sent"); err != nil {
+	if _, err := s.ResolveAction(ctx, orgID, action.ID, "absent", "user_1", "no refund sent"); err != nil {
 		t.Fatalf("resolve absent: %v", err)
 	}
 	a2, err := s.ClaimWork(ctx, queueID, "w-2", time.Minute)

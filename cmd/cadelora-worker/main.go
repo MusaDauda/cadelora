@@ -1,15 +1,122 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
+
+	"github.com/MusaDauda/cadelora-/internal/config"
 )
 
+type work struct {
+	AttemptID    string `json:"attemptId"`
+	JobID        string `json:"jobId"`
+	AttemptNo    int    `json:"attemptNo"`
+	FencingToken int64  `json:"fencingToken"`
+	Task         string `json:"task"`
+}
+
 func main() {
-	log.Println("cadelora-worker started (gRPC-only; no database credentials)")
-	t := time.NewTicker(5 * time.Second)
-	defer t.Stop()
-	for range t.C {
-		// claim and execute jobs through the worker gateway
+	cfg := config.Load()
+	if cfg.WorkerToken == "" || cfg.WorkerQueueID == "" {
+		log.Fatal("WORKER_API_TOKEN and CADELORA_WORKER_QUEUE_ID are required")
+	}
+	workerID := os.Getenv("CADELORA_WORKER_ID")
+	if workerID == "" {
+		host, _ := os.Hostname()
+		workerID = "worker-" + host
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	client := &http.Client{Timeout: 20 * time.Second}
+	log.Printf("cadelora-worker %s started for queue %s", workerID, cfg.WorkerQueueID)
+	for ctx.Err() == nil {
+		w, err := claim(ctx, client, cfg, workerID)
+		if err != nil {
+			log.Printf("claim: %v", err)
+			sleep(ctx, 2*time.Second)
+			continue
+		}
+		if w == nil {
+			sleep(ctx, time.Second)
+			continue
+		}
+		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/start", map[string]any{"fencingToken": w.FencingToken}); err != nil {
+			log.Printf("start %s: %v", w.JobID, err)
+			continue
+		}
+		// Execute the task. Handlers will grow behind a registry in the next increment.
+		log.Printf("executing %s (attempt %d, fence %d)", w.Task, w.AttemptNo, w.FencingToken)
+		time.Sleep(200 * time.Millisecond)
+		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/complete", map[string]any{
+			"fencingToken": w.FencingToken, "succeeded": true,
+		}); err != nil {
+			log.Printf("complete %s: %v", w.JobID, err)
+		}
+	}
+}
+
+func claim(ctx context.Context, client *http.Client, cfg config.Config, workerID string) (*work, error) {
+	body, _ := json.Marshal(map[string]any{"queueId": cfg.WorkerQueueID, "workerId": workerID, "leaseSeconds": 60})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.WorkerAPIURL+"/api/v1/workers/claim", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Worker-Token", cfg.WorkerToken)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, readShort(resp.Body))
+	}
+	var out struct {
+		Work *work `json:"work"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Work, nil
+}
+
+func post(ctx context.Context, client *http.Client, cfg config.Config, path string, payload any) error {
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.WorkerAPIURL+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Worker-Token", cfg.WorkerToken)
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, readShort(resp.Body))
+	}
+	return nil
+}
+
+func readShort(r io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(r, 512))
+	return strings.TrimSpace(string(b))
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
 	}
 }

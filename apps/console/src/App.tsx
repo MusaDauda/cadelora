@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
-import { SignedIn, SignedOut, SignIn, UserButton } from '@clerk/clerk-react'
+import { SignedIn, SignedOut, SignIn, UserButton, useAuth } from '@clerk/clerk-react'
 
 type Job = { id: string; task: string; status: string; attemptCount: number; createdAt: string }
 const nav = ['Runs', 'Actions', 'Schedules', 'Batches', 'Queues', 'Workers', 'Sandboxes', 'Usage & billing', 'Settings']
@@ -34,15 +34,23 @@ function Shell({ children }: { children: React.ReactNode }) {
 function RunsPage() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const { getToken } = useAuth()
   useEffect(() => {
-    fetch('/api/v1/jobs').then((r) => r.json()).then((d) => setJobs(d.jobs ?? [])).catch(() => setJobs([])).finally(() => setLoading(false))
-  }, [])
+    let active = true
+    getToken().then((token) => fetch('/api/v1/jobs', { headers: token ? { Authorization: `Bearer ${token}` } : {} }))
+      .then(async (r) => { if (!r.ok) throw new Error(await r.text()); return r.json() })
+      .then((d) => { if (active) setJobs(d.jobs ?? []) })
+      .catch(() => { if (active) setError('Could not load runs.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [getToken])
   return (
     <>
       <h1>Runs</h1>
       <p className="sub">Every task execution across your workspace, in trigger order.</p>
       <div className="card">
-        {loading ? <div className="empty">Loading runs…</div> : jobs.length === 0 ? <div className="empty">No runs yet. Create a run through the API to get started.</div> : (
+        {loading ? <div className="empty">Loading runs…</div> : error ? <div className="empty">{error}</div> : jobs.length === 0 ? <div className="empty">No runs yet. Create a run through the API to get started.</div> : (
           <table>
             <thead><tr><th>Run</th><th>Task</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
             <tbody>

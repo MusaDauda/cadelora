@@ -277,7 +277,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	var usedSeconds int64
 	err = tx.QueryRow(ctx, `
 		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status,
-		       COALESCE(GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint, 0)
+		       CASE WHEN a.started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint END
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.attempt_id = $1::uuid
@@ -411,6 +411,9 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 			nextStatus = "failed"
 		}
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status=$2, updated_at=now() WHERE job_id=$1::uuid`, e.jobID, nextStatus); err != nil {
+			return 0, err
+		}
+		if err := s.Budget.RecordUsage(ctx, tx, e.orgID, e.jobID, e.attemptID, "system_error_free", 0, 0); err != nil {
 			return 0, err
 		}
 		if err := s.Budget.ReleaseForJob(ctx, tx, e.orgID, e.jobID); err != nil {

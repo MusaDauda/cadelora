@@ -80,9 +80,15 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 		}
 		messages = append(messages, fireworks.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
 		limitReached := false
-		for _, call := range msg.ToolCalls {
+		for idx, call := range msg.ToolCalls {
 			if toolCalls >= s.MaxTools {
 				limitReached = true
+				payload, _ := json.Marshal(map[string]string{"error": "tool budget reached for this question"})
+				for _, remaining := range msg.ToolCalls[idx:] {
+					messages = append(messages, fireworks.Message{
+						Role: "tool", ToolCallID: remaining.ID, Name: remaining.Function.Name, Content: string(payload),
+					})
+				}
 				break
 			}
 			toolCalls++

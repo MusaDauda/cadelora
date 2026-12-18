@@ -109,7 +109,8 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid job id")
 		return
 	}
-	job, err := s.store.GetJob(r.Context(), id)
+	p, _ := auth.FromContext(r.Context())
+	job, err := s.store.GetJobForOrg(r.Context(), id, p.OrgID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -163,6 +164,10 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 402, "RUN_BUDGET_NOT_CONFIGURED", "This workspace has no active plan yet.")
 		return
 	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -205,7 +210,8 @@ func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	action, err := s.store.CreateAction(r.Context(), r.PathValue("id"), req.ActionKey, req.Kind, req.Summary, req.Evidence)
+	p, _ := auth.FromContext(r.Context())
+	action, err := s.store.CreateAction(r.Context(), p.OrgID, r.PathValue("id"), req.ActionKey, req.Kind, req.Summary, req.Evidence)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "job not found")
 		return
@@ -238,9 +244,9 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.FromContext(r.Context())
-	action, err := s.store.ResolveAction(r.Context(), r.PathValue("id"), req.Resolution, p.UserID, req.Reason)
+	action, err := s.store.ResolveAction(r.Context(), p.OrgID, r.PathValue("id"), req.Resolution, p.UserID, req.Reason)
 	if errors.Is(err, postgres.ErrInvalidState) {
-		writeErrorCode(w, 409, "ACTION_ALREADY_RESOLVED", "This action has already been resolved.")
+		writeErrorCode(w, 409, "ACTION_NOT_RESOLVABLE", "This action cannot be resolved in its current state.")
 		return
 	}
 	if err != nil {
@@ -284,7 +290,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"work": nil})
 		return
 	}
-	if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) {
+	if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
 		writeJSON(w, 200, map[string]any{"work": nil, "reason": err.Error()})
 		return
 	}
