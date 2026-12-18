@@ -140,18 +140,4 @@ func (s *Store) ListActions(ctx context.Context, orgID string) ([]Action, error)
 	return out, rows.Err()
 }
 
-func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, reason string) (*Action, error) {
-	status := "applied"
-	if resolution == "absent" || resolution == "replay" {
-		status = "absent"
-	}
-	var a Action
-	err := s.Pool.QueryRow(ctx, `UPDATE cadelora.actions SET status=$2, resolved_by=$3, resolved_at=now(), evidence = evidence || jsonb_build_object('reason', $4::text) WHERE action_id=$1::uuid RETURNING action_id::text, job_id::text, COALESCE(attempt_id::text,''), action_key, kind, COALESCE(summary,''), status, evidence, COALESCE(resolved_by,''), resolved_at, created_at`, actionID, status, actor, reason).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status, &a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &a, nil
-}
+

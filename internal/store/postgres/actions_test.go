@@ -1,0 +1,93 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestUnknownActionResolveReplayAndApplied(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+
+	job, err := s.AdmitJob(ctx, orgID, queueID, "send_refund", []byte(`{"amount":420}`), "act-1")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	action, err := s.CreateAction(ctx, job.ID, "refund:"+job.ID, "refund", "$420.00 refund to Acme", []byte(`{"provider":"stripe"}`))
+	if err != nil {
+		t.Fatalf("create action: %v", err)
+	}
+	if action.Status != "pending" {
+		t.Fatalf("action status = %q, want pending", action.Status)
+	}
+
+	resolved, err := s.ResolveAction(ctx, action.ID, "absent", "ada@acme.dev", "Provider confirms no refund was sent")
+	if err != nil {
+		t.Fatalf("resolve absent: %v", err)
+	}
+	if resolved.Status != "absent" || resolved.ResolvedBy != "ada@acme.dev" {
+		t.Fatalf("unexpected resolution: %+v", resolved)
+	}
+	j, err := s.GetJob(ctx, job.ID)
+	if err != nil || j == nil {
+		t.Fatalf("get job: %v", err)
+	}
+	if j.Status != "ready" {
+		t.Fatalf("job status = %q, want ready after absent", j.Status)
+	}
+	if _, err := s.ResolveAction(ctx, action.ID, "applied", "ada@acme.dev", "second resolution"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("second resolve err = %v, want ErrInvalidState", err)
+	}
+
+	a2, err := s.ClaimWork(ctx, queueID, "w-2", time.Minute)
+	if err != nil {
+		t.Fatalf("re-claim: %v", err)
+	}
+	if a2.AttemptNo != 2 || a2.FencingToken <= a.FencingToken {
+		t.Fatalf("replay attempt not fenced forward: %+v", a2)
+	}
+	if err := s.StartAttempt(ctx, a2.AttemptID, a2.FencingToken); err != nil {
+		t.Fatalf("start replay: %v", err)
+	}
+	if _, err := s.CompleteAttempt(ctx, a2.AttemptID, a2.FencingToken, true, "", ""); err != nil {
+		t.Fatalf("complete replay: %v", err)
+	}
+
+	// Confirm-applied path completes the job without running it again.
+	job2, err := s.AdmitJob(ctx, orgID, queueID, "send_refund", []byte(`{"amount":50}`), "act-2")
+	if err != nil {
+		t.Fatalf("admit job2: %v", err)
+	}
+	action2, err := s.CreateAction(ctx, job2.ID, "refund:"+job2.ID, "refund", "$50.00 refund", nil)
+	if err != nil {
+		t.Fatalf("create action2: %v", err)
+	}
+	if _, err := s.ResolveAction(ctx, action2.ID, "applied", "ada@acme.dev", "Receipt found from provider"); err != nil {
+		t.Fatalf("resolve applied: %v", err)
+	}
+	j2, err := s.GetJob(ctx, job2.ID)
+	if err != nil || j2 == nil {
+		t.Fatalf("get job2: %v", err)
+	}
+	if j2.Status != "succeeded" {
+		t.Fatalf("job2 status = %q, want succeeded after applied", j2.Status)
+	}
+
+	var auditCount int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id = $1::uuid AND action = 'action.resolved'`, orgID).Scan(&auditCount); err != nil {
+		t.Fatalf("audit count: %v", err)
+	}
+	if auditCount != 2 {
+		t.Fatalf("audit count = %d, want 2", auditCount)
+	}
+}

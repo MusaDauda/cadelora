@@ -43,6 +43,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/jobs", s.createJob)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}", s.getJob)
 	s.mux.HandleFunc("GET /api/v1/actions", s.listActions)
+	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/workers/claim", s.claimWork)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/start", s.startAttempt)
@@ -120,6 +121,33 @@ func (s *Server) listActions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"actions": actions})
 }
 
+func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ActionKey string          `json:"actionKey"`
+		Kind      string          `json:"kind"`
+		Summary   string          `json:"summary"`
+		Evidence  json.RawMessage `json:"evidence"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "invalid json")
+		return
+	}
+	if req.ActionKey == "" || req.Kind == "" {
+		writeError(w, 400, "actionKey and kind are required")
+		return
+	}
+	action, err := s.store.CreateAction(r.Context(), r.PathValue("id"), req.ActionKey, req.Kind, req.Summary, req.Evidence)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "job not found")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 201, action)
+}
+
 func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Resolution string `json:"resolution"`
@@ -139,6 +167,10 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action, err := s.store.ResolveAction(r.Context(), r.PathValue("id"), req.Resolution, req.Actor, req.Reason)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 409, "ACTION_ALREADY_RESOLVED", "This action has already been resolved.")
+		return
+	}
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
