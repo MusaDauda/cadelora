@@ -1,4 +1,4 @@
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
 
 export function useRole() {
   const auth = useAuth() as ReturnType<typeof useAuth> & { orgRole?: string }

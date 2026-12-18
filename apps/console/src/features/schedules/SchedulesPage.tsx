@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary, type Schedule } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
 import { useRole } from '../../lib/role'

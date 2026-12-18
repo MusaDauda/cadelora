@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { useRole } from '../../lib/role'

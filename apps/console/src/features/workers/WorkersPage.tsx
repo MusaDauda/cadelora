@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useAuth } from '@clerk/clerk-react'
+import { useAuth } from '@clerk/react'
 import { apiFetch, type WorkerSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
 

@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { UserButton, useOrganization } from '@clerk/clerk-react'
+import { UserButton, useOrganization } from '@clerk/react'
 
 const nav = [
   { label: 'Runs', path: '/' },

@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { SignedIn, SignedOut, SignIn } from '@clerk/clerk-react'
+import { Show, SignIn } from '@clerk/react'
 import { Shell } from './components/Shell'
 import { RunsPage } from './features/runs/RunsPage'
 import { RunDetailPage } from './features/runs/RunDetailPage'
@@ -15,8 +15,8 @@ import { SettingsPage } from './features/settings/SettingsPage'
 export default function App() {
   return (
     <>
-      <SignedOut><div className="auth-screen"><SignIn /></div></SignedOut>
-      <SignedIn>
+      <Show when="signed-out"><div className="auth-screen"><SignIn /></div></Show>
+      <Show when="signed-in">
         <Routes>
           <Route element={<Shell />}>
             <Route path="/" element={<RunsPage />} />
@@ -32,7 +32,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
-      </SignedIn>
+      </Show>
     </>
   )
 }
