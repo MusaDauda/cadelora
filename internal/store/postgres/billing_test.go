@@ -75,6 +75,21 @@ func TestApplySubscriptionAndEntitlements(t *testing.T) {
 	if b.SubscriptionID != "sub_1" || b.Status != "cancelled" {
 		t.Fatalf("stale subscription changed billing: %+v", b)
 	}
+	// A delayed update for the same cancelled subscription must not reactivate it.
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.updated", CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "team", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.Status != "cancelled" {
+		t.Fatalf("same-subscription update reactivated cancelled billing: %+v", b)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "invoice.payment_failed", CustomerID: "cus_1", SubscriptionID: "sub_1", State: "past_due_grace"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.Status != "cancelled" {
+		t.Fatalf("late invoice failure changed cancelled billing: %+v", b)
+	}
 	// A fresh checkout after cancellation may attach a new subscription.
 	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "checkout.session.completed", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_2", Plan: "pro", State: "active"}); err != nil {
 		t.Fatal(err)
@@ -82,6 +97,14 @@ func TestApplySubscriptionAndEntitlements(t *testing.T) {
 	b, _ = s.GetBilling(ctx, orgID)
 	if b.SubscriptionID != "sub_2" || b.Status != "active" || b.Plan != "pro" {
 		t.Fatalf("new checkout billing = %+v", b)
+	}
+	// A delayed checkout for the old subscription must not replace the active one.
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "checkout.session.completed", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_stale", Plan: "team", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.SubscriptionID != "sub_2" || b.Plan != "pro" {
+		t.Fatalf("stale checkout changed billing: %+v", b)
 	}
 	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{OrgID: "00000000-0000-0000-0000-000000000000", State: "active"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown org err = %v", err)

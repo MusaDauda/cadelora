@@ -90,7 +90,16 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 	if u.EventType != "checkout.session.completed" && current.SubscriptionID != "" && u.SubscriptionID != "" && u.SubscriptionID != current.SubscriptionID {
 		return nil
 	}
-	if (u.EventType == "invoice.paid" || u.EventType == "invoice.payment_failed") && (current.Status == "cancelled" || u.SubscriptionID == "") {
+	// A cancelled workspace stays cancelled until a fresh checkout completes.
+	if u.EventType != "checkout.session.completed" && current.Status == "cancelled" {
+		return nil
+	}
+	if (u.EventType == "invoice.paid" || u.EventType == "invoice.payment_failed") && u.SubscriptionID == "" {
+		return nil
+	}
+	// Ignore a delayed checkout session for an older subscription while one is active.
+	if u.EventType == "checkout.session.completed" && current.SubscriptionID != "" && u.SubscriptionID != "" &&
+		u.SubscriptionID != current.SubscriptionID && (current.Status == "active" || current.Status == "past_due_grace") {
 		return nil
 	}
 	if u.CustomerID != "" {
