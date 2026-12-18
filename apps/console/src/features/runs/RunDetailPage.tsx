@@ -111,6 +111,8 @@ export function RunDetailPage() {
       })
       setChat([...next, { role: 'assistant', content: data.answer }])
     } catch (e) {
+      setChat(chat)
+      setQuestion(q)
       setAskError(e instanceof Error ? e.message : 'Could not get an answer.')
     } finally {
       setAsking(false)
@@ -247,7 +249,7 @@ export function RunDetailPage() {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       void ask()
                     }

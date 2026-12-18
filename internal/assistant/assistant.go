@@ -80,7 +80,10 @@ func (s *Service) Ask(ctx context.Context, runID, question string, history ...Ch
 			continue
 		}
 		if len(content) > 4000 {
-			content = content[:4000]
+			runes := []rune(content)
+			if len(runes) > 4000 {
+				content = string(runes[:4000])
+			}
 		}
 		messages = append(messages, fireworks.Message{Role: h.Role, Content: content})
 	}

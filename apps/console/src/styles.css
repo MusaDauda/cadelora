@@ -73,11 +73,6 @@ td a:hover { text-decoration: underline; }
 .drawer-head h2 { margin: 0 0 4px; font-size: 16px; }
 .icon-btn { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink2); cursor: pointer; width: 28px; height: 28px; }
 .input { border: 1px solid var(--strong); background: var(--card); border-radius: 7px; padding: 8px 10px; color: var(--ink); font-size: 12px; }
-.ask-input { width: 100%; resize: vertical; }
-.answer { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--sunken); }
-.answer-text { margin: 0 0 8px; line-height: 1.55; white-space: pre-wrap; }
-.tools-used { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.tool-chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 10.5px; color: var(--ink2); font-family: "JetBrains Mono", monospace; }
 .decision { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .decision .input { width: 170px; }
 .auth-screen { display: grid; place-items: center; min-height: 100vh; }
