@@ -364,13 +364,17 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "plan must be pro or team")
 		return
 	}
-	if !s.stripe.Configured() || priceID == "" {
-		writeErrorCode(w, 503, "BILLING_NOT_CONFIGURED", "Billing is not configured for this plan yet.")
-		return
-	}
 	b, err := s.store.GetBilling(r.Context(), p.OrgID)
 	if err != nil {
 		writeInternalError(w, err)
+		return
+	}
+	if b != nil && b.SubscriptionID != "" && b.Status != "cancelled" && b.Status != "inactive" {
+		writeErrorCode(w, 409, "SUBSCRIPTION_ACTIVE", "You already have a subscription. Use the billing portal to change plans.")
+		return
+	}
+	if !s.stripe.Configured() || priceID == "" {
+		writeErrorCode(w, 503, "BILLING_NOT_CONFIGURED", "Billing is not configured for this plan yet.")
 		return
 	}
 	customerID := ""
@@ -381,6 +385,7 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request) {
 	url, err := s.stripe.CreateCheckoutSession(r.Context(), p.OrgID, req.Plan, priceID,
 		base+"/usage-billing?checkout=success", base+"/usage-billing?checkout=cancelled", customerID)
 	if err != nil {
+		log.Printf("stripe checkout failed for org %s: %v", p.OrgID, err)
 		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not start checkout. Please try again.")
 		return
 	}
@@ -409,6 +414,7 @@ func (s *Server) createPortal(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimRight(s.origin, "/")
 	url, err := s.stripe.CreatePortalSession(r.Context(), b.CustomerID, base+"/usage-billing")
 	if err != nil {
+		log.Printf("stripe portal failed for org %s: %v", p.OrgID, err)
 		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not open the billing portal. Please try again.")
 		return
 	}

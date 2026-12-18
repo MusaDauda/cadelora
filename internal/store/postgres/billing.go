@@ -86,6 +86,13 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 		current.Plan = "pro"
 		current.Status = "inactive"
 	}
+	// Ignore late events from an older subscription once a newer one is attached.
+	if u.EventType != "checkout.session.completed" && current.SubscriptionID != "" && u.SubscriptionID != "" && u.SubscriptionID != current.SubscriptionID {
+		return nil
+	}
+	if (u.EventType == "invoice.paid" || u.EventType == "invoice.payment_failed") && (current.Status == "cancelled" || u.SubscriptionID == "") {
+		return nil
+	}
 	if u.CustomerID != "" {
 		current.CustomerID = u.CustomerID
 	}
@@ -101,8 +108,10 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 	if u.PeriodEnd != nil {
 		current.PeriodEnd = u.PeriodEnd
 	}
-	if u.CancelAtEnd {
-		current.CancelAtEnd = true
+	if u.EventType == "checkout.session.completed" {
+		current.CancelAtEnd = false
+	} else if u.CancelAtEnd != nil {
+		current.CancelAtEnd = *u.CancelAtEnd
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO cadelora.org_billing

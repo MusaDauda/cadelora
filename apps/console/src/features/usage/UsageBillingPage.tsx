@@ -110,13 +110,14 @@ export function UsageBillingPage() {
             <div className="plan-grid">
               {plans.map((plan) => {
                 const current = billing?.plan === plan.id && billing?.status === 'active'
+                const hasSubscription = Boolean(billing?.subscriptionId && billing.status !== 'cancelled' && billing.status !== 'inactive')
                 return (
                   <div className="plan" key={plan.id}>
                     <div className="plan-name">{plan.name}</div>
                     <div className="muted">{minutes(plan.includedSeconds)} worker minutes / month</div>
                     <div className="muted">Up to {plan.maxConcurrency} concurrent runs</div>
-                    <button className="btn primary" disabled={!configured || !plan.available || busy === plan.id || current} onClick={() => void startCheckout(plan.id)}>
-                      {current ? 'Current plan' : busy === plan.id ? 'Starting…' : `Choose ${plan.name}`}
+                    <button className="btn primary" disabled={!configured || !plan.available || busy === plan.id || current || hasSubscription} onClick={() => void startCheckout(plan.id)}>
+                      {current ? 'Current plan' : busy === plan.id ? 'Starting…' : hasSubscription ? 'Manage plan above' : `Choose ${plan.name}`}
                     </button>
                   </div>
                 )

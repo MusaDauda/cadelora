@@ -307,6 +307,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"plan":"team"`) {
 		t.Fatalf("usage after webhook = %d %s", rec.Code, rec.Body.String())
 	}
+	// A second checkout is rejected while a subscription is active.
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout", strings.NewReader(`{"plan":"pro"}`)))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("active subscription checkout status = %d, want 409", rec.Code)
+	}
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/billing/webhook", strings.NewReader(event))
 	req.Header.Set("Stripe-Signature", sig)
 	rec = httptest.NewRecorder()

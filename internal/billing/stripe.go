@@ -163,13 +163,14 @@ type StripeEvent struct {
 }
 
 type SubscriptionUpdate struct {
+	EventType      string
 	OrgID          string
 	CustomerID     string
 	SubscriptionID string
 	Plan           string
 	State          string
 	PeriodEnd      *time.Time
-	CancelAtEnd    bool
+	CancelAtEnd    *bool
 }
 
 func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
@@ -198,14 +199,18 @@ func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
 		if plan == "" {
 			plan = "pro"
 		}
-		return &SubscriptionUpdate{OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "active"}, true
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "active"}, true
 	case "customer.subscription.updated", "customer.subscription.created":
 		if orgID == "" || subID == "" {
 			return nil, false
 		}
 		status, _ := obj["status"].(string)
 		state := mapSubscriptionStatus(status)
-		cancelAtEnd, _ := obj["cancel_at_period_end"].(bool)
+		cancelAtEnd, hasCancelAtEnd := obj["cancel_at_period_end"].(bool)
+		var cancelPtr *bool
+		if hasCancelAtEnd {
+			cancelPtr = &cancelAtEnd
+		}
 		var periodEnd *time.Time
 		if v, ok := obj["current_period_end"].(float64); ok && v > 0 {
 			t := time.Unix(int64(v), 0).UTC()
@@ -223,22 +228,24 @@ func ParseSubscriptionEvent(evt StripeEvent) (*SubscriptionUpdate, bool) {
 		if plan == "" {
 			plan = "pro"
 		}
-		return &SubscriptionUpdate{OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: state, PeriodEnd: periodEnd, CancelAtEnd: cancelAtEnd}, true
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: state, PeriodEnd: periodEnd, CancelAtEnd: cancelPtr}, true
 	case "customer.subscription.deleted":
 		if orgID == "" || subID == "" {
 			return nil, false
 		}
-		return &SubscriptionUpdate{OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "cancelled"}, true
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, Plan: plan, State: "cancelled"}, true
 	case "invoice.payment_failed":
+		subID, _ = obj["subscription"].(string)
 		if customer == "" {
 			return nil, false
 		}
-		return &SubscriptionUpdate{OrgID: orgID, CustomerID: customer, State: "past_due_grace"}, true
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, State: "past_due_grace"}, true
 	case "invoice.paid":
+		subID, _ = obj["subscription"].(string)
 		if customer == "" {
 			return nil, false
 		}
-		return &SubscriptionUpdate{OrgID: orgID, CustomerID: customer, State: "active"}, true
+		return &SubscriptionUpdate{EventType: evt.Type, OrgID: orgID, CustomerID: customer, SubscriptionID: subID, State: "active"}, true
 	}
 	return nil, false
 }

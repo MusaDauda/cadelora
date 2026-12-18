@@ -97,8 +97,13 @@ func TestParseSubscriptionEvents(t *testing.T) {
 		"current_period_end": float64(1_800_000_000), "metadata": map[string]any{"org_id": "org_1", "plan": "pro"},
 	}
 	u, ok = ParseSubscriptionEvent(evt)
-	if !ok || u.State != "past_due_grace" || !u.CancelAtEnd || u.PeriodEnd == nil || u.Plan != "pro" {
+	if !ok || u.State != "past_due_grace" || u.CancelAtEnd == nil || !*u.CancelAtEnd || u.PeriodEnd == nil || u.Plan != "pro" {
 		t.Fatalf("updated = %+v ok=%v", u, ok)
+	}
+	evt.Data.Object["cancel_at_period_end"] = false
+	u, ok = ParseSubscriptionEvent(evt)
+	if !ok || u.CancelAtEnd == nil || *u.CancelAtEnd {
+		t.Fatalf("resume update = %+v ok=%v", u, ok)
 	}
 	evt.Type = "customer.subscription.deleted"
 	u, ok = ParseSubscriptionEvent(evt)
@@ -106,9 +111,15 @@ func TestParseSubscriptionEvents(t *testing.T) {
 		t.Fatalf("deleted = %+v ok=%v", u, ok)
 	}
 	evt = StripeEvent{ID: "evt_3", Type: "invoice.payment_failed"}
-	evt.Data.Object = map[string]any{"customer": "cus_1"}
+	evt.Data.Object = map[string]any{"customer": "cus_1", "subscription": "sub_1"}
 	u, ok = ParseSubscriptionEvent(evt)
-	if !ok || u.State != "past_due_grace" || u.CustomerID != "cus_1" {
+	if !ok || u.State != "past_due_grace" || u.CustomerID != "cus_1" || u.SubscriptionID != "sub_1" || u.EventType != "invoice.payment_failed" {
 		t.Fatalf("invoice failed = %+v ok=%v", u, ok)
+	}
+	evt = StripeEvent{ID: "evt_4", Type: "invoice.paid"}
+	evt.Data.Object = map[string]any{"customer": "cus_1", "subscription": "sub_1"}
+	u, ok = ParseSubscriptionEvent(evt)
+	if !ok || u.State != "active" || u.SubscriptionID != "sub_1" || u.EventType != "invoice.paid" {
+		t.Fatalf("invoice paid = %+v ok=%v", u, ok)
 	}
 }

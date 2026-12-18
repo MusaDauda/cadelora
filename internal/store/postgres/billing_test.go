@@ -32,18 +32,56 @@ func TestApplySubscriptionAndEntitlements(t *testing.T) {
 		t.Fatalf("summary after team = %+v", summary)
 	}
 	// Invoice events resolve the org from the customer id.
-	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{CustomerID: "cus_1", State: "past_due_grace"}); err != nil {
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "invoice.payment_failed", CustomerID: "cus_1", SubscriptionID: "sub_1", State: "past_due_grace"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = s.GetBilling(ctx, orgID)
 	if b.Status != "past_due_grace" || b.Plan != "team" {
 		t.Fatalf("billing after past_due = %+v", b)
 	}
-	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{CustomerID: "cus_1", State: "cancelled"}); err != nil {
+	yes, no := true, false
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.updated", CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "team", State: "active", CancelAtEnd: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if !b.CancelAtEnd {
+		t.Fatalf("cancel_at_period_end should be true: %+v", b)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.updated", CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "team", State: "active", CancelAtEnd: &no}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.CancelAtEnd {
+		t.Fatalf("cancel_at_period_end should reset to false: %+v", b)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.deleted", CustomerID: "cus_1", SubscriptionID: "sub_1", State: "cancelled"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "blocked-after-cancel"); !errors.Is(err, billing.ErrBlocked) {
 		t.Fatalf("admit after cancel err = %v, want ErrBlocked", err)
+	}
+	// A late invoice.paid or stale subscription event must not re-enable cancelled billing.
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "invoice.paid", CustomerID: "cus_1", SubscriptionID: "sub_1", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.Status != "cancelled" {
+		t.Fatalf("late invoice reactivated billing: %+v", b)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.updated", CustomerID: "cus_1", SubscriptionID: "sub_old", Plan: "pro", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.SubscriptionID != "sub_1" || b.Status != "cancelled" {
+		t.Fatalf("stale subscription changed billing: %+v", b)
+	}
+	// A fresh checkout after cancellation may attach a new subscription.
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "checkout.session.completed", OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_2", Plan: "pro", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetBilling(ctx, orgID)
+	if b.SubscriptionID != "sub_2" || b.Status != "active" || b.Plan != "pro" {
+		t.Fatalf("new checkout billing = %+v", b)
 	}
 	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{OrgID: "00000000-0000-0000-0000-000000000000", State: "active"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown org err = %v", err)
