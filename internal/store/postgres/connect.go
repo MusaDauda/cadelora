@@ -22,7 +22,9 @@ func prepareURL(raw string) (clean string, direct bool, sslmode string, host str
 		return raw, false, "", "", err
 	}
 	q := u.Query()
-	if !strings.EqualFold(q.Get("sslnegotiation"), "direct") {
+	directParam := strings.EqualFold(q.Get("sslnegotiation"), "direct")
+	archilEndpoint := u.Port() == "443" || strings.HasSuffix(strings.ToLower(u.Hostname()), ".archil.app")
+	if !directParam && !archilEndpoint {
 		return raw, false, "", u.Hostname(), nil
 	}
 	sslmode = q.Get("sslmode")
