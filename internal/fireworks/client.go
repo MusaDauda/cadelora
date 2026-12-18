@@ -82,31 +82,51 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*C
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	req.Header.Set("Content-Type", "application/json")
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(200*attempt) * time.Millisecond):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			lastErr = fmt.Errorf("fireworks: HTTP %d", resp.StatusCode)
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			msg := strings.TrimSpace(string(raw))
+			if len(msg) > 512 {
+				msg = msg[:512]
+			}
+			return nil, fmt.Errorf("fireworks: HTTP %d: %s", resp.StatusCode, msg)
+		}
+		var out ChatResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("fireworks: decode response: %w", err)
+		}
+		if len(out.Choices) == 0 {
+			return nil, fmt.Errorf("fireworks: empty choices")
+		}
+		return &out, nil
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("fireworks: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	var out ChatResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("fireworks: decode response: %w", err)
-	}
-	if len(out.Choices) == 0 {
-		return nil, fmt.Errorf("fireworks: empty choices")
-	}
-	return &out, nil
+	return nil, lastErr
 }

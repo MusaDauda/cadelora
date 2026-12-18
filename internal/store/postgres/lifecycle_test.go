@@ -149,3 +149,57 @@ func TestFailedAttemptRetriesUntilDead(t *testing.T) {
 		}
 	}
 }
+
+func TestReaperRequeuesExpiredLeaseAndCompleteIsIdempotent(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	job, err := s.AdmitJob(ctx, orgID, queueID, "task_reap", nil, "reap-1")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", time.Second)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.attempts SET lease_expires_at = now() - interval '1 minute' WHERE attempt_id = $1::uuid`, a.AttemptID); err != nil {
+		t.Fatalf("expire lease: %v", err)
+	}
+	n, err := s.ReapExpiredLeases(ctx, 10)
+	if err != nil || n != 1 {
+		t.Fatalf("reaper n=%d err=%v", n, err)
+	}
+	j, err := s.GetJob(ctx, job.ID)
+	if err != nil || j.Status != "retry_wait" {
+		t.Fatalf("job after reap = %+v, err=%v", j, err)
+	}
+	a2, err := s.ClaimWork(ctx, queueID, "w-2", time.Minute)
+	if err != nil {
+		t.Fatalf("claim after reap: %v", err)
+	}
+	if err := s.StartAttempt(ctx, a2.AttemptID, a2.FencingToken); err != nil {
+		t.Fatalf("start after reap: %v", err)
+	}
+	done, err := s.CompleteAttempt(ctx, a2.AttemptID, a2.FencingToken, true, "", "")
+	if err != nil || done.Status != "succeeded" {
+		t.Fatalf("complete: job=%+v err=%v", done, err)
+	}
+	// Retry of the same completion must be a no-op success.
+	again, err := s.CompleteAttempt(ctx, a2.AttemptID, a2.FencingToken, true, "", "")
+	if err != nil || again.Status != "succeeded" {
+		t.Fatalf("idempotent complete: job=%+v err=%v", again, err)
+	}
+	var events, rollups int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.usage_events WHERE job_id=$1::uuid`, job.ID).Scan(&events); err != nil {
+		t.Fatalf("usage events: %v", err)
+	}
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.usage_rollups WHERE org_id=$1::uuid`, orgID).Scan(&rollups); err != nil {
+		t.Fatalf("usage rollups: %v", err)
+	}
+	if events == 0 || rollups == 0 {
+		t.Fatalf("usage not recorded: events=%d rollups=%d", events, rollups)
+	}
+}

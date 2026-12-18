@@ -1,0 +1,60 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/MusaDauda/cadelora-/internal/auth"
+	"github.com/MusaDauda/cadelora-/internal/config"
+)
+
+type fakeAuth struct{}
+
+func (fakeAuth) Authenticate(*http.Request) (auth.Principal, error) {
+	return auth.Principal{UserID: "user_1", OrgID: "org_1"}, nil
+}
+
+func TestAuthAndValidationGuards(t *testing.T) {
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", WorkerToken: "worker-secret"}
+	srv := NewWithAuth(cfg, nil, fakeAuth{}).Handler()
+
+	// Public health endpoint.
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != 200 {
+		t.Fatalf("healthz = %d", rec.Code)
+	}
+
+	// Protected endpoint without auth uses the fake authenticator; with invalid UUID it should 400, not panic.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/not-a-uuid", nil))
+	if rec.Code != 400 {
+		t.Fatalf("invalid job id status = %d, want 400", rec.Code)
+	}
+
+	// Worker endpoint requires token.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/workers/claim", nil))
+	if rec.Code != 401 {
+		t.Fatalf("worker without token status = %d, want 401", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/workers/claim", nil)
+	req.Header.Set("X-Worker-Token", "worker-secret")
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 400 {
+		t.Fatalf("worker invalid body status = %d, want 400", rec.Code)
+	}
+}
+
+func TestClerkRequiredWhenNotConfigured(t *testing.T) {
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174"}
+	srv := New(cfg, nil).Handler()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("unauthenticated jobs status = %d, want 401", rec.Code)
+	}
+}

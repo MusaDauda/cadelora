@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,59 +29,67 @@ type Assignment struct {
 	LeaseExpiresAt time.Time       `json:"leaseExpiresAt"`
 }
 
-func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, payload []byte, idempotencyKey string) (*Job, error) {
-	if len(payload) == 0 {
-		payload = []byte("{}")
-	}
-	if idempotencyKey != "" {
-		var existing Job
-		err := s.Pool.QueryRow(ctx, `
-			SELECT job_id::text, org_id::text, queue_id::text, task, payload, status,
-			       attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at
-			FROM cadelora.jobs
-			WHERE org_id = $1::uuid AND idempotency_key = $2`, orgID, idempotencyKey,
-		).Scan(&existing.ID, &existing.OrgID, &existing.QueueID, &existing.Task, &existing.Payload, &existing.Status,
-			&existing.AttemptCount, &existing.MaxAttempts, &existing.IdempotencyKey, &existing.CreatedAt, &existing.UpdatedAt)
-		if err == nil {
-			return &existing, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
-		}
-	}
-	if err := s.Budget.CheckAdmission(ctx, orgID); err != nil {
-		return nil, err
-	}
-	id := uuid.NewString()
+func scanJobRow(row pgx.Row) (*Job, error) {
 	var j Job
-	err := s.Pool.QueryRow(ctx, `
-		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key)
-		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''))
-		ON CONFLICT (org_id, idempotency_key) DO NOTHING
-		RETURNING job_id::text, org_id::text, queue_id::text, task, payload, status,
-		          attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at`,
-		id, orgID, queueID, task, string(payload), idempotencyKey,
-	).Scan(&j.ID, &j.OrgID, &j.QueueID, &j.Task, &j.Payload, &j.Status,
-		&j.AttemptCount, &j.MaxAttempts, &j.IdempotencyKey, &j.CreatedAt, &j.UpdatedAt)
-	if err == nil {
-		return &j, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-	// Idempotent replay: return the job that already owns this key.
-	err = s.Pool.QueryRow(ctx, `
-		SELECT job_id::text, org_id::text, queue_id::text, task, payload, status,
-		       attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at
-		FROM cadelora.jobs
-		WHERE org_id = $1::uuid AND idempotency_key = $2`,
-		orgID, idempotencyKey,
-	).Scan(&j.ID, &j.OrgID, &j.QueueID, &j.Task, &j.Payload, &j.Status,
+	err := row.Scan(&j.ID, &j.OrgID, &j.QueueID, &j.Task, &j.Payload, &j.Status,
 		&j.AttemptCount, &j.MaxAttempts, &j.IdempotencyKey, &j.CreatedAt, &j.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 	return &j, nil
+}
+
+const jobCols = `job_id::text, org_id::text, queue_id::text, task, payload, status,
+	attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at`
+
+func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, payload []byte, idempotencyKey string) (*Job, error) {
+	if len(payload) == 0 {
+		payload = []byte("{}")
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if idempotencyKey != "" {
+		j, err := scanJobRow(tx.QueryRow(ctx, `SELECT `+jobCols+` FROM cadelora.jobs WHERE org_id=$1::uuid AND idempotency_key=$2`, orgID, idempotencyKey))
+		if err == nil {
+			return j, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
+	var queueExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&queueExists); err != nil {
+		return nil, err
+	}
+	if !queueExists {
+		return nil, ErrNotFound
+	}
+	if err := s.Budget.CheckAdmissionTx(ctx, tx, orgID); err != nil {
+		return nil, err
+	}
+	id := uuid.NewString()
+	j, err := scanJobRow(tx.QueryRow(ctx, `
+		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''))
+		ON CONFLICT (org_id, idempotency_key) DO NOTHING
+		RETURNING `+jobCols,
+		id, orgID, queueID, task, string(payload), idempotencyKey))
+	if errors.Is(err, pgx.ErrNoRows) {
+		j, err = scanJobRow(tx.QueryRow(ctx, `SELECT `+jobCols+` FROM cadelora.jobs WHERE org_id=$1::uuid AND idempotency_key=$2`, orgID, idempotencyKey))
+		if err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return j, nil
 }
 
 func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease time.Duration) (*Assignment, error) {
@@ -90,51 +99,84 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 	}
 	defer tx.Rollback(ctx)
 
-	var jobID, orgID string
-	err = tx.QueryRow(ctx, `
-		SELECT job_id::text, org_id::text FROM cadelora.jobs
-		WHERE queue_id = $1::uuid AND status IN ('ready', 'retry_wait')
-		ORDER BY created_at
-		FOR UPDATE SKIP LOCKED
-		LIMIT 1`, queueID).Scan(&jobID, &orgID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNoWork
-	}
+	type candidate struct{ jobID, orgID string }
+	rows, err := tx.Query(ctx, `
+		SELECT j.job_id::text, j.org_id::text
+		FROM cadelora.jobs j
+		JOIN cadelora.queues q ON q.queue_id = j.queue_id AND NOT q.paused
+		WHERE j.queue_id = $1::uuid
+		  AND j.status IN ('ready', 'retry_wait')
+		  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
+		ORDER BY j.created_at
+		FOR UPDATE OF j SKIP LOCKED
+		LIMIT 20`, queueID)
 	if err != nil {
 		return nil, err
 	}
-
-	if err := s.Budget.ReserveForJob(ctx, tx, orgID, jobID, lease); err != nil {
+	var candidates []candidate
+	for rows.Next() {
+		var c candidate
+		if err := rows.Scan(&c.jobID, &c.orgID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		candidates = append(candidates, c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
 		return nil, err
 	}
+	rows.Close()
+	if len(candidates) == 0 {
+		return nil, ErrNoWork
+	}
+
+	var chosen candidate
+	var lastBudgetErr error
+	for _, c := range candidates {
+		if err := s.Budget.ReserveForJob(ctx, tx, c.orgID, c.jobID, lease); err != nil {
+			if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
+				lastBudgetErr = err
+				continue
+			}
+			return nil, err
+		}
+		chosen = c
+		break
+	}
+	if chosen.jobID == "" {
+		if lastBudgetErr != nil {
+			return nil, lastBudgetErr
+		}
+		return nil, ErrNoWork
+	}
+
 	var a Assignment
 	err = tx.QueryRow(ctx, `
 		UPDATE cadelora.jobs
 		SET status = 'leased', attempt_count = attempt_count + 1, updated_at = now()
 		WHERE job_id = $1::uuid
-		RETURNING org_id::text, task, payload, attempt_count`,
-		jobID).Scan(&orgID, &a.Task, &a.Payload, &a.AttemptNo)
+		RETURNING task, payload, attempt_count`,
+		chosen.jobID).Scan(&a.Task, &a.Payload, &a.AttemptNo)
 	if err != nil {
 		return nil, err
 	}
-
 	if err := tx.QueryRow(ctx, `SELECT nextval('cadelora.fencing_token_seq')`).Scan(&a.FencingToken); err != nil {
 		return nil, err
 	}
 	a.ControlEpoch = 1
-	a.JobID = jobID
+	a.JobID = chosen.jobID
 	a.AttemptID = uuid.NewString()
 	a.LeaseExpiresAt = time.Now().UTC().Add(lease)
-
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO cadelora.attempts
 			(attempt_id, job_id, attempt_no, status, worker_id, fencing_token, control_epoch, lease_expires_at)
 		VALUES ($1::uuid, $2::uuid, $3, 'leased', $4, $5, $6, $7)`,
-		a.AttemptID, jobID, a.AttemptNo, workerID, a.FencingToken, a.ControlEpoch, a.LeaseExpiresAt,
+		a.AttemptID, chosen.jobID, a.AttemptNo, workerID, a.FencingToken, a.ControlEpoch, a.LeaseExpiresAt,
 	); err != nil {
 		return nil, err
 	}
-	if err := insertEvent(ctx, tx, orgID, jobID, a.AttemptID, "attempt.leased", map[string]any{
+	if err := insertEvent(ctx, tx, chosen.orgID, chosen.jobID, a.AttemptID, "attempt.leased", map[string]any{
 		"attemptNo": a.AttemptNo, "workerId": workerID, "fencingToken": a.FencingToken,
 	}); err != nil {
 		return nil, err
@@ -161,6 +203,11 @@ func (s *Store) StartAttempt(ctx context.Context, attemptID string, fencingToken
 		  AND a.fencing_token = $2
 		  AND a.status = 'leased'
 		  AND j.job_id = a.job_id
+		  AND j.status = 'leased'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM cadelora.attempts newer
+		    WHERE newer.job_id = a.job_id AND newer.attempt_no > a.attempt_no
+		  )
 		RETURNING a.job_id::text, j.org_id::text`,
 		attemptID, fencingToken).Scan(&jobID, &orgID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -178,19 +225,43 @@ func (s *Store) StartAttempt(ctx context.Context, attemptID string, fencingToken
 }
 
 func (s *Store) Heartbeat(ctx context.Context, attemptID string, fencingToken int64, lease time.Duration) (time.Time, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer tx.Rollback(ctx)
+
 	var expires time.Time
-	err := s.Pool.QueryRow(ctx, `
-		UPDATE cadelora.attempts
+	var jobID, orgID string
+	err = tx.QueryRow(ctx, `
+		UPDATE cadelora.attempts a
 		SET lease_expires_at = now() + $3::interval
-		WHERE attempt_id = $1::uuid
-		  AND fencing_token = $2
-		  AND status IN ('leased', 'running')
-		RETURNING lease_expires_at`,
-		attemptID, fencingToken, lease.String()).Scan(&expires)
+		FROM cadelora.jobs j
+		WHERE a.attempt_id = $1::uuid
+		  AND a.fencing_token = $2
+		  AND a.status IN ('leased', 'running')
+		  AND a.lease_expires_at > now()
+		  AND j.job_id = a.job_id
+		  AND j.status = 'leased'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM cadelora.attempts newer
+		    WHERE newer.job_id = a.job_id AND newer.attempt_no > a.attempt_no
+		  )
+		RETURNING a.lease_expires_at, a.job_id::text, j.org_id::text`,
+		attemptID, fencingToken, lease.String()).Scan(&expires, &jobID, &orgID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, ErrStaleFence
 	}
-	return expires, err
+	if err != nil {
+		return time.Time{}, err
+	}
+	if err := s.Budget.ExtendForJob(ctx, tx, orgID, jobID, lease); err != nil {
+		return time.Time{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return time.Time{}, err
+	}
+	return expires, nil
 }
 
 func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingToken int64, succeeded bool, errClass, errMsg string) (*Job, error) {
@@ -203,13 +274,14 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	var jobID, orgID string
 	var attemptNo, maxAttempts int
 	var attemptStatus, jobStatus string
-	var startedAt *time.Time
+	var usedSeconds int64
 	err = tx.QueryRow(ctx, `
-		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status, a.started_at
+		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status,
+		       COALESCE(GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint, 0)
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.attempt_id = $1::uuid
-		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &startedAt)
+		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &usedSeconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -218,6 +290,17 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	}
 	if err := verifyFence(ctx, tx, attemptID, fencingToken); err != nil {
 		return nil, err
+	}
+	// Idempotent retry of a terminal completion returns the current job.
+	if attemptStatus == "succeeded" || attemptStatus == "failed" {
+		j, err := scanJob(ctx, tx, jobID)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return j, nil
 	}
 	if attemptStatus != "running" && attemptStatus != "leased" {
 		return nil, ErrInvalidState
@@ -263,14 +346,6 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 			return nil, err
 		}
 	}
-
-	var usedSeconds int64
-	if startedAt != nil {
-		usedSeconds = int64(time.Since(*startedAt).Seconds())
-		if usedSeconds < 1 {
-			usedSeconds = 1
-		}
-	}
 	if err := s.Budget.RecordUsage(ctx, tx, orgID, jobID, attemptID, "included_allowance", usedSeconds, 0); err != nil {
 		return nil, err
 	}
@@ -286,6 +361,69 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		return nil, err
 	}
 	return j, nil
+}
+
+func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	type expired struct {
+		attemptID, jobID, orgID string
+		attemptNo, maxAttempts  int
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT a.attempt_id::text, a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts
+		FROM cadelora.attempts a
+		JOIN cadelora.jobs j ON j.job_id = a.job_id
+		WHERE a.status IN ('leased', 'running') AND a.lease_expires_at < now()
+		FOR UPDATE OF a, j SKIP LOCKED
+		LIMIT $1`, limit)
+	if err != nil {
+		return 0, err
+	}
+	var expiredList []expired
+	for rows.Next() {
+		var e expired
+		if err := rows.Scan(&e.attemptID, &e.jobID, &e.orgID, &e.attemptNo, &e.maxAttempts); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		expiredList = append(expiredList, e)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+
+	for _, e := range expiredList {
+		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status='lease_expired', finished_at=now() WHERE attempt_id=$1::uuid`, e.attemptID); err != nil {
+			return 0, err
+		}
+		nextStatus := "retry_wait"
+		if e.attemptNo >= e.maxAttempts {
+			nextStatus = "failed"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status=$2, updated_at=now() WHERE job_id=$1::uuid`, e.jobID, nextStatus); err != nil {
+			return 0, err
+		}
+		if err := s.Budget.ReleaseForJob(ctx, tx, e.orgID, e.jobID); err != nil {
+			return 0, err
+		}
+		if err := insertEvent(ctx, tx, e.orgID, e.jobID, e.attemptID, "attempt.lease_expired", map[string]any{"nextStatus": nextStatus}); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return len(expiredList), nil
 }
 
 func verifyFence(ctx context.Context, tx pgx.Tx, attemptID string, fencingToken int64) error {

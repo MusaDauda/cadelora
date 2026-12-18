@@ -9,16 +9,28 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func normalizeEvidence(raw []byte) ([]byte, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []byte("{}"), nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, errors.New("evidence must be a JSON object")
+	}
+	return json.Marshal(obj)
+}
+
 func (s *Store) CreateAction(ctx context.Context, jobID, actionKey, kind, summary string, evidence []byte) (*Action, error) {
-	if len(evidence) == 0 {
-		evidence = []byte("{}")
+	evidence, err := normalizeEvidence(evidence)
+	if err != nil {
+		return nil, err
 	}
 	var a Action
-	err := s.Pool.QueryRow(ctx, `
+	err = s.Pool.QueryRow(ctx, `
 		WITH job AS (SELECT org_id FROM cadelora.jobs WHERE job_id = $1::uuid)
 		INSERT INTO cadelora.actions (action_id, org_id, job_id, action_key, kind, summary, status, evidence)
 		SELECT $2::uuid, job.org_id, $1::uuid, $3, $4, NULLIF($5, ''), 'pending', $6::jsonb FROM job
-		ON CONFLICT (org_id, action_key) DO UPDATE SET summary = COALESCE(EXCLUDED.summary, cadelora.actions.summary)
+		ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = COALESCE(EXCLUDED.summary, cadelora.actions.summary)
 		RETURNING action_id::text, job_id::text, COALESCE(attempt_id::text, ''), action_key, kind,
 		          COALESCE(summary, ''), status, evidence, COALESCE(resolved_by, ''), resolved_at, created_at`,
 		jobID, uuid.NewString(), actionKey, kind, summary, string(evidence),
@@ -40,17 +52,17 @@ func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, 
 	defer tx.Rollback(ctx)
 
 	var a Action
-	var orgID string
+	var orgID, jobStatus string
 	err = tx.QueryRow(ctx, `
 		SELECT a.action_id::text, a.job_id::text, COALESCE(a.attempt_id::text, ''), a.action_key, a.kind,
 		       COALESCE(a.summary, ''), a.status, a.evidence, COALESCE(a.resolved_by, ''), a.resolved_at,
-		       a.created_at, j.org_id::text
+		       a.created_at, j.org_id::text, j.status
 		FROM cadelora.actions a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.action_id = $1::uuid
 		FOR UPDATE OF a, j`, actionID,
 	).Scan(&a.ID, &a.JobID, &a.AttemptID, &a.ActionKey, &a.Kind, &a.Summary, &a.Status,
-		&a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt, &orgID)
+		&a.Evidence, &a.ResolvedBy, &a.ResolvedAt, &a.CreatedAt, &orgID, &jobStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -60,10 +72,14 @@ func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, 
 	if a.Status != "pending" {
 		return nil, ErrInvalidState
 	}
+	switch jobStatus {
+	case "succeeded", "cancelled", "dead_lettered":
+		return nil, ErrInvalidState
+	}
 
-	actionStatus, jobStatus, eventType := "applied", "succeeded", "action.resolved"
-	if resolution == "absent" || resolution == "replay" {
-		actionStatus, jobStatus, eventType = "absent", "ready", "action.replayed"
+	actionStatus, nextJobStatus, eventType := "applied", "succeeded", "action.resolved"
+	if resolution == "absent" {
+		actionStatus, nextJobStatus, eventType = "absent", "ready", "action.replayed"
 	}
 	evidence, err := mergeEvidence(a.Evidence, map[string]any{
 		"resolution": resolution, "reason": reason, "actor": actor,
@@ -77,7 +93,43 @@ func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, 
 		WHERE action_id = $1::uuid`, actionID, actionStatus, actor, string(evidence)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status = $2, updated_at = now() WHERE job_id = $1::uuid`, a.JobID, jobStatus); err != nil {
+
+	// Cancel/expire any active attempt and record the time already spent.
+	rows, err := tx.Query(ctx, `
+		UPDATE cadelora.attempts
+		SET status = 'lease_expired', finished_at = now()
+		WHERE job_id = $1::uuid AND status IN ('leased', 'running')
+		RETURNING attempt_id::text, COALESCE(GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - started_at))))::bigint, 0)`, a.JobID)
+	if err != nil {
+		return nil, err
+	}
+	type activeAttempt struct {
+		id      string
+		seconds int64
+	}
+	var active []activeAttempt
+	for rows.Next() {
+		var aa activeAttempt
+		if err := rows.Scan(&aa.id, &aa.seconds); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		active = append(active, aa)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for _, aa := range active {
+		if err := s.Budget.RecordUsage(ctx, tx, orgID, a.JobID, aa.id, "included_allowance", aa.seconds, 0); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.Budget.ReleaseForJob(ctx, tx, orgID, a.JobID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cadelora.jobs SET status = $2, updated_at = now() WHERE job_id = $1::uuid`, a.JobID, nextJobStatus); err != nil {
 		return nil, err
 	}
 	if err := insertEvent(ctx, tx, orgID, a.JobID, a.AttemptID, eventType, map[string]any{
@@ -95,8 +147,7 @@ func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, 
 	a.Status = actionStatus
 	a.ResolvedBy = actor
 	a.Evidence = evidence
-	if err := tx.QueryRow(ctx, `
-		SELECT resolved_at FROM cadelora.actions WHERE action_id = $1::uuid`, actionID).Scan(&a.ResolvedAt); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT resolved_at FROM cadelora.actions WHERE action_id = $1::uuid`, actionID).Scan(&a.ResolvedAt); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -107,8 +158,13 @@ func (s *Store) ResolveAction(ctx context.Context, actionID, resolution, actor, 
 
 func mergeEvidence(existing json.RawMessage, extra map[string]any) ([]byte, error) {
 	base := map[string]any{}
-	if len(existing) > 0 {
-		_ = json.Unmarshal(existing, &base)
+	if len(existing) > 0 && string(existing) != "null" {
+		if err := json.Unmarshal(existing, &base); err != nil {
+			return nil, err
+		}
+		if base == nil {
+			base = map[string]any{}
+		}
 	}
 	for k, v := range extra {
 		base[k] = v

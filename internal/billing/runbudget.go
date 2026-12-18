@@ -85,7 +85,13 @@ func (r *RunBudget) CheckAdmission(ctx context.Context, orgID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := r.CheckAdmissionTx(ctx, tx, orgID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
 
+func (r *RunBudget) CheckAdmissionTx(ctx context.Context, tx pgx.Tx, orgID string) error {
 	e, err := loadEntitlement(ctx, tx, orgID)
 	if err != nil {
 		return err
@@ -94,10 +100,7 @@ func (r *RunBudget) CheckAdmission(ctx context.Context, orgID string) error {
 	if err != nil {
 		return err
 	}
-	if err := check(e, u); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return check(e, u)
 }
 
 // ReserveForJob is called inside the claim transaction, right before a job is leased.
@@ -117,7 +120,7 @@ func (r *RunBudget) ReserveForJob(ctx context.Context, tx pgx.Tx, orgID, jobID s
 		return err
 	}
 	var active int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM cadelora.run_budget_reservations WHERE org_id = $1::uuid AND expires_at > now()`, orgID).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM cadelora.run_budget_reservations WHERE org_id = $1::uuid AND job_id <> $2::uuid AND expires_at > now()`, orgID, jobID).Scan(&active); err != nil {
 		return err
 	}
 	if active >= e.maxConcurrency {
@@ -128,6 +131,14 @@ func (r *RunBudget) ReserveForJob(ctx context.Context, tx pgx.Tx, orgID, jobID s
 		VALUES ($1::uuid, $2::uuid, $3::uuid, now() + $4::interval)
 		ON CONFLICT (org_id, job_id) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
 		uuid.NewString(), orgID, jobID, lease.String())
+	return err
+}
+
+func (r *RunBudget) ExtendForJob(ctx context.Context, tx pgx.Tx, orgID, jobID string, lease time.Duration) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE cadelora.run_budget_reservations
+		SET expires_at = now() + $3::interval
+		WHERE org_id = $1::uuid AND job_id = $2::uuid`, orgID, jobID, lease.String())
 	return err
 }
 

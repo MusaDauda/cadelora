@@ -110,8 +110,9 @@ func (s *Store) ListLogs(ctx context.Context, jobID string, limit int) ([]LogLin
 
 func (s *Store) QueueState(ctx context.Context, queueID string) (*QueueState, error) {
 	var q QueueState
+	var orgID string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT q.queue_id::text, q.name, q.paused,
+		SELECT q.queue_id::text, q.org_id::text, q.name, q.paused,
 		       count(*) FILTER (WHERE j.status = 'ready'),
 		       count(*) FILTER (WHERE j.status = 'leased'),
 		       count(*) FILTER (WHERE j.status = 'retry_wait'),
@@ -119,25 +120,22 @@ func (s *Store) QueueState(ctx context.Context, queueID string) (*QueueState, er
 		FROM cadelora.queues q
 		LEFT JOIN cadelora.jobs j ON j.queue_id = q.queue_id
 		WHERE q.queue_id = $1::uuid
-		GROUP BY q.queue_id, q.name, q.paused`, queueID,
-	).Scan(&q.ID, &q.Name, &q.Paused, &q.Ready, &q.Leased, &q.RetryWait, &q.Failed)
+		GROUP BY q.queue_id, q.org_id, q.name, q.paused`, queueID,
+	).Scan(&q.ID, &orgID, &q.Name, &q.Paused, &q.Ready, &q.Leased, &q.RetryWait, &q.Failed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	var orgID string
-	if err := s.Pool.QueryRow(ctx, `SELECT org_id::text FROM cadelora.queues WHERE queue_id = $1::uuid`, queueID).Scan(&orgID); err != nil {
+	usage, err := s.GetUsage(ctx, orgID)
+	if err != nil {
 		return nil, err
 	}
-	usage, err := s.GetUsage(ctx, orgID)
-	if err == nil && usage != nil {
-		q.UsedSeconds = usage.UsedWorkerSeconds
-		q.IncludedSecs = usage.IncludedWorkerSecs
-		q.CapMode = usage.CapMode
-		q.State = usage.State
-	}
+	q.UsedSeconds = usage.UsedWorkerSeconds
+	q.IncludedSecs = usage.IncludedWorkerSecs
+	q.CapMode = usage.CapMode
+	q.State = usage.State
 	return &q, nil
 }
 

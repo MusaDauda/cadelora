@@ -34,13 +34,10 @@ func (f *fakeStore) ListLogs(context.Context, string, int) ([]postgres.LogLine, 
 func (f *fakeStore) QueueState(context.Context, string) (*postgres.QueueState, error) {
 	return &postgres.QueueState{Name: "payments", Ready: 1, Failed: 1}, nil
 }
-func (f *fakeStore) GetUsage(context.Context, string) (*postgres.UsageState, error) {
-	return &postgres.UsageState{}, nil
-}
 func (f *fakeStore) PreviewReplay(context.Context, string) (*postgres.ReplayPreview, error) {
 	return &postgres.ReplayPreview{RunID: "run_1", NextAttempt: 2}, nil
 }
-func (f *fakeStore) ListActions(context.Context, string) ([]postgres.Action, error) {
+func (f *fakeStore) ListActionsForJob(context.Context, string) ([]postgres.Action, error) {
 	return f.actions, nil
 }
 

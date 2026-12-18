@@ -18,6 +18,8 @@ type Config struct {
 	StorageProvider  string
 	SandboxProvider  string
 	SandboxesEnabled bool
+	ConsoleOrigin    string
+	WorkerToken      string
 }
 
 func Load() Config {
@@ -34,6 +36,8 @@ func Load() Config {
 		StorageProvider:  env("STORAGE_PROVIDER", "minio"),
 		SandboxProvider:  env("SANDBOX_DEFAULT_PROVIDER", "archil"),
 		SandboxesEnabled: env("SANDBOXES_ENABLED", "true") == "true",
+		ConsoleOrigin:    env("CADELORA_CONSOLE_ORIGIN", "http://localhost:5174"),
+		WorkerToken:      os.Getenv("WORKER_API_TOKEN"),
 	}
 }
 

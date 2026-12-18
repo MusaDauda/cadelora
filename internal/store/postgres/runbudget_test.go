@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/billing"
+	"github.com/google/uuid"
 )
 
 func TestRunBudgetLimitsAndConcurrency(t *testing.T) {
@@ -71,4 +72,97 @@ func TestRunBudgetBlockedState(t *testing.T) {
 	if _, err := s.AdmitJob(ctx, orgID, queueID, "task_blocked", nil, "rb-blocked"); !errors.Is(err, billing.ErrBlocked) {
 		t.Fatalf("admit blocked err = %v, want ErrBlocked", err)
 	}
+}
+
+func TestReplayReleasesReservationAtConcurrencyOne(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET max_concurrency = 1 WHERE org_id = $1::uuid`, orgID); err != nil {
+		t.Fatalf("set concurrency: %v", err)
+	}
+	job, err := s.AdmitJob(ctx, orgID, queueID, "send_refund", nil, "rb-replay")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	action, err := s.CreateAction(ctx, job.ID, "refund-1", "refund", "refund", []byte(`null`))
+	if err != nil {
+		t.Fatalf("create action: %v", err)
+	}
+	if _, err := s.ResolveAction(ctx, action.ID, "absent", "user_1", "no refund sent"); err != nil {
+		t.Fatalf("resolve absent: %v", err)
+	}
+	a2, err := s.ClaimWork(ctx, queueID, "w-2", time.Minute)
+	if err != nil {
+		t.Fatalf("replay claim blocked by own reservation: %v", err)
+	}
+	if a2.AttemptNo != 2 {
+		t.Fatalf("attempt no = %d, want 2", a2.AttemptNo)
+	}
+}
+
+func TestHeartbeatExtendsReservationAndExpiredHeartbeatFails(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET max_concurrency = 1 WHERE org_id = $1::uuid`, orgID); err != nil {
+		t.Fatalf("set concurrency: %v", err)
+	}
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "job_a", nil, "hb-1"); err != nil {
+		t.Fatalf("admit a: %v", err)
+	}
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "job_b", nil, "hb-2"); err != nil {
+		t.Fatalf("admit b: %v", err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", time.Second)
+	if err != nil {
+		t.Fatalf("claim a: %v", err)
+	}
+	if _, err := s.Heartbeat(ctx, a.AttemptID, a.FencingToken, time.Minute); err != nil {
+		t.Fatalf("heartbeat: %v", err)
+	}
+	if _, err := s.ClaimWork(ctx, queueID, "w-2", time.Minute); !errors.Is(err, billing.ErrConcurrencyLimit) {
+		t.Fatalf("second claim err = %v, want ErrConcurrencyLimit", err)
+	}
+	// Force the lease to be expired; heartbeat must now fail.
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.attempts SET lease_expires_at = now() - interval '1 minute' WHERE attempt_id = $1::uuid`, a.AttemptID); err != nil {
+		t.Fatalf("expire lease: %v", err)
+	}
+	if _, err := s.Heartbeat(ctx, a.AttemptID, a.FencingToken, time.Minute); !errors.Is(err, ErrStaleFence) {
+		t.Fatalf("expired heartbeat err = %v, want ErrStaleFence", err)
+	}
+}
+
+func TestNewOrgGetsDefaultEntitlementAndPausedQueueDoesNotDispatch(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	// Remove the manual entitlement row; the org trigger should recreate it.
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM cadelora.org_entitlements WHERE org_id = $1::uuid`, orgID); err != nil {
+		t.Fatalf("delete entitlement: %v", err)
+	}
+	newOrg, newQueue := uuid.NewString(), uuid.NewString()
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.orgs (org_id, name, slug) VALUES ($1::uuid, 'New Org', $2)`, newOrg, "new-"+newOrg[:8]); err != nil {
+		t.Fatalf("insert org: %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO cadelora.queues (queue_id, org_id, name) VALUES ($1::uuid, $2::uuid, 'default')`, newQueue, newOrg); err != nil {
+		t.Fatalf("insert queue: %v", err)
+	}
+	if _, err := s.AdmitJob(ctx, newOrg, newQueue, "task_new_org", nil, "new-org-1"); err != nil {
+		t.Fatalf("admit for new org: %v", err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.queues SET paused = true WHERE queue_id = $1::uuid`, newQueue); err != nil {
+		t.Fatalf("pause queue: %v", err)
+	}
+	if _, err := s.ClaimWork(ctx, newQueue, "w-1", time.Minute); !errors.Is(err, ErrNoWork) {
+		t.Fatalf("paused queue claim err = %v, want ErrNoWork", err)
+	}
+	_ = queueID
 }

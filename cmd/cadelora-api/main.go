@@ -20,13 +20,21 @@ func main() {
 	defer stop()
 
 	store, err := postgres.Open(ctx, cfg.DatabaseURL)
-	if err != nil { log.Fatalf("database: %v", err) }
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
 	defer store.Close()
 
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(cfg, store).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: httpapi.New(cfg, store).Handler(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,
+	}
 	go func() {
 		log.Printf("cadelora-api listening on %s", cfg.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed { log.Fatal(err) }
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
 	}()
 	<-ctx.Done()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

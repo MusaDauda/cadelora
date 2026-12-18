@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/fireworks"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
@@ -19,9 +20,8 @@ type Store interface {
 	ListEvents(ctx context.Context, jobID string, limit int) ([]postgres.Event, error)
 	ListLogs(ctx context.Context, jobID string, limit int) ([]postgres.LogLine, error)
 	QueueState(ctx context.Context, queueID string) (*postgres.QueueState, error)
-	GetUsage(ctx context.Context, orgID string) (*postgres.UsageState, error)
 	PreviewReplay(ctx context.Context, jobID string) (*postgres.ReplayPreview, error)
-	ListActions(ctx context.Context, orgID string) ([]postgres.Action, error)
+	ListActionsForJob(ctx context.Context, jobID string) ([]postgres.Action, error)
 }
 
 type Service struct {
@@ -49,6 +49,8 @@ type Answer struct {
 }
 
 func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	job, err := s.Store.GetJob(ctx, runID)
 	if err != nil {
 		return nil, err
@@ -77,14 +79,22 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 			return &Answer{RunID: runID, Answer: msg.Content, Model: resp.Model, ToolsUsed: traces}, nil
 		}
 		messages = append(messages, fireworks.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
+		limitReached := false
 		for _, call := range msg.ToolCalls {
 			if toolCalls >= s.MaxTools {
-				return nil, errors.New("assistant exceeded tool call limit")
+				limitReached = true
+				break
 			}
 			toolCalls++
 			args := json.RawMessage(call.Function.Arguments)
-			if len(args) == 0 {
+			if len(args) == 0 || !validObject(args) {
 				args = json.RawMessage("{}")
+				payload, _ := json.Marshal(map[string]string{"error": "tool arguments must be a JSON object"})
+				traces = append(traces, ToolTrace{Tool: call.Function.Name, Args: args, Result: payload})
+				messages = append(messages, fireworks.Message{
+					Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: string(payload),
+				})
+				continue
 			}
 			result, err := s.runTool(ctx, job, call.Function.Name, args)
 			var payload []byte
@@ -98,8 +108,20 @@ func (s *Service) Ask(ctx context.Context, runID, question string) (*Answer, err
 				Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: string(payload),
 			})
 		}
+		if limitReached {
+			break
+		}
 	}
-	return nil, errors.New("assistant did not reach an answer within the round limit")
+	// Final bounded call without tools after the tool budget is reached.
+	resp, err := s.Fireworks.Chat(ctx, messages, nil)
+	if err != nil {
+		return nil, err
+	}
+	msg := resp.Choices[0].Message
+	if strings.TrimSpace(msg.Content) == "" {
+		return nil, errors.New("assistant did not reach an answer within the round limit")
+	}
+	return &Answer{RunID: runID, Answer: msg.Content, Model: resp.Model, ToolsUsed: traces}, nil
 }
 
 const systemPrompt = `You are Ask Cadelora, an investigation assistant for a background job platform.
@@ -147,14 +169,19 @@ func (s *Service) runTool(ctx context.Context, job *postgres.Job, name string, a
 	}
 }
 
+func validObject(raw json.RawMessage) bool {
+	var obj map[string]any
+	return json.Unmarshal(raw, &obj) == nil && obj != nil
+}
+
 func (s *Service) suggestFix(ctx context.Context, job *postgres.Job) (map[string]any, error) {
-	actions, err := s.Store.ListActions(ctx, job.OrgID)
+	actions, err := s.Store.ListActionsForJob(ctx, job.ID)
 	if err != nil {
 		return nil, err
 	}
 	var pending []postgres.Action
 	for _, a := range actions {
-		if a.JobID == job.ID && a.Status == "pending" {
+		if a.Status == "pending" {
 			pending = append(pending, a)
 		}
 	}

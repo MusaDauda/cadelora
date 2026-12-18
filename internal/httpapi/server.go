@@ -3,32 +3,69 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/assistant"
+	"github.com/MusaDauda/cadelora-/internal/auth"
 	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/fireworks"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
+	"github.com/google/uuid"
 )
 
 type Server struct {
-	cfg       config.Config
-	store     *postgres.Store
-	assistant *assistant.Service
-	mux       *http.ServeMux
+	cfg         config.Config
+	store       *postgres.Store
+	assistant   *assistant.Service
+	authn       auth.Authenticator
+	origin      string
+	workerToken string
+	mux         *http.ServeMux
 }
 
 func New(cfg config.Config, store *postgres.Store) *Server {
+	return NewWithAuth(cfg, store, auth.NewClerk(cfg.ClerkJWKSURL))
+}
+
+func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authenticator) *Server {
 	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
-	s := &Server{cfg: cfg, store: store, assistant: assistant.New(store, client), mux: http.NewServeMux()}
+	s := &Server{
+		cfg: cfg, store: store, assistant: assistant.New(store, client),
+		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken, mux: http.NewServeMux(),
+	}
 	s.routes()
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return cors(s.mux) }
+func (s *Server) Handler() http.Handler { return s.cors(s.requireAuth(s.mux)) }
+
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if path == "/healthz" || path == "/api/v1/status" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(path, "/api/v1/workers/") || strings.HasPrefix(path, "/api/v1/attempts/") {
+			if s.workerToken == "" || r.Header.Get("X-Worker-Token") != s.workerToken {
+				writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "A valid worker token is required.")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		p, err := s.authn.Authenticate(r)
+		if err != nil {
+			writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+	})
+}
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -57,10 +94,10 @@ func (s *Server) routes() {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-	org := r.URL.Query().Get("orgId")
-	jobs, err := s.store.ListJobs(r.Context(), org, 100)
+	p, _ := auth.FromContext(r.Context())
+	jobs, err := s.store.ListJobs(r.Context(), p.OrgID, 100)
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"jobs": jobs})
@@ -68,9 +105,13 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid job id")
+		return
+	}
 	job, err := s.store.GetJob(r.Context(), id)
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	if job == nil {
@@ -79,7 +120,7 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	}
 	attempts, err := s.store.ListAttempts(r.Context(), id)
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job, "attempts": attempts})
@@ -93,15 +134,23 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		Payload        json.RawMessage `json:"payload"`
 		IdempotencyKey string          `json:"idempotencyKey"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.OrgID == "" || req.QueueID == "" || req.Task == "" {
-		writeError(w, 400, "orgId, queueId and task are required")
+	p, _ := auth.FromContext(r.Context())
+	if req.OrgID != "" && req.OrgID != p.OrgID {
+		writeErrorCode(w, 403, "ORG_MISMATCH", "You cannot create runs for another workspace.")
 		return
 	}
-	job, err := s.store.AdmitJob(r.Context(), req.OrgID, req.QueueID, req.Task, req.Payload, req.IdempotencyKey)
+	if req.QueueID == "" || req.Task == "" {
+		writeError(w, 400, "queueId and task are required")
+		return
+	}
+	if _, err := uuid.Parse(req.QueueID); err != nil {
+		writeError(w, 400, "invalid queueId")
+		return
+	}
+	job, err := s.store.AdmitJob(r.Context(), p.OrgID, req.QueueID, req.Task, req.Payload, req.IdempotencyKey)
 	if errors.Is(err, billing.ErrLimitReached) {
 		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
 		return
@@ -110,36 +159,51 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "RUN_BUDGET_BLOCKED", "This workspace cannot run work while billing is on hold.")
 		return
 	}
+	if errors.Is(err, billing.ErrNoEntitlement) {
+		writeErrorCode(w, 402, "RUN_BUDGET_NOT_CONFIGURED", "This workspace has no active plan yet.")
+		return
+	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 201, job)
 }
 
 func (s *Server) listActions(w http.ResponseWriter, r *http.Request) {
-	actions, err := s.store.ListActions(r.Context(), r.URL.Query().Get("orgId"))
+	p, _ := auth.FromContext(r.Context())
+	actions, err := s.store.ListActions(r.Context(), p.OrgID)
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"actions": actions})
 }
 
 func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid job id")
+		return
+	}
 	var req struct {
 		ActionKey string          `json:"actionKey"`
 		Kind      string          `json:"kind"`
 		Summary   string          `json:"summary"`
 		Evidence  json.RawMessage `json:"evidence"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if req.ActionKey == "" || req.Kind == "" {
 		writeError(w, 400, "actionKey and kind are required")
 		return
+	}
+	if len(req.Evidence) > 0 && string(req.Evidence) != "null" {
+		var obj map[string]any
+		if err := json.Unmarshal(req.Evidence, &obj); err != nil || obj == nil {
+			writeError(w, 400, "evidence must be a JSON object")
+			return
+		}
 	}
 	action, err := s.store.CreateAction(r.Context(), r.PathValue("id"), req.ActionKey, req.Kind, req.Summary, req.Evidence)
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -147,20 +211,22 @@ func (s *Server) createAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 201, action)
 }
 
 func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid action id")
+		return
+	}
 	var req struct {
 		Resolution string `json:"resolution"`
-		Actor      string `json:"actor"`
 		Reason     string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if req.Resolution != "applied" && req.Resolution != "absent" {
@@ -171,13 +237,14 @@ func (s *Server) resolveAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "reason is required")
 		return
 	}
-	action, err := s.store.ResolveAction(r.Context(), r.PathValue("id"), req.Resolution, req.Actor, req.Reason)
+	p, _ := auth.FromContext(r.Context())
+	action, err := s.store.ResolveAction(r.Context(), r.PathValue("id"), req.Resolution, p.UserID, req.Reason)
 	if errors.Is(err, postgres.ErrInvalidState) {
 		writeErrorCode(w, 409, "ACTION_ALREADY_RESOLVED", "This action has already been resolved.")
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	if action == nil {
@@ -193,12 +260,19 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		WorkerID     string `json:"workerId"`
 		LeaseSeconds int    `json:"leaseSeconds"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if req.QueueID == "" || req.WorkerID == "" {
 		writeError(w, 400, "queueId and workerId are required")
+		return
+	}
+	if _, err := uuid.Parse(req.QueueID); err != nil {
+		writeError(w, 400, "invalid queueId")
+		return
+	}
+	if req.LeaseSeconds > 300 {
+		writeError(w, 400, "leaseSeconds cannot exceed 300")
 		return
 	}
 	lease := time.Duration(req.LeaseSeconds) * time.Second
@@ -215,18 +289,21 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"work": a})
 }
 
 func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid attempt id")
+		return
+	}
 	var req struct {
 		FencingToken int64 `json:"fencingToken"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	err := s.store.StartAttempt(r.Context(), r.PathValue("id"), req.FencingToken)
@@ -239,19 +316,26 @@ func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid attempt id")
+		return
+	}
 	var req struct {
 		FencingToken int64 `json:"fencingToken"`
 		LeaseSeconds int   `json:"leaseSeconds"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.LeaseSeconds > 300 {
+		writeError(w, 400, "leaseSeconds cannot exceed 300")
 		return
 	}
 	lease := time.Duration(req.LeaseSeconds) * time.Second
@@ -264,21 +348,24 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"leaseExpiresAt": expires})
 }
 
 func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		writeError(w, 400, "invalid attempt id")
+		return
+	}
 	var req struct {
 		FencingToken int64  `json:"fencingToken"`
 		Succeeded    bool   `json:"succeeded"`
 		ErrorClass   string `json:"errorClass"`
 		ErrorMessage string `json:"errorMessage"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	job, err := s.store.CompleteAttempt(r.Context(), r.PathValue("id"), req.FencingToken, req.Succeeded, req.ErrorClass, req.ErrorMessage)
@@ -295,7 +382,7 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job})
@@ -305,30 +392,45 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Question string `json:"question"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, 400, "invalid json")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	if strings.TrimSpace(req.Question) == "" {
 		writeError(w, 400, "question is required")
 		return
 	}
-	answer, err := s.assistant.Ask(r.Context(), r.PathValue("id"), req.Question)
+	runID := r.PathValue("id")
+	if _, err := uuid.Parse(runID); err != nil {
+		writeError(w, 400, "invalid run id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	job, err := s.store.GetJobForOrg(r.Context(), runID, p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if job == nil {
+		writeError(w, 404, "run not found")
+		return
+	}
+	answer, err := s.assistant.Ask(r.Context(), runID, req.Question)
 	if errors.Is(err, assistant.ErrRunNotFound) {
 		writeError(w, 404, "run not found")
 		return
 	}
 	if err != nil {
-		writeError(w, 500, err.Error())
+		writeInternalError(w, err)
 		return
 	}
 	writeJSON(w, 200, answer)
 }
 
-func cors(next http.Handler) http.Handler {
+func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Origin", s.origin)
+		w.Header().Set("Vary", "Origin")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Worker-Token")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
@@ -336,6 +438,15 @@ func cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, 400, "invalid json")
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -349,4 +460,9 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func writeErrorCode(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg}})
+}
+
+func writeInternalError(w http.ResponseWriter, err error) {
+	log.Printf("internal error: %v", err)
+	writeErrorCode(w, 500, "INTERNAL_ERROR", "Something went wrong. Please try again.")
 }
