@@ -84,6 +84,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.attempts (attempt_id,job_id,attempt_no,status,worker_id,fencing_token) VALUES ($1::uuid,$2::uuid,1,'succeeded','worker-b',1)`, uuid.NewString(), jobB); err != nil {
 		t.Fatal(err)
 	}
+	scheduleB := uuid.NewString()
+	batchB := uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.schedules (schedule_id,org_id,queue_id,name,task,cron,timezone,next_run_at) VALUES ($1::uuid,$2::uuid,$3::uuid,'sched-b','echo','* * * * *','UTC',now()+interval '1 hour')`, scheduleB, orgB, queueB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.batches (batch_id,org_id,queue_id,name,task,status,total) VALUES ($1::uuid,$2::uuid,$3::uuid,'batch-b','echo','running',1)`, batchB, orgB, queueB); err != nil {
+		t.Fatal(err)
+	}
 	srv := NewWithAuth(config.Config{ConsoleOrigin: "http://localhost:5174"}, store, orgAuth{orgID: orgA}).Handler()
 
 	for _, path := range []string{
@@ -138,5 +146,30 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("own queue pause status = %d, want 200", rec.Code)
+	}
+	for _, path := range []string{"/api/v1/schedules", "/api/v1/batches"} {
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", path, rec.Code)
+		}
+		if body := rec.Body.String(); strings.Contains(body, "sched-b") || strings.Contains(body, "batch-b") {
+			t.Fatalf("%s leaked other org: %s", path, body)
+		}
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/schedules/"+scheduleB+"/pause", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org schedule pause status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/batches/"+batchB+"/cancel", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org batch cancel status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/batches/not-a-uuid/cancel", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid batch cancel status = %d, want 400", rec.Code)
 	}
 }

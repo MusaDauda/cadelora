@@ -1,0 +1,141 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useAuth } from '@clerk/clerk-react'
+import { apiFetch, type Batch, type QueueSummary } from '../../lib/api'
+import { PageHeader } from '../../components/Shell'
+
+function BatchChip({ status }: { status: string }) {
+  const cls = status === 'completed' ? 'succeeded' : status === 'completed_with_failures' ? 'failed' : status === 'cancelled' ? 'ready' : 'running'
+  return <span className={`chip ${cls}`}>{status.replaceAll('_', ' ')}</span>
+}
+
+export function BatchesPage() {
+  const { getToken } = useAuth()
+  const [batches, setBatches] = useState<Batch[]>([])
+  const [queues, setQueues] = useState<QueueSummary[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [queueId, setQueueId] = useState('')
+  const [name, setName] = useState('')
+  const [task, setTask] = useState('echo')
+  const [payloads, setPayloads] = useState('[{"item":1},{"item":2}]')
+
+  async function load() {
+    setLoading(true)
+    setError('')
+    try {
+      const token = await getToken()
+      const [batchData, queueData] = await Promise.all([
+        apiFetch<{ batches: Batch[] }>('/api/v1/batches', token),
+        apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
+      ])
+      setBatches(batchData.batches ?? [])
+      setQueues(queueData.queues ?? [])
+      setQueueId((current) => current || queueData.queues?.[0]?.id || '')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load batches.')
+    } finally {
+      setLoading(false)
+      setLoaded(true)
+    }
+  }
+
+  useEffect(() => { void load() }, [])
+
+  async function create(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(payloads)
+    } catch {
+      setError('Payloads must be a valid JSON array.')
+      return
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      setError('Payloads must be a non-empty JSON array.')
+      return
+    }
+    setCreating(true)
+    try {
+      const token = await getToken()
+      await apiFetch('/api/v1/batches', token, {
+        method: 'POST',
+        body: JSON.stringify({ queueId, name, task, payloads: parsed }),
+      })
+      setName('')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create batch.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function cancel(batch: Batch) {
+    setBusy(batch.id)
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/batches/${batch.id}/cancel`, token, { method: 'POST' })
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not cancel batch.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Batches" subtitle="Group related runs and cancel the whole batch safely.">
+        <button className="btn" onClick={() => void load()}>Refresh</button>
+      </PageHeader>
+      {error && <div className="callout error" role="alert">{error}</div>}
+      <form className="card pad form-card" onSubmit={(e) => void create(e)}>
+        <h2>New batch</h2>
+        <div className="form-grid">
+          <label className="field"><span>Queue</span>
+            <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
+              {queues.length === 0 && <option value="">No queues yet</option>}
+              {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Import November invoices" required /></label>
+          <label className="field"><span>Task</span><input className="input" value={task} onChange={(e) => setTask(e.target.value)} required /></label>
+          <label className="field field-wide"><span>Payloads (JSON array of objects)</span>
+            <textarea className="input" rows={3} value={payloads} onChange={(e) => setPayloads(e.target.value)} required />
+          </label>
+        </div>
+        <div className="form-actions"><button className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create batch'}</button></div>
+      </form>
+      <div className="card">
+        {loading && !loaded ? <div className="empty">Loading batches…</div>
+          : batches.length === 0 ? (error ? null : <div className="empty">No batches yet.</div>)
+          : (
+            <table>
+              <thead><tr><th>Name</th><th>Task</th><th>Status</th><th>Total</th><th>Ready</th><th>Running</th><th>Succeeded</th><th>Failed</th><th>Cancelled</th><th></th></tr></thead>
+              <tbody>
+                {batches.map((b) => (
+                  <tr key={b.id}>
+                    <td>{b.name}</td>
+                    <td>{b.task}</td>
+                    <td><BatchChip status={b.status} /></td>
+                    <td>{b.total}</td>
+                    <td>{b.ready}</td>
+                    <td>{b.running}</td>
+                    <td>{b.succeeded}</td>
+                    <td>{b.failed + b.deadLettered}</td>
+                    <td>{b.cancelled}</td>
+                    <td>{b.status === 'running' && <button className="btn" disabled={busy === b.id} aria-busy={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+      </div>
+    </>
+  )
+}

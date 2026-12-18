@@ -31,6 +31,11 @@ func main() {
 		} else if n > 0 {
 			log.Printf("reaper: requeued %d expired attempts", n)
 		}
+		if n, err := store.RunDueSchedules(ctx, time.Now().UTC(), 100); err != nil {
+			log.Printf("schedules: %v", err)
+		} else if n > 0 {
+			log.Printf("schedules: admitted %d due runs", n)
+		}
 		select {
 		case <-ctx.Done():
 			return

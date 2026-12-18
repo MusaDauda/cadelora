@@ -88,3 +88,10 @@ td a:hover { text-decoration: underline; }
   .app { grid-template-columns: 1fr; }
   .sidebar { display: none; }
 }
+.form-card { margin-bottom: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); }
+.field-wide { grid-column: 1 / -1; }
+.field .input { width: 100%; }
+.form-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 900px) { .form-grid { grid-template-columns: 1fr; } }

@@ -13,6 +13,7 @@ import (
 	"github.com/MusaDauda/cadelora-/internal/billing"
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/fireworks"
+	"github.com/MusaDauda/cadelora-/internal/scheduling"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 	"github.com/google/uuid"
 )
@@ -86,6 +87,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/events", s.jobEvents)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/logs", s.jobLogs)
 	s.mux.HandleFunc("GET /api/v1/jobs/{id}/actions", s.jobActions)
+	s.mux.HandleFunc("GET /api/v1/schedules", s.listSchedules)
+	s.mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
+	s.mux.HandleFunc("POST /api/v1/schedules/{id}/pause", s.pauseSchedule)
+	s.mux.HandleFunc("POST /api/v1/schedules/{id}/resume", s.resumeSchedule)
+	s.mux.HandleFunc("GET /api/v1/batches", s.listBatches)
+	s.mux.HandleFunc("POST /api/v1/batches", s.createBatch)
+	s.mux.HandleFunc("POST /api/v1/batches/{id}/cancel", s.cancelBatch)
 	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
@@ -252,6 +260,183 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, job)
+}
+
+func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	schedules, err := s.store.ListSchedules(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"schedules": schedules})
+}
+
+func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		QueueID  string          `json:"queueId"`
+		Name     string          `json:"name"`
+		Task     string          `json:"task"`
+		Cron     string          `json:"cron"`
+		Timezone string          `json:"timezone"`
+		Payload  json.RawMessage `json:"payload"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.QueueID == "" || req.Name == "" || req.Task == "" || req.Cron == "" {
+		writeError(w, 400, "queueId, name, task and cron are required")
+		return
+	}
+	if _, err := uuid.Parse(req.QueueID); err != nil {
+		writeError(w, 400, "invalid queueId")
+		return
+	}
+	if req.Timezone == "" {
+		req.Timezone = "UTC"
+	}
+	if err := scheduling.Validate(req.Cron, req.Timezone); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	if len(req.Payload) > 0 && string(req.Payload) != "null" {
+		var obj map[string]any
+		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
+			writeError(w, 400, "payload must be a JSON object")
+			return
+		}
+	}
+	p, _ := auth.FromContext(r.Context())
+	sc, err := s.store.CreateSchedule(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, req.Cron, req.Timezone, req.Payload)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"schedule": sc})
+}
+
+func (s *Server) setScheduleEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid schedule id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	sc, err := s.store.SetScheduleEnabled(r.Context(), p.OrgID, id, enabled)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "schedule not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"schedule": sc})
+}
+
+func (s *Server) pauseSchedule(w http.ResponseWriter, r *http.Request) {
+	s.setScheduleEnabled(w, r, false)
+}
+
+func (s *Server) resumeSchedule(w http.ResponseWriter, r *http.Request) {
+	s.setScheduleEnabled(w, r, true)
+}
+
+func (s *Server) listBatches(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	batches, err := s.store.ListBatches(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"batches": batches})
+}
+
+func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		QueueID  string            `json:"queueId"`
+		Name     string            `json:"name"`
+		Task     string            `json:"task"`
+		Payloads []json.RawMessage `json:"payloads"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.QueueID == "" || req.Name == "" || req.Task == "" {
+		writeError(w, 400, "queueId, name and task are required")
+		return
+	}
+	if _, err := uuid.Parse(req.QueueID); err != nil {
+		writeError(w, 400, "invalid queueId")
+		return
+	}
+	if len(req.Payloads) == 0 || len(req.Payloads) > 1000 {
+		writeError(w, 400, "payloads must contain between 1 and 1000 items")
+		return
+	}
+	payloads := make([][]byte, len(req.Payloads))
+	for i, raw := range req.Payloads {
+		if len(raw) == 0 || string(raw) == "null" {
+			payloads[i] = []byte("{}")
+			continue
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			writeError(w, 400, "each payload must be a JSON object")
+			return
+		}
+		payloads[i] = raw
+	}
+	p, _ := auth.FromContext(r.Context())
+	b, err := s.store.CreateBatch(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, payloads)
+	if errors.Is(err, billing.ErrLimitReached) {
+		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
+		return
+	}
+	if errors.Is(err, billing.ErrBlocked) {
+		writeErrorCode(w, 403, "RUN_BUDGET_BLOCKED", "This workspace cannot run work while billing is on hold.")
+		return
+	}
+	if errors.Is(err, billing.ErrNoEntitlement) {
+		writeErrorCode(w, 402, "RUN_BUDGET_NOT_CONFIGURED", "This workspace has no active plan yet.")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "batch needs at least one member")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"batch": b})
+}
+
+func (s *Server) cancelBatch(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid batch id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	b, err := s.store.CancelBatch(r.Context(), p.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "batch not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"batch": b})
 }
 
 func (s *Server) listQueues(w http.ResponseWriter, r *http.Request) {

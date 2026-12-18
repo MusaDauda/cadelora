@@ -1,0 +1,131 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useAuth } from '@clerk/clerk-react'
+import { apiFetch, type QueueSummary, type Schedule } from '../../lib/api'
+import { PageHeader } from '../../components/Shell'
+
+export function SchedulesPage() {
+  const { getToken } = useAuth()
+  const [schedules, setSchedules] = useState<Schedule[]>([])
+  const [queues, setQueues] = useState<QueueSummary[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [queueId, setQueueId] = useState('')
+  const [name, setName] = useState('')
+  const [task, setTask] = useState('echo')
+  const [cron, setCron] = useState('0 9 * * *')
+  const [timezone, setTimezone] = useState('UTC')
+  const [payload, setPayload] = useState('{}')
+
+  async function load() {
+    setLoading(true)
+    setError('')
+    try {
+      const token = await getToken()
+      const [schedData, queueData] = await Promise.all([
+        apiFetch<{ schedules: Schedule[] }>('/api/v1/schedules', token),
+        apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
+      ])
+      setSchedules(schedData.schedules ?? [])
+      setQueues(queueData.queues ?? [])
+      setQueueId((current) => current || queueData.queues?.[0]?.id || '')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load schedules.')
+    } finally {
+      setLoading(false)
+      setLoaded(true)
+    }
+  }
+
+  useEffect(() => { void load() }, [])
+
+  async function toggle(schedule: Schedule) {
+    setBusy(schedule.id)
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/schedules/${schedule.id}/${schedule.enabled ? 'pause' : 'resume'}`, token, { method: 'POST' })
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update schedule.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function create(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    let parsedPayload: unknown
+    try {
+      parsedPayload = JSON.parse(payload || '{}')
+    } catch {
+      setError('Payload must be valid JSON.')
+      return
+    }
+    setCreating(true)
+    try {
+      const token = await getToken()
+      await apiFetch('/api/v1/schedules', token, {
+        method: 'POST',
+        body: JSON.stringify({ queueId, name, task, cron, timezone, payload: parsedPayload }),
+      })
+      setName('')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create schedule.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Schedules" subtitle="Recurring runs evaluated in the schedule's timezone.">
+        <button className="btn" onClick={() => void load()}>Refresh</button>
+      </PageHeader>
+      {error && <div className="callout error" role="alert">{error}</div>}
+      <form className="card pad form-card" onSubmit={(e) => void create(e)}>
+        <h2>New schedule</h2>
+        <div className="form-grid">
+          <label className="field"><span>Queue</span>
+            <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
+              {queues.length === 0 && <option value="">No queues yet</option>}
+              {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nightly sync" required /></label>
+          <label className="field"><span>Task</span><input className="input" value={task} onChange={(e) => setTask(e.target.value)} required /></label>
+          <label className="field"><span>Cron</span><input className="input" value={cron} onChange={(e) => setCron(e.target.value)} required /></label>
+          <label className="field"><span>Timezone</span><input className="input" value={timezone} onChange={(e) => setTimezone(e.target.value)} required /></label>
+          <label className="field"><span>Payload (JSON)</span><input className="input" value={payload} onChange={(e) => setPayload(e.target.value)} /></label>
+        </div>
+        <div className="form-actions"><button className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create schedule'}</button></div>
+      </form>
+      <div className="card">
+        {loading && !loaded ? <div className="empty">Loading schedules…</div>
+          : schedules.length === 0 ? (error ? null : <div className="empty">No schedules yet.</div>)
+          : (
+            <table>
+              <thead><tr><th>Name</th><th>Task</th><th>Queue</th><th>Cron</th><th>Next run</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {schedules.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td>{s.task}</td>
+                    <td>{queues.find((q) => q.id === s.queueId)?.name || s.queueId.slice(0, 8)}</td>
+                    <td className="mono">{s.cron} <span className="muted">{s.timezone}</span></td>
+                    <td>{s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</td>
+                    <td>{s.enabled ? <span className="chip succeeded">active</span> : <span className="chip retry">paused</span>}</td>
+                    <td><button className="btn" disabled={busy === s.id} aria-busy={busy === s.id} onClick={() => void toggle(s)}>{busy === s.id ? 'Saving…' : s.enabled ? 'Pause' : 'Resume'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+      </div>
+    </>
+  )
+}

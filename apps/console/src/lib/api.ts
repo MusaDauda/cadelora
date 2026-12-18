@@ -53,3 +53,13 @@ export type WorkerSummary = {
   id: string; status: string; activeLeases: number; running: number
   totalAttempts: number; succeeded: number; failed: number; lastSeenAt?: string
 }
+
+export type Schedule = {
+  id: string; queueId: string; name: string; task: string; cron: string; timezone: string
+  enabled: boolean; payload?: unknown; nextRunAt?: string; createdAt: string; updatedAt: string
+}
+export type Batch = {
+  id: string; queueId: string; name: string; task: string; status: string
+  total: number; ready: number; running: number; succeeded: number
+  failed: number; cancelled: number; deadLettered: number; createdAt: string
+}
