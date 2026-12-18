@@ -232,7 +232,9 @@ func (s *Store) ClaimDueDeliveries(ctx context.Context, limit int) ([]DeliveryJo
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
 		UPDATE cadelora.notification_deliveries
-		SET status='pending', locked_until=NULL
+		SET status = CASE WHEN attempts + 1 >= 5 THEN 'dead' ELSE 'pending' END,
+		    attempts = attempts + 1, locked_until = NULL,
+		    last_error = COALESCE(last_error, 'delivery worker stopped before finishing')
 		WHERE status='sending' AND locked_until < now()`); err != nil {
 		return nil, err
 	}

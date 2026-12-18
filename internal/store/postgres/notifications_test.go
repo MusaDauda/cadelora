@@ -72,7 +72,7 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
-	if deliveries[0].Status != "delivered" || deliveries[0].DeliveredAt == nil {
+	if deliveries[0].Status != "delivered" || deliveries[0].DeliveredAt == nil || deliveries[0].Attempts != 2 {
 		t.Fatalf("after deliver = %+v", deliveries[0])
 	}
 
@@ -84,14 +84,21 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 	if len(deliveries) != 2 || deliveries[0].EventType != "action.pending" {
 		t.Fatalf("deliveries after action = %+v", deliveries)
 	}
+	// Re-posting the same action key must not enqueue another action.pending delivery.
+	if _, err := s.CreateAction(ctx, orgID, job.ID, "check-1", "refund", "check refund", nil); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
+	if len(deliveries) != 2 {
+		t.Fatalf("duplicate action enqueued delivery: %+v", deliveries)
+	}
 
 	// Two endpoints on the same event must each get their own delivery row.
 	ep2, err := s.CreateNotificationEndpoint(ctx, orgID, "email", "ops email", "ops@example.com", []string{"run.succeeded"}, nil, "user_1")
 	if err != nil {
 		t.Fatalf("second endpoint: %v", err)
 	}
-	job2, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-2")
-	if err != nil {
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-2"); err != nil {
 		t.Fatal(err)
 	}
 	a2, err := s.ClaimWork(ctx, queueID, "w-2", 30*time.Second)
@@ -117,7 +124,6 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 	if err := s.DeleteNotificationEndpoint(ctx, orgID, ep2.ID, "user_1"); err != nil {
 		t.Fatal(err)
 	}
-	_ = job2
 	if err := s.DeleteNotificationEndpoint(ctx, otherOrg, ep.ID, "user_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-org delete err = %v", err)
 	}

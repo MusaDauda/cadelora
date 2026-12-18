@@ -445,7 +445,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Notification endpoints: admins manage them, developers can view, secrets are shown once.
+	// Notification endpoints: admins manage and view them, secrets are shown once.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"ops","target":"https://example.com/hook","events":["run.succeeded","action.pending"]}`)))
 	if rec.Code != http.StatusCreated {

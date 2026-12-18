@@ -1,6 +1,7 @@
 package netguard
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"testing"
@@ -23,8 +24,8 @@ func TestBlockedIP(t *testing.T) {
 
 func TestClientBlocksPrivateAndRedirects(t *testing.T) {
 	c := NewClient(2 * time.Second)
-	if _, err := c.Get("https://127.0.0.1/"); err == nil {
-		t.Fatal("private address was allowed")
+	if _, err := c.Get("https://127.0.0.1/"); !errors.Is(err, ErrBlockedTarget) {
+		t.Fatalf("private address error = %v, want ErrBlockedTarget", err)
 	}
 	req, _ := http.NewRequest("GET", "https://example.com", nil)
 	if err := c.CheckRedirect(req, nil); err != http.ErrUseLastResponse {
