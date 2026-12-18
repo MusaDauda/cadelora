@@ -548,6 +548,45 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("cross-org replay status = %d, want 404", rec.Code)
 	}
 
+	// Share links: operators create/revoke, public route needs no auth and exposes no internals.
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+runResp.ID+"/share-links", strings.NewReader(`{"expiresInHours":1}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create share link status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var shareResp struct {
+		Token     string `json:"token"`
+		ShareLink struct {
+			ID string `json:"id"`
+		} `json:"shareLink"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &shareResp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(shareResp.Token, "cdlr_share_") {
+		t.Fatalf("share token = %q", shareResp.Token)
+	}
+	rec = httptest.NewRecorder()
+	New(cfg, store).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/share/"+shareResp.Token, nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"task":"echo"`) || strings.Contains(rec.Body.String(), `"orgId"`) || strings.Contains(rec.Body.String(), `"workerId"`) {
+		t.Fatalf("public share status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+runResp.ID+"/share-links", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer share create status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/share-links/"+shareResp.ShareLink.ID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("revoke share link status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	New(cfg, store).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/share/"+shareResp.Token, nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked share status = %d, want 404", rec.Code)
+	}
+
 	// A Clerk org id is mapped to an internal workspace with a default queue.
 	clerkSrv := NewWithAuth(cfg, store, orgAuth{orgID: "org_clerk_new", role: "admin"}).Handler()
 	rec = httptest.NewRecorder()

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine } from '../../lib/api'
+import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine, type ShareLink } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
@@ -29,6 +29,12 @@ export function RunDetailPage() {
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
   const [replayError, setReplayError] = useState('')
+  const [shareLinks, setShareLinks] = useState<ShareLink[]>([])
+  const [shareUrl, setShareUrl] = useState('')
+  const [shareExpiry, setShareExpiry] = useState(24)
+  const [shareBusy, setShareBusy] = useState('')
+  const [shareError, setShareError] = useState('')
+  const [shareCopied, setShareCopied] = useState(false)
 
   useEffect(() => {
     setAskOpen(false)
@@ -73,6 +79,65 @@ export function RunDetailPage() {
       threadRef.current.scrollTop = threadRef.current.scrollHeight
     }
   }, [askOpen, chat, asking])
+
+  useEffect(() => {
+    if (!isOperator || !id) return
+    let active = true
+    void (async () => {
+      try {
+        const token = await getToken()
+        const data = await apiFetch<{ shareLinks: ShareLink[] }>(`/api/v1/runs/${id}/share-links`, token)
+        if (active) setShareLinks(data.shareLinks ?? [])
+      } catch {
+        if (active) setShareLinks([])
+      }
+    })()
+    return () => { active = false }
+  }, [id, isOperator, getToken])
+
+  async function createShareLink() {
+    setShareBusy('create')
+    setShareError('')
+    setShareUrl('')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ token: string; shareLink: ShareLink }>(`/api/v1/runs/${id}/share-links`, token, {
+        method: 'POST', body: JSON.stringify({ expiresInHours: shareExpiry }),
+      })
+      setShareUrl(`${window.location.origin}/share/${data.token}`)
+      setShareCopied(false)
+      const refreshed = await apiFetch<{ shareLinks: ShareLink[] }>(`/api/v1/runs/${id}/share-links`, token)
+      setShareLinks(refreshed.shareLinks ?? [])
+    } catch (e) {
+      setShareError(e instanceof Error ? e.message : 'Could not create share link.')
+    } finally {
+      setShareBusy('')
+    }
+  }
+
+  async function revokeShareLink(linkID: string) {
+    setShareBusy(linkID)
+    setShareError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/share-links/${linkID}`, token, { method: 'DELETE' })
+      const refreshed = await apiFetch<{ shareLinks: ShareLink[] }>(`/api/v1/runs/${id}/share-links`, token)
+      setShareLinks(refreshed.shareLinks ?? [])
+    } catch (e) {
+      setShareError(e instanceof Error ? e.message : 'Could not revoke share link.')
+    } finally {
+      setShareBusy('')
+    }
+  }
+
+  async function copyShareUrl() {
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setShareCopied(true)
+    } catch {
+      setShareError('Copy failed. Select the link and copy it manually.')
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -217,6 +282,46 @@ export function RunDetailPage() {
                 <input className="input" value={replayReason} onChange={(e) => setReplayReason(e.target.value)} placeholder="Fixed the upstream error" />
               </label>
               <button className="btn primary" disabled={replaying || replayReason.trim().length < 4} onClick={() => void replay()}>{replaying ? 'Replaying…' : 'Replay run'}</button>
+            </section>
+          )}
+          {isOperator && (
+            <section className="card pad">
+              <h2>Share link</h2>
+              <p className="muted">Create a read-only status link for this run.</p>
+              {shareError && <div className="callout error" role="alert">{shareError}</div>}
+              {shareUrl && (
+                <div className="callout success">
+                  Copy this link now. It is shown once.
+                  <div className="key-reveal">
+                    <code className="code">{shareUrl}</code>
+                    <button className="btn" onClick={() => void copyShareUrl()}>{shareCopied ? 'Copied' : 'Copy'}</button>
+                  </div>
+                </div>
+              )}
+              <div className="share-controls">
+                <label className="field"><span>Expires</span>
+                  <select className="input" value={shareExpiry} onChange={(e) => setShareExpiry(Number(e.target.value))}>
+                    <option value={1}>1 hour</option>
+                    <option value={24}>24 hours</option>
+                    <option value={168}>7 days</option>
+                  </select>
+                </label>
+                <button className="btn primary" disabled={shareBusy === 'create'} onClick={() => void createShareLink()}>{shareBusy === 'create' ? 'Creating…' : 'Create link'}</button>
+              </div>
+              {shareLinks.length > 0 && (
+                <div className="share-list">
+                  {shareLinks.map((link) => {
+                    const revoked = Boolean(link.revokedAt)
+                    const expired = new Date(link.expiresAt).getTime() < Date.now()
+                    return (
+                      <div className="share-row" key={link.id}>
+                        <div><div className="mono">{link.prefix}…</div><div className="muted small">{revoked ? 'Revoked' : expired ? 'Expired' : `Expires ${new Date(link.expiresAt).toLocaleString()}`}</div></div>
+                        {!revoked && !expired && <button className="btn" disabled={shareBusy === link.id} onClick={() => void revokeShareLink(link.id)}>{shareBusy === link.id ? 'Revoking…' : 'Revoke'}</button>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </section>
           )}
           <section className="card pad">

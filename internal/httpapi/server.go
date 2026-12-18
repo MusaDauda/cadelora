@@ -66,7 +66,7 @@ func (s *Server) Handler() http.Handler { return s.cors(s.requireAuth(s.mux)) }
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" {
+		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" || strings.HasPrefix(path, "/api/v1/share/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -162,6 +162,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
+	s.mux.HandleFunc("GET /api/v1/share/{token}", s.getSharedRun)
+	s.mux.HandleFunc("GET /api/v1/runs/{id}/share-links", s.listShareLinks)
+	s.mux.HandleFunc("POST /api/v1/runs/{id}/share-links", s.createShareLink)
+	s.mux.HandleFunc("DELETE /api/v1/share-links/{id}", s.revokeShareLink)
 	s.mux.HandleFunc("POST /api/v1/workers/claim", s.claimWork)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/start", s.startAttempt)
 	s.mux.HandleFunc("POST /api/v1/attempts/{id}/heartbeat", s.heartbeat)
@@ -1506,6 +1510,105 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"job": job})
 }
 
+func (s *Server) getSharedRun(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	run, err := s.store.ResolveShareLink(r.Context(), token)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "share link not found or expired")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"run": run})
+}
+
+func (s *Server) listShareLinks(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can manage share links.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid run id")
+		return
+	}
+	links, err := s.store.ListShareLinks(r.Context(), p.OrgID, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"shareLinks": links})
+}
+
+func (s *Server) createShareLink(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can manage share links.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid run id")
+		return
+	}
+	var req struct {
+		ExpiresInHours int `json:"expiresInHours"`
+	}
+	if !decodeOptionalJSON(w, r, &req) {
+		return
+	}
+	if req.ExpiresInHours == 0 {
+		req.ExpiresInHours = 24
+	}
+	if req.ExpiresInHours < 1 || req.ExpiresInHours > 720 {
+		writeError(w, 400, "expiresInHours must be between 1 and 720")
+		return
+	}
+	job, err := s.store.GetJobForOrg(r.Context(), id, p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if job == nil {
+		writeError(w, 404, "run not found")
+		return
+	}
+	link, err := s.store.CreateShareLink(r.Context(), p.OrgID, id, p.UserID, time.Now().UTC().Add(time.Duration(req.ExpiresInHours)*time.Hour))
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "run not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"shareLink": link, "token": link.Token})
+}
+
+func (s *Server) revokeShareLink(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can manage share links.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid share link id")
+		return
+	}
+	if err := s.store.RevokeShareLink(r.Context(), p.OrgID, id, p.UserID); errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "share link not found")
+		return
+	} else if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	if !isOperator(p) {
@@ -1628,6 +1731,19 @@ func bearerToken(r *http.Request) string {
 		return ""
 	}
 	return strings.TrimSpace(h[7:])
+}
+
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	err := json.NewDecoder(r.Body).Decode(v)
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+	if err != nil {
+		writeError(w, 400, "invalid json")
+		return false
+	}
+	return true
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {

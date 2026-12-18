@@ -17,6 +17,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion.
 - Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries and a delivery log.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
+- Share links give customers a read-only status page for one run with an expiry and revocation; tokens are stored hashed and the public view omits internal fields.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key or a signed-in developer session.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.

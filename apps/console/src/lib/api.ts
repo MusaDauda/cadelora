@@ -108,3 +108,14 @@ export type AuditEntry = {
   id: number; actorType: string; actorId: string; action: string
   targetType?: string; targetId?: string; metadata?: unknown; createdAt: string
 }
+
+export type ShareLink = {
+  id: string; jobId: string; prefix: string; expiresAt: string
+  revokedAt?: string; createdBy: string; createdAt: string; lastAccessedAt?: string
+}
+export type SharedRun = {
+  id: string; task: string; status: string; attemptCount: number; maxAttempts: number
+  createdAt: string; updatedAt: string; expiresAt: string
+  attempts: { attemptNo: number; status: string; startedAt?: string; finishedAt?: string }[]
+  actions: { kind: string; summary?: string; status: string; resolvedAt?: string }[]
+}

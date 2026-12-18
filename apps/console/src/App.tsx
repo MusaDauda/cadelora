@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Show, SignIn } from '@clerk/react'
 import { Shell } from './components/Shell'
 import { RunsPage } from './features/runs/RunsPage'
@@ -13,8 +13,13 @@ import { UsageBillingPage } from './features/usage/UsageBillingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { NotificationsPage } from './features/notifications/NotificationsPage'
 import { AuditPage } from './features/audit/AuditPage'
+import { SharePage } from './features/share/SharePage'
 
 export default function App() {
+  const location = useLocation()
+  if (location.pathname.startsWith('/share/')) {
+    return <Routes><Route path="/share/:token" element={<SharePage />} /></Routes>
+  }
   return (
     <>
       <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div><SignIn /></div></Show>
