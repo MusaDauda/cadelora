@@ -7,3 +7,6 @@ node_modules/
 apps/console/.vite/
 docs/.agent-runs/
 *.tsbuildinfo
+/.env.local
+
+.env.local
