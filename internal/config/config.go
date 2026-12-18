@@ -26,6 +26,10 @@ type Config struct {
 	StripePriceTeam     string
 	StripeAPIBase       string
 	ArtifactDir         string
+	EncryptionKey       string
+	ResendAPIKey        string
+	ResendAPIBase       string
+	NotificationFrom    string
 }
 
 func Load() Config {
@@ -50,6 +54,10 @@ func Load() Config {
 		StripePriceTeam:     os.Getenv("STRIPE_PRICE_TEAM"),
 		StripeAPIBase:       env("STRIPE_API_BASE", "https://api.stripe.com"),
 		ArtifactDir:         env("ARTIFACT_STORAGE_DIR", "./data/artifacts"),
+		EncryptionKey:       os.Getenv("CADELORA_ENCRYPTION_KEY"),
+		ResendAPIKey:        os.Getenv("RESEND_API_KEY"),
+		ResendAPIBase:       env("RESEND_API_BASE", "https://api.resend.com"),
+		NotificationFrom:    env("NOTIFICATION_FROM_EMAIL", "Cadelora <notifications@example.com>"),
 	}
 }
 

@@ -9,6 +9,7 @@ const nav = [
   { label: 'Artifacts', path: '/artifacts' },
   { label: 'Queues', path: '/queues' },
   { label: 'Workers', path: '/workers' },
+  { label: 'Notifications', path: '/notifications' },
   { label: 'Usage & billing', path: '/usage-billing' },
   { label: 'Settings', path: '/settings' },
 ]

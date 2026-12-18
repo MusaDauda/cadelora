@@ -25,8 +25,13 @@ func (s *Store) CreateAction(ctx context.Context, orgID, jobID, actionKey, kind,
 	if err != nil {
 		return nil, err
 	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
 	var a Action
-	err = s.Pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		WITH job AS (SELECT org_id FROM cadelora.jobs WHERE job_id = $1::uuid AND org_id = $7::uuid)
 		INSERT INTO cadelora.actions (action_id, org_id, job_id, action_key, kind, summary, status, evidence)
 		SELECT $2::uuid, job.org_id, $1::uuid, $3, $4, NULLIF($5, ''), 'pending', $6::jsonb FROM job
@@ -39,6 +44,16 @@ func (s *Store) CreateAction(ctx context.Context, orgID, jobID, actionKey, kind,
 		return nil, ErrNotFound
 	}
 	if err != nil {
+		return nil, err
+	}
+	if a.Status == "pending" {
+		if err := s.enqueueRunEvent(ctx, tx, orgID, jobID, "action.pending", map[string]any{
+			"action": map[string]any{"id": a.ID, "kind": a.Kind, "summary": a.Summary},
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &a, nil

@@ -1,0 +1,97 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	otherOrg, _ := seedOrgAndQueue(t, s)
+
+	ep, err := s.CreateNotificationEndpoint(ctx, orgID, "webhook", "ops", "https://example.com/hook", []string{"run.succeeded", "action.pending"}, []byte("cipher"), "user_1")
+	if err != nil {
+		t.Fatalf("create endpoint: %v", err)
+	}
+	if ep.Kind != "webhook" || len(ep.Events) != 2 {
+		t.Fatalf("endpoint = %+v", ep)
+	}
+	if _, err := s.CreateNotificationEndpoint(ctx, orgID, "webhook", "bad", "https://example.com", []string{"unknown"}, nil, "user_1"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("bad event err = %v", err)
+	}
+	eps, err := s.ListNotificationEndpoints(ctx, orgID)
+	if err != nil || len(eps) != 1 {
+		t.Fatalf("endpoints = %+v err=%v", eps, err)
+	}
+	if eps, _ := s.ListNotificationEndpoints(ctx, otherOrg); len(eps) != 0 {
+		t.Fatalf("cross-org endpoints = %+v", eps)
+	}
+
+	job, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "notif-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.ClaimWork(ctx, queueID, "w-1", 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartAttempt(ctx, a.AttemptID, a.FencingToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteAttempt(ctx, a.AttemptID, a.FencingToken, true, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, err := s.ListNotificationDeliveries(ctx, orgID, 10)
+	if err != nil || len(deliveries) != 1 || deliveries[0].EventType != "run.succeeded" || deliveries[0].Status != "pending" {
+		t.Fatalf("deliveries = %+v err=%v", deliveries, err)
+	}
+	jobs, err := s.ClaimDueDeliveries(ctx, 10)
+	if err != nil || len(jobs) != 1 || jobs[0].Kind != "webhook" || jobs[0].Target != "https://example.com/hook" || string(jobs[0].SecretCipher) != "cipher" {
+		t.Fatalf("due jobs = %+v err=%v", jobs, err)
+	}
+	if err := s.MarkDeliveryFailed(ctx, jobs[0].ID, "upstream returned 500", 5); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
+	if deliveries[0].Status != "failed" || deliveries[0].Attempts != 1 || deliveries[0].LastError == "" {
+		t.Fatalf("after fail = %+v", deliveries[0])
+	}
+	// Force the retry to be due now and deliver it.
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.notification_deliveries SET next_attempt_at=now() WHERE delivery_id=$1::uuid`, jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ = s.ClaimDueDeliveries(ctx, 10)
+	if len(jobs) != 1 || jobs[0].Attempts != 1 {
+		t.Fatalf("retry jobs = %+v", jobs)
+	}
+	if err := s.MarkDeliveryDelivered(ctx, jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
+	if deliveries[0].Status != "delivered" || deliveries[0].DeliveredAt == nil {
+		t.Fatalf("after deliver = %+v", deliveries[0])
+	}
+
+	// Creating an action enqueues action.pending.
+	if _, err := s.CreateAction(ctx, orgID, job.ID, "check-1", "refund", "check refund", nil); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
+	if len(deliveries) != 2 || deliveries[0].EventType != "action.pending" {
+		t.Fatalf("deliveries after action = %+v", deliveries)
+	}
+
+	if err := s.DeleteNotificationEndpoint(ctx, otherOrg, ep.ID, "user_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org delete err = %v", err)
+	}
+	if err := s.DeleteNotificationEndpoint(ctx, orgID, ep.ID, "user_1"); err != nil {
+		t.Fatal(err)
+	}
+	if eps, _ := s.ListNotificationEndpoints(ctx, orgID); len(eps) != 0 {
+		t.Fatalf("endpoints after delete = %+v", eps)
+	}
+}

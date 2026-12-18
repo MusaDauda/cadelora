@@ -11,6 +11,7 @@ import { BatchesPage } from './features/batches/BatchesPage'
 import { ArtifactsPage } from './features/artifacts/ArtifactsPage'
 import { UsageBillingPage } from './features/usage/UsageBillingPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { NotificationsPage } from './features/notifications/NotificationsPage'
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/artifacts" element={<ArtifactsPage />} />
             <Route path="/queues" element={<QueuesPage />} />
             <Route path="/workers" element={<WorkersPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/usage-billing" element={<UsageBillingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

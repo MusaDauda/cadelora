@@ -316,6 +316,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		return nil, ErrStaleFence
 	}
 
+	notificationEvent := "run.succeeded"
 	if succeeded {
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status = 'succeeded', finished_at = now() WHERE attempt_id = $1::uuid`, attemptID); err != nil {
 			return nil, err
@@ -330,6 +331,9 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		nextStatus := "retry_wait"
 		if attemptNo >= maxAttempts {
 			nextStatus = "dead_lettered"
+			notificationEvent = "run.dead_lettered"
+		} else {
+			notificationEvent = ""
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE cadelora.attempts
@@ -356,6 +360,16 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	j, err := scanJob(ctx, tx, jobID)
 	if err != nil {
 		return nil, err
+	}
+	if notificationEvent != "" {
+		extra := map[string]any{}
+		if notificationEvent == "run.dead_lettered" {
+			extra["errorClass"] = errClass
+			extra["errorMessage"] = errMsg
+		}
+		if err := s.enqueueRunEvent(ctx, tx, orgID, jobID, notificationEvent, extra); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -442,6 +456,18 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 		}
 		if err := insertEvent(ctx, tx, e.orgID, e.jobID, e.attemptID, "attempt.lease_expired", eventData); err != nil {
 			return 0, err
+		}
+		switch nextStatus {
+		case "dead_lettered":
+			if err := s.enqueueRunEvent(ctx, tx, e.orgID, e.jobID, "run.dead_lettered", nil); err != nil {
+				return 0, err
+			}
+		case "held":
+			if err := s.enqueueRunEvent(ctx, tx, e.orgID, e.jobID, "action.pending", map[string]any{
+				"action": map[string]any{"id": actionID, "kind": "unknown_external_action"},
+			}); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

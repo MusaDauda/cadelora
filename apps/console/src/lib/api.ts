@@ -93,3 +93,13 @@ export type Artifact = {
   declaredSha256: string; verifiedSha256?: string; provider: string; state: string
   createdBy: string; createdAt: string; readyAt?: string
 }
+
+export type NotificationEndpoint = {
+  id: string; kind: 'webhook' | 'email'; name: string; target: string; events: string[]
+  enabled: boolean; createdBy: string; createdAt: string
+}
+export type NotificationDelivery = {
+  id: string; endpointId: string; endpointName: string; endpointKind: string; target: string
+  eventType: string; status: string; attempts: number; nextAttemptAt: string
+  lastError?: string; createdAt: string; deliveredAt?: string
+}

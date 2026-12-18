@@ -9,6 +9,8 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/mail"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,22 +22,24 @@ import (
 	"github.com/MusaDauda/cadelora-/internal/config"
 	"github.com/MusaDauda/cadelora-/internal/fireworks"
 	"github.com/MusaDauda/cadelora-/internal/mcp"
+	"github.com/MusaDauda/cadelora-/internal/notify"
 	"github.com/MusaDauda/cadelora-/internal/scheduling"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 	"github.com/google/uuid"
 )
 
 type Server struct {
-	cfg         config.Config
-	store       *postgres.Store
-	assistant   *assistant.Service
-	authn       auth.Authenticator
-	origin      string
-	workerToken string
-	stripe      *billing.StripeClient
-	mcp         *mcp.Server
-	artifacts   artifacts.Store
-	mux         *http.ServeMux
+	cfg           config.Config
+	store         *postgres.Store
+	assistant     *assistant.Service
+	authn         auth.Authenticator
+	origin        string
+	workerToken   string
+	stripe        *billing.StripeClient
+	mcp           *mcp.Server
+	artifacts     artifacts.Store
+	encryptionKey []byte
+	mux           *http.ServeMux
 }
 
 func New(cfg config.Config, store *postgres.Store) *Server {
@@ -49,6 +53,9 @@ func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authentica
 		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store),
 		artifacts: artifacts.NewLocal(cfg.ArtifactDir), mux: http.NewServeMux(),
+	}
+	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
+		s.encryptionKey = key
 	}
 	s.routes()
 	return s
@@ -125,6 +132,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/artifacts/{id}/content", s.uploadArtifact)
 	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.downloadArtifact)
 	s.mux.HandleFunc("DELETE /api/v1/artifacts/{id}", s.deleteArtifact)
+	s.mux.HandleFunc("GET /api/v1/notifications/endpoints", s.listNotificationEndpoints)
+	s.mux.HandleFunc("POST /api/v1/notifications/endpoints", s.createNotificationEndpoint)
+	s.mux.HandleFunc("DELETE /api/v1/notifications/endpoints/{id}", s.deleteNotificationEndpoint)
+	s.mux.HandleFunc("GET /api/v1/notifications/deliveries", s.listNotificationDeliveries)
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
 	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
 	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
@@ -578,6 +589,120 @@ func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
 
 func fmtInt(n int64) string {
 	return strconv.FormatInt(n, 10)
+}
+
+func (s *Server) listNotificationEndpoints(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot manage notifications.")
+		return
+	}
+	list, err := s.store.ListNotificationEndpoints(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"endpoints": list})
+}
+
+func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+		return
+	}
+	var req struct {
+		Kind   string   `json:"kind"`
+		Name   string   `json:"name"`
+		Target string   `json:"target"`
+		Events []string `json:"events"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	var secret string
+	var cipher []byte
+	switch req.Kind {
+	case "webhook":
+		u, err := url.Parse(strings.TrimSpace(req.Target))
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+			writeError(w, 400, "webhook target must be an absolute https URL")
+			return
+		}
+		if len(s.encryptionKey) == 0 {
+			writeErrorCode(w, 503, "ENCRYPTION_NOT_CONFIGURED", "Set CADELORA_ENCRYPTION_KEY before adding webhook endpoints.")
+			return
+		}
+		plain, rawSecret, err := notify.GenerateSecret()
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		cipher, err = notify.EncryptSecret(s.encryptionKey, rawSecret)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		secret = plain
+	case "email":
+		addr, err := mail.ParseAddress(strings.TrimSpace(req.Target))
+		if err != nil || addr.Address != strings.TrimSpace(req.Target) {
+			writeError(w, 400, "email target must be a valid email address")
+			return
+		}
+	default:
+		writeError(w, 400, "kind must be webhook or email")
+		return
+	}
+	ep, err := s.store.CreateNotificationEndpoint(r.Context(), p.OrgID, req.Kind, req.Name, req.Target, req.Events, cipher, p.UserID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name, target and at least one valid event are required")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	resp := map[string]any{"endpoint": ep}
+	if secret != "" {
+		resp["secret"] = secret
+	}
+	writeJSON(w, 201, resp)
+}
+
+func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid endpoint id")
+		return
+	}
+	if err := s.store.DeleteNotificationEndpoint(r.Context(), p.OrgID, id, p.UserID); errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "endpoint not found")
+		return
+	} else if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "API keys cannot manage notifications.")
+		return
+	}
+	list, err := s.store.ListNotificationDeliveries(r.Context(), p.OrgID, 50)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"deliveries": list})
 }
 
 func canManageBilling(p auth.Principal) bool {

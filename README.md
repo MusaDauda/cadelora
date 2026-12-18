@@ -15,6 +15,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs and cancel the whole batch, including active attempts and reservations.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion.
+- Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries and a delivery log.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key or a signed-in developer session.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
@@ -77,6 +78,8 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_TEAM` enable billing.
 - `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes.
+- `CADELORA_ENCRYPTION_KEY` is a 32-byte hex/base64 key used to encrypt webhook signing secrets.
+- `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` enable email notifications.
 - Hosted Postgres providers that require direct TLS (for example Archil) can use `?sslnegotiation=direct&sslmode=verify-full` in `DATABASE_URL`; Cadelora handles that TLS mode.
 - `CADELORA_CONSOLE_ORIGIN` is the allowed console origin for CORS and Stripe redirects.
 
@@ -109,6 +112,8 @@ internal/
   fireworks/           Fireworks client
   httpapi/             HTTP handlers and auth middleware
   mcp/                 MCP JSON-RPC tools
+  netguard/            outbound HTTP client with private-IP blocking
+  notify/              notification encryption and webhook/email delivery
   scheduling/          cron parser and next-run calculation
   store/postgres/      PostgreSQL queries and transactions
   worker/              task handler registry

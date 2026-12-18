@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora-/internal/config"
+	"github.com/MusaDauda/cadelora-/internal/notify"
 	"github.com/MusaDauda/cadelora-/internal/store/postgres"
 )
 
@@ -22,6 +23,14 @@ func main() {
 	}
 	defer store.Close()
 
+	var encryptionKey []byte
+	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
+		encryptionKey = key
+	} else {
+		log.Printf("notifications: webhook signing disabled: %v", err)
+	}
+	dispatcher := notify.NewDispatcher(store, encryptionKey, cfg.ResendAPIKey, cfg.NotificationFrom)
+	dispatcher.ResendBase = cfg.ResendAPIBase
 	log.Println("cadelora-scheduler started")
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -35,6 +44,11 @@ func main() {
 			log.Printf("schedules: %v", err)
 		} else if n > 0 {
 			log.Printf("schedules: admitted %d due runs", n)
+		}
+		if n, err := dispatcher.ProcessDue(ctx, 50); err != nil {
+			log.Printf("notifications: %v", err)
+		} else if n > 0 {
+			log.Printf("notifications: processed %d deliveries", n)
 		}
 		select {
 		case <-ctx.Done():

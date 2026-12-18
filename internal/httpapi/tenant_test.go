@@ -111,7 +111,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.batches (batch_id,org_id,queue_id,name,task,status,total) VALUES ($1::uuid,$2::uuid,$3::uuid,'batch-b','echo','running',1)`, batchB, orgB, queueB); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", StripeWebhookSecret: "whsec_test", ArtifactDir: t.TempDir()}
+	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", StripeWebhookSecret: "whsec_test", ArtifactDir: t.TempDir(), EncryptionKey: "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"}
 	srv := NewWithAuth(cfg, store, orgAuth{orgID: orgA}).Handler()
 	operatorSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "operator"}).Handler()
 	viewerSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgA, role: "viewer"}).Handler()
@@ -443,6 +443,45 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "duplicate") {
 		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Notification endpoints: admins manage them, developers can view, secrets are shown once.
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"ops","target":"https://example.com/hook","events":["run.succeeded","action.pending"]}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create notification endpoint status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var notifResp struct {
+		Endpoint struct {
+			ID string `json:"id"`
+		} `json:"endpoint"`
+		Secret string `json:"secret"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &notifResp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(notifResp.Secret, "whsec_") || notifResp.Endpoint.ID == "" {
+		t.Fatalf("notification create = %+v", notifResp)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"ops"`) || strings.Contains(rec.Body.String(), notifResp.Secret) {
+		t.Fatalf("list notification endpoints = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"x","target":"https://example.com/hook","events":["run.succeeded"]}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer notification create status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("notification deliveries status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete notification endpoint status = %d", rec.Code)
 	}
 
 	// Replay is operator-only and org-scoped.
