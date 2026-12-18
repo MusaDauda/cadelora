@@ -14,7 +14,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs and cancel the whole batch, including active attempts and reservations.
-- Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion.
+- Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion. Storage is provider-neutral: local filesystem by default or any S3-compatible store (Archil S3, Cloudflare R2, MinIO, AWS S3).
 - Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries and a delivery log.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
 - Share links give customers a read-only status page for one run with an expiry and revocation; tokens are stored hashed and the public view omits internal fields.
@@ -25,7 +25,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 
 ## Local setup
 
-You need Go 1.24+, Node 20+, PostgreSQL 16+, and a Clerk application. Docker is optional. `infra/compose.yaml` includes PostgreSQL.
+You need Go 1.25+, Node 20+, PostgreSQL 16+, and a Clerk application. Docker is optional. `infra/compose.yaml` includes PostgreSQL.
 
 ```bash
 cp .env.example .env
@@ -79,7 +79,9 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - `WORKER_API_TOKEN` is the shared secret between the worker and API.
 - `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_TEAM` enable billing.
-- `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes.
+- `ARTIFACT_PROVIDER` is `local` or `s3`.
+- `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes when using `local`.
+- `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` configure S3-compatible artifact storage. Keep `S3_FORCE_PATH_STYLE=true` for Archil, R2, and MinIO.
 - `CADELORA_ENCRYPTION_KEY` is a 32-byte hex/base64 key used to encrypt webhook signing secrets.
 - `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` enable email notifications.
 - Hosted Postgres providers that require direct TLS (for example Archil) can use `?sslnegotiation=direct&sslmode=verify-full` in `DATABASE_URL`; Cadelora handles that TLS mode.

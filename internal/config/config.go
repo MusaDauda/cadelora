@@ -26,6 +26,14 @@ type Config struct {
 	StripePriceTeam     string
 	StripeAPIBase       string
 	ArtifactDir         string
+	ArtifactProvider    string
+	S3Endpoint          string
+	S3Region            string
+	S3Bucket            string
+	S3AccessKey         string
+	S3SecretKey         string
+	S3SessionToken      string
+	S3PathStyle         bool
 	EncryptionKey       string
 	ResendAPIKey        string
 	ResendAPIBase       string
@@ -54,6 +62,14 @@ func Load() Config {
 		StripePriceTeam:     os.Getenv("STRIPE_PRICE_TEAM"),
 		StripeAPIBase:       env("STRIPE_API_BASE", "https://api.stripe.com"),
 		ArtifactDir:         env("ARTIFACT_STORAGE_DIR", "./data/artifacts"),
+		ArtifactProvider:    env("ARTIFACT_PROVIDER", "local"),
+		S3Endpoint:          os.Getenv("S3_ENDPOINT"),
+		S3Region:            env("S3_REGION", "us-east-1"),
+		S3Bucket:            os.Getenv("S3_BUCKET"),
+		S3AccessKey:         os.Getenv("S3_ACCESS_KEY"),
+		S3SecretKey:         os.Getenv("S3_SECRET_KEY"),
+		S3SessionToken:      os.Getenv("S3_SESSION_TOKEN"),
+		S3PathStyle:         env("S3_FORCE_PATH_STYLE", "true") == "true",
 		EncryptionKey:       os.Getenv("CADELORA_ENCRYPTION_KEY"),
 		ResendAPIKey:        os.Getenv("RESEND_API_KEY"),
 		ResendAPIBase:       env("RESEND_API_BASE", "https://api.resend.com"),

@@ -47,12 +47,19 @@ func New(cfg config.Config, store *postgres.Store) *Server {
 }
 
 func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authenticator) *Server {
+	return NewWithDeps(cfg, store, authn, nil)
+}
+
+func NewWithDeps(cfg config.Config, store *postgres.Store, authn auth.Authenticator, art artifacts.Store) *Server {
 	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
+	if art == nil {
+		art = artifacts.NewLocal(cfg.ArtifactDir)
+	}
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store),
-		artifacts: artifacts.NewLocal(cfg.ArtifactDir), mux: http.NewServeMux(),
+		artifacts: art, mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
@@ -116,7 +123,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{
 			"status":           "operational",
-			"artifactProvider": "local",
+			"artifactProvider": s.cfg.ArtifactProvider,
 			"aiModel":          s.cfg.FireworksModel,
 		})
 	})
