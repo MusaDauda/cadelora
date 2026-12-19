@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react'
 import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, Icon, formatDateTime, formatUsd, relativeTime, shortId, useToast } from '../../components/ui'
+import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 function minutes(seconds: number) { return Math.round(seconds / 60) }
@@ -177,11 +178,12 @@ export function UsageBillingPage() {
 
           <section className="card pad" style={{ marginTop: 14 }}>
             <div className="timeline-head" style={{ marginBottom: 10 }}>
-              <h2 style={{ margin: 0 }}>Plan & billing</h2>
+              <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}><BrandIcon name="stripe" size={16} /> Plan & billing</h2>
               {billing?.customerId && canBill && <button type="button" className="btn sm" disabled={busy === 'portal'} onClick={() => void openPortal()}>{busy === 'portal' ? 'Opening…' : 'Manage billing'}</button>}
             </div>
             {billing?.customerId && (
               <div className="billing-current">
+                <BrandIcon name="stripe" size={14} />
                 <StatusChip status={billing.status === 'active' ? 'active' : billing.status} />
                 {billing.currentPeriodEnd && <span className="muted">{billing.cancelAtPeriodEnd ? 'Ends' : 'Renews'} {formatDateTime(billing.currentPeriodEnd)}</span>}
               </div>

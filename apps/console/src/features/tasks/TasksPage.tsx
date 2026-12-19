@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react'
 import { apiFetch, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, Icon, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type FormState = { id: string; name: string; description: string; method: string; url: string; headers: string; timeout: number; enabled: boolean }
@@ -131,7 +132,7 @@ export function TasksPage() {
         <div className="sandbox-list">
           {tasks.filter((t) => t.builtin).map((t) => (
             <div className="sandbox-row" key={t.name}>
-              <div className="sandbox-card-icon"><Icon name={t.name === 'echo' ? 'check' : t.name === 'sleep' ? 'clock' : 'zap'} size={15} /></div>
+              <div className="sandbox-card-icon"><BrandIcon name={brandForTask(t.name) ?? 'http'} size={17} /></div>
               <div className="sandbox-main">
                 <div className="sandbox-head"><span className="sandbox-name mono">{t.name}</span><span className="chip neutral">Built-in</span></div>
                 <div className="muted">{t.description}</div>
@@ -161,7 +162,7 @@ export function TasksPage() {
                 <tbody>
                   {custom.map((t) => (
                     <tr key={t.id}>
-                      <td><span className="cell-strong mono">{t.name}</span></td>
+                      <td><span className="cell-main"><span className="sandbox-card-icon" style={{ width: 24, height: 24 }}><BrandIcon name={brandForTask(t.name, t.kind) ?? 'http'} size={14} /></span><span className="cell-strong mono">{t.name}</span></span></td>
                       <td><span className="chip neutral">{t.config?.method ?? 'POST'}</span> <span className="mono">{t.config?.url}</span></td>
                       <td className="muted">{t.description || '—'}</td>
                       <td><StatusChip status={t.enabled ? 'active' : 'disabled'} /></td>

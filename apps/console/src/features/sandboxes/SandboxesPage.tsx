@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react'
 import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxFile, type SandboxPort, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { BrandIcon, brandForImage } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type WorkspaceTab = 'terminal' | 'files' | 'ports'
@@ -362,7 +363,7 @@ export function SandboxesPage() {
             return (
               <div className="sandbox-row" key={sb.id} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div className="sandbox-card-icon"><Icon name="terminal" size={15} /></div>
+                  <div className="sandbox-card-icon"><BrandIcon name={brandForImage(sb.baseImage)} size={17} /></div>
                   <div className="sandbox-main">
                     <div className="sandbox-head">
                       <span className="sandbox-name">{sb.name}</span>
@@ -370,7 +371,7 @@ export function SandboxesPage() {
                       <span className="muted small">created {relativeTime(sb.createdAt)}</span>
                     </div>
                     <div className="sandbox-meta">
-                      <span className="sandbox-pill">{sb.baseImage}</span>
+                      <span className="sandbox-pill brand-pill"><BrandIcon name={brandForImage(sb.baseImage)} size={12} /> {sb.baseImage}</span>
                       <span className="sandbox-pill">{sb.vcpuCount} vCPU</span>
                       <span className="sandbox-pill">{sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span>
                       <span className="sandbox-pill">{sb.region}</span>
@@ -517,7 +518,7 @@ export function SandboxesPage() {
           <div className="preset-grid">
             {presets.map((p) => (
               <button type="button" key={p.id} className={`preset-card ${preset === p.id ? 'active' : ''}`} onClick={() => choosePreset(p)}>
-                <span className="preset-name">{p.name}</span>
+                <span className="preset-name"><BrandIcon name={brandForImage(p.image)} size={15} /> {p.name}</span>
                 <span className="muted small">{p.description}</span>
               </button>
             ))}

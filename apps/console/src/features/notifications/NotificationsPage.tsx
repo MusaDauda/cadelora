@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react'
 import { apiFetch, type NotificationDelivery, type NotificationEndpoint } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 const eventOptions = [
@@ -168,7 +169,7 @@ export function NotificationsPage() {
                   {endpoints.map((ep) => (
                     <tr key={ep.id}>
                       <td><span className="cell-strong">{ep.name}</span></td>
-                      <td><span className="chip neutral">{ep.kind}</span></td>
+                      <td><span className="chip neutral brand-pill"><BrandIcon name={ep.kind === 'email' ? 'email' : 'webhook'} size={12} /> {ep.kind}</span></td>
                       <td className="mono">{ep.target}</td>
                       <td>{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
                       <td><div className="cell-actions">{isAdmin && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}</div></td>
@@ -192,7 +193,7 @@ export function NotificationsPage() {
                 {deliveries.map((d) => (
                   <tr key={d.id}>
                     <td>{d.eventType.replaceAll('.', ' ')}</td>
-                    <td>{d.endpointName}</td>
+                    <td><span className="brand-pill"><BrandIcon name={d.endpointKind === 'email' ? 'email' : 'webhook'} size={13} /> {d.endpointName}</span></td>
                     <td><StatusChip status={d.status} /></td>
                     <td className="mono">{d.attempts}</td>
                     <td className="muted">{d.lastError || '—'}</td>

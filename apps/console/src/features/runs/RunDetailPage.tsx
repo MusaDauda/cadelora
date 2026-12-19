@@ -5,6 +5,7 @@ import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job,
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
+import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type DetailTab = 'logs' | 'events' | 'payload'
@@ -379,7 +380,7 @@ export function RunDetailPage() {
             <h2>Details</h2>
             <dl className="kv">
               <dt>Status</dt><dd><StatusChip status={job.status} /></dd>
-              <dt>Task</dt><dd>{job.task}</dd>
+              <dt>Task</dt><dd><span className="brand-pill">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}{job.task}</span></dd>
               <dt>Queue</dt><dd className="mono">{shortId(job.queueId)}</dd>
               <dt>Created</dt><dd title={formatDateTime(job.createdAt)}>{formatDateTime(job.createdAt)}</dd>
               <dt>Updated</dt><dd title={formatDateTime(job.updatedAt)}>{relativeTime(job.updatedAt)}</dd>

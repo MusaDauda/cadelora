@@ -4,6 +4,7 @@ import { useAuth } from '@clerk/react'
 import { apiFetch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type Tab = 'all' | 'running' | 'attention' | 'succeeded'
@@ -226,7 +227,7 @@ export function RunsPage() {
                           <CopyButton value={job.id} label="Copy run ID" />
                         </div>
                       </td>
-                      <td><span className="cell-strong">{job.task}</span></td>
+                      <td><span className="cell-main">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}<span className="cell-strong">{job.task}</span></span></td>
                       <td>{queueMap.get(job.queueId) || shortId(job.queueId)}</td>
                       <td><StatusChip status={job.status} /></td>
                       <td><span className="mono">{job.attemptCount} / {job.maxAttempts}</span></td>

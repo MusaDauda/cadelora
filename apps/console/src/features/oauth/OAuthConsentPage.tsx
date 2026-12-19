@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { OrganizationSwitcher, useAuth, useOrganization, useUser } from '@clerk/react'
 import { apiFetch } from '../../lib/api'
+import { BrandIcon, brandForAppName } from '../../components/BrandIcon'
 
 const scopeCopy: Record<string, string> = {
   'mcp:read': 'View runs, queues, workers, actions, schedules, batches, files and usage',
@@ -86,7 +87,7 @@ export function OAuthConsentPage() {
           <div className="empty">Loading request…</div>
         ) : (
           <>
-            <div><div className="eyebrow">App connection</div><h1>Connect {preview.client.name}</h1></div>
+            <div><div className="eyebrow">App connection</div><h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{brandForAppName(preview.client.name) && <BrandIcon name={brandForAppName(preview.client.name)!} size={24} />} Connect {preview.client.name}</h1></div>
             <p className="muted">{preview.client.name} wants to access <b>{preview.workspace.name}</b> as {user?.primaryEmailAddress?.emailAddress ?? preview.signedInAs ?? 'your account'}.</p>
             <section>
               <h2>This app will be able to</h2>

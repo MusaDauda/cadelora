@@ -3,6 +3,7 @@ import { useAuth, useOrganization } from '@clerk/react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Modal, formatDateTime, handleTabKeys, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { BrandIcon, brandForAppName } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type SettingsTab = 'keys' | 'apps' | 'members' | 'data'
@@ -234,7 +235,7 @@ export function SettingsPage() {
                 <div className="sandbox-list">
                   {grants.map((g) => (
                     <div className="sandbox-row" key={g.clientId}>
-                      <div className="sandbox-card-icon"><Icon name="spark" size={15} /></div>
+                      <div className="sandbox-card-icon">{brandForAppName(g.clientName) ? <BrandIcon name={brandForAppName(g.clientName)!} size={17} /> : <Icon name="spark" size={15} />}</div>
                       <div className="sandbox-main">
                         <div className="sandbox-head"><span className="sandbox-name">{g.clientName}</span><span className="muted small">connected {relativeTime(g.createdAt)}</span></div>
                         <div className="chip-row">{g.scopes.map((scope) => <span className="sandbox-pill" key={scope}>{scopeLabels[scope] ?? scope}</span>)}</div>

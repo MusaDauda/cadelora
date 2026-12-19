@@ -661,3 +661,7 @@ tr.clickable { cursor: pointer; }
 .workspace-hint { color: var(--ink-muted); font-size: 11.5px; line-height: 17px; }
 .file-upload-btn { position: relative; overflow: hidden; }
 .file-upload-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.brand-icon { flex: 0 0 auto; display: inline-block; vertical-align: middle; }
+.brand-pill { display: inline-flex; align-items: center; gap: 5px; }
+.preset-name { display: inline-flex; align-items: center; gap: 6px; }
