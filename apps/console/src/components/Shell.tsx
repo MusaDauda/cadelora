@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { OrganizationSwitcher, UserButton, useOrganization } from '@clerk/react'
 import { Icon, StatusChip, useTheme, type IconName } from './ui'
-import { AssistantDrawer } from '../features/assistant/AssistantDrawer'
 
 export { StatusChip }
 
@@ -13,6 +12,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     label: 'Workspace',
     items: [
       { label: 'Runs', path: '/', icon: 'runs' },
+      { label: 'Assistant', path: '/assistant', icon: 'spark' },
       { label: 'Tasks', path: '/tasks', icon: 'zap' },
       { label: 'Actions', path: '/actions', icon: 'actions' },
       { label: 'Schedules', path: '/schedules', icon: 'schedules' },
@@ -35,7 +35,7 @@ const groups: { label: string; items: NavItem[] }[] = [
 ]
 
 const pageTitles: [string, string][] = [
-  ['/runs', 'Runs'], ['/tasks', 'Tasks'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
+  ['/runs', 'Runs'], ['/assistant', 'Assistant'], ['/tasks', 'Tasks'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
   ['/artifacts', 'Files'], ['/sandboxes', 'Sandboxes'], ['/queues', 'Queues'], ['/workers', 'Workers'],
   ['/notifications', 'Notifications'], ['/usage-billing', 'Usage & billing'], ['/settings', 'Settings'],
   ['/audit', 'Audit log'],
@@ -53,8 +53,6 @@ export function Shell() {
   const navigate = useNavigate()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
-  const [assistantOpen, setAssistantOpen] = useState(false)
-  const [refreshKey, setRefreshKey] = useState(0)
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -107,12 +105,6 @@ export function Shell() {
     const params = new URLSearchParams(location.search)
     if (location.pathname === '/') setQuery(params.get('q') ?? '')
   }, [location.pathname, location.search])
-
-  useEffect(() => {
-    function onRefresh() { setRefreshKey((k) => k + 1) }
-    window.addEventListener('cadelora:refresh', onRefresh)
-    return () => window.removeEventListener('cadelora:refresh', onRefresh)
-  }, [])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -203,9 +195,6 @@ export function Shell() {
             <kbd>⌘K</kbd>
           </form>
           <div className="topbar-right">
-            <button type="button" className="btn sm assistant-open" aria-label="Open Cadelora Assistant" onClick={() => setAssistantOpen(true)}>
-              <Icon name="spark" size={14} /><span className="assistant-open-label">Assistant</span>
-            </button>
             <NavLink to="/notifications" className="icon-btn" aria-label="Notifications">
               <Icon name="bell" size={16} />
             </NavLink>
@@ -213,9 +202,8 @@ export function Shell() {
             <UserButton />
           </div>
         </header>
-        <main className="content" id="main-content"><Outlet key={refreshKey} /></main>
+        <main className="content" id="main-content"><Outlet /></main>
       </div>
-      <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </div>
   )
 }

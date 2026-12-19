@@ -6,7 +6,7 @@ export type IconName =
   | 'menu' | 'close' | 'plus' | 'refresh' | 'copy' | 'check' | 'chevronDown' | 'chevronRight'
   | 'chevronLeft' | 'more' | 'external' | 'book' | 'activity' | 'terminal' | 'play' | 'pause'
   | 'stop' | 'trash' | 'alert' | 'clock' | 'lock' | 'key' | 'download' | 'arrowLeft' | 'filter'
-  | 'spark' | 'box' | 'zap' | 'info' | 'layers' | 'eye' | 'upload'
+  | 'spark' | 'box' | 'zap' | 'info' | 'layers' | 'eye' | 'upload' | 'arrowUp'
 
 const iconPaths: Record<IconName, ReactNode> = {
   runs: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></>,
@@ -57,6 +57,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   layers: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5M3 16l9 5 9-5" /></>,
   eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
   upload: <><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></>,
+  arrowUp: <><path d="M12 19V5M6 11l6-6 6 6" /></>,
 }
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {

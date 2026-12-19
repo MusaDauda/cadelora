@@ -17,6 +17,7 @@ import { NotificationsPage } from './features/notifications/NotificationsPage'
 import { AuditPage } from './features/audit/AuditPage'
 import { SharePage } from './features/share/SharePage'
 import { OAuthConsentPage } from './features/oauth/OAuthConsentPage'
+import { AssistantPage } from './features/assistant/AssistantPage'
 
 export default function App() {
   const location = useLocation()
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/oauth/authorize" element={<OAuthConsentPage />} />
           <Route element={<Shell />}>
             <Route path="/" element={<RunsPage />} />
+            <Route path="/assistant" element={<AssistantPage />} />
             <Route path="/runs/:id" element={<RunDetailPage />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/actions" element={<ActionsPage />} />
