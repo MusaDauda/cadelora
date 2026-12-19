@@ -148,19 +148,18 @@ export function BatchesPage() {
     setBusy(batch.id)
     setError('')
     const detailOpen = detailIdRef.current === batch.id
-    const reqAtStart = detailReq.current
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/batches/${batch.id}/cancel`, token, { method: 'POST' })
       toast('Batch cancelled')
       await load()
-      if (detailOpen && detailIdRef.current === batch.id && detailReq.current === reqAtStart) await refreshDetail()
+      if (detailIdRef.current === batch.id) await refreshDetail()
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Could not cancel batch.'
-      if (detailOpen && detailIdRef.current === batch.id && detailReq.current === reqAtStart) setDetailError(msg)
+      if (detailOpen && detailIdRef.current === batch.id) setDetailError(msg)
       else setError(msg)
     } finally {
-      setBusy('')
+      setBusy((cur) => cur === batch.id ? '' : cur)
     }
   }
 

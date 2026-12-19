@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type NotificationDelivery, type NotificationEndpoint } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
@@ -38,6 +38,7 @@ export function NotificationsPage() {
   const [editEnabled, setEditEnabled] = useState(true)
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState('')
+  const editReq = useRef(0)
   const [testingId, setTestingId] = useState('')
 
   async function load() {
@@ -114,9 +115,18 @@ export function NotificationsPage() {
     }
   }
 
+  function closeEdit() {
+    editReq.current++
+    setEditing(null)
+    setEditError('')
+    setSavingEdit(false)
+  }
+
   function openEdit(ep: NotificationEndpoint) {
     setError('')
     setEditError('')
+    setSavingEdit(false)
+    editReq.current++
     setEditing(ep)
     setEditName(ep.name)
     setEditTarget(ep.target)
@@ -129,19 +139,22 @@ export function NotificationsPage() {
     if (!editing) return
     setEditError('')
     setSavingEdit(true)
+    const req = ++editReq.current
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/notifications/endpoints/${editing.id}`, token, {
         method: 'PUT',
         body: JSON.stringify({ name: editName, target: editTarget, events: editEvents, enabled: editEnabled }),
       })
+      if (req !== editReq.current) return
       toast('Endpoint updated')
       setEditing(null)
       await load()
     } catch (e) {
+      if (req !== editReq.current) return
       setEditError(e instanceof Error ? e.message : "Couldn't update endpoint.")
     } finally {
-      setSavingEdit(false)
+      if (req === editReq.current) setSavingEdit(false)
     }
   }
 
@@ -254,13 +267,13 @@ export function NotificationsPage() {
       </>}
       <Modal
         open={editing !== null}
-        onClose={() => { setEditing(null); setEditError('') }}
+        onClose={closeEdit}
         title="Edit endpoint"
         description={editing ? `Change where ${editing.kind === 'email' ? 'emails' : 'webhooks'} go and which events trigger them.` : ''}
         width={480}
         footer={(
           <>
-            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+            <button type="button" className="btn" onClick={closeEdit}>Cancel</button>
             <button type="submit" form="notif-edit-form" className="btn primary" disabled={savingEdit || editEvents.length === 0}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
           </>
         )}
