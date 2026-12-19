@@ -40,6 +40,7 @@ export function NotificationsPage() {
   const [editError, setEditError] = useState('')
   const editReq = useRef(0)
   const [testingId, setTestingId] = useState('')
+  const [retryingId, setRetryingId] = useState('')
 
   async function load() {
     if (!isAdmin) {
@@ -173,6 +174,27 @@ export function NotificationsPage() {
     }
   }
 
+  async function retryDelivery(d: NotificationDelivery) {
+    const ok = await confirm({
+      title: `Retry delivery to ${d.endpointName}?`,
+      description: 'Cadelora will try sending it again up to 5 times.',
+      confirmLabel: 'Retry delivery',
+    })
+    if (!ok) return
+    setRetryingId(d.id)
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/notifications/deliveries/${d.id}/retry`, token, { method: 'POST' })
+      toast('Delivery queued for retry')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't retry delivery.")
+    } finally {
+      setRetryingId('')
+    }
+  }
+
   async function copySecret() {
     try {
       await navigator.clipboard.writeText(secret)
@@ -247,7 +269,7 @@ export function NotificationsPage() {
         {loading && !loaded ? <div className="empty">Loading deliveries…</div> : deliveries.length === 0 ? <EmptyState icon="notifications" title="No deliveries yet" description="Alerts appear here after a matching run event fires." /> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th></tr></thead>
+              <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id}>
@@ -257,6 +279,11 @@ export function NotificationsPage() {
                     <td className="mono">{d.attempts}</td>
                     <td className="muted">{d.lastError || '—'}</td>
                     <td title={formatDateTime(d.createdAt)}>{relativeTime(d.createdAt)}</td>
+                    <td><div className="cell-actions">
+                      {isAdmin && (d.status === 'failed' || d.status === 'dead') && (
+                        <button type="button" className="btn sm" aria-label={`Retry delivery to ${d.endpointName}`} disabled={retryingId === d.id} onClick={() => void retryDelivery(d)}>{retryingId === d.id ? 'Retrying…' : 'Retry'}</button>
+                      )}
+                    </div></td>
                   </tr>
                 ))}
               </tbody>

@@ -412,6 +412,10 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"endpoint_id": uuidProp("Notification endpoint UUID"),
 		}, "endpoint_id"), perm: adminPerm, scope: ScopeAdmin, run: s.testNotificationEndpoint})
+	s.add(Tool{Name: "retry_notification_delivery", Description: "Queue a failed or dead notification delivery for retry.",
+		InputSchema: obj(map[string]any{
+			"delivery_id": uuidProp("Notification delivery UUID"),
+		}, "delivery_id"), perm: adminPerm, scope: ScopeAdmin, run: s.retryNotificationDelivery})
 	s.add(Tool{Name: "list_notification_deliveries", Description: "Read recent notification delivery attempts and their outcome.",
 		InputSchema: obj(map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
@@ -1092,6 +1096,24 @@ func (s *Server) testNotificationEndpoint(ctx context.Context, c Caller, args ma
 		return nil, errors.New("could not queue test notification")
 	}
 	return map[string]any{"ok": true, "deliveryId": deliveryID}, nil
+}
+
+func (s *Server) retryNotificationDelivery(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["delivery_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("delivery_id must be a UUID")
+	}
+	err := s.store.RetryNotificationDelivery(ctx, c.OrgID, id, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("delivery not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("only failed or dead deliveries can be retried")
+	}
+	if err != nil {
+		return nil, errors.New("could not retry delivery")
+	}
+	return map[string]any{"ok": true, "deliveryId": id}, nil
 }
 
 func (s *Server) listNotificationDeliveries(ctx context.Context, c Caller, args map[string]any) (any, error) {

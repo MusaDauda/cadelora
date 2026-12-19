@@ -301,6 +301,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/notifications/endpoints/{id}/test", s.testNotificationEndpoint)
 	s.mux.HandleFunc("DELETE /api/v1/notifications/endpoints/{id}", s.deleteNotificationEndpoint)
 	s.mux.HandleFunc("GET /api/v1/notifications/deliveries", s.listNotificationDeliveries)
+	s.mux.HandleFunc("POST /api/v1/notifications/deliveries/{id}/retry", s.retryNotificationDelivery)
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
 	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
 	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
@@ -1034,6 +1035,33 @@ func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) retryNotificationDelivery(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid delivery id")
+		return
+	}
+	err := s.store.RetryNotificationDelivery(r.Context(), p.OrgID, id, p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "delivery not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 409, "Only failed or dead deliveries can be retried.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "deliveryId": id})
 }
 
 func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Request) {

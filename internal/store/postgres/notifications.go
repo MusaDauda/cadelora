@@ -415,3 +415,37 @@ func (s *Store) EnqueueTestNotification(ctx context.Context, orgID, endpointID, 
 	}
 	return id, nil
 }
+
+// RetryNotificationDelivery resets a failed or dead delivery so the dispatcher
+// picks it up again with a fresh retry budget.
+func (s *Store) RetryNotificationDelivery(ctx context.Context, orgID, deliveryID, actor string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var status string
+	err = tx.QueryRow(ctx, `
+		SELECT status FROM cadelora.notification_deliveries
+		WHERE delivery_id=$1::uuid AND org_id=$2::uuid
+		FOR UPDATE`, deliveryID, orgID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "failed" && status != "dead" {
+		return ErrInvalidState
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE cadelora.notification_deliveries
+		SET status='pending', attempts=0, next_attempt_at=now(), locked_until=NULL, last_error=NULL
+		WHERE delivery_id=$1::uuid AND org_id=$2::uuid`, deliveryID, orgID); err != nil {
+		return err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, "user", actor, "notification_delivery.retried", "notification_delivery", deliveryID, map[string]any{"previousStatus": status}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

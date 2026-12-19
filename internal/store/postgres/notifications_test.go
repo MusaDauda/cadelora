@@ -172,3 +172,58 @@ func TestNotificationEndpointUpdateAndTest(t *testing.T) {
 		t.Fatalf("test delivery = %+v err=%v", deliveries, err)
 	}
 }
+
+func TestNotificationDeliveryRetry(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, _ := seedOrgAndQueue(t, s)
+	otherOrg, _ := seedOrgAndQueue(t, s)
+	ep, err := s.CreateNotificationEndpoint(ctx, orgID, "webhook", "ops", "https://example.com/hook", []string{"run.succeeded"}, []byte("cipher"), "user_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deliveryID, err := s.EnqueueTestNotification(ctx, orgID, ep.ID, "user_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RetryNotificationDelivery(ctx, orgID, deliveryID, "user_1"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("retry pending err = %v, want ErrInvalidState", err)
+	}
+	if err := s.MarkDeliveryFailed(ctx, deliveryID, "upstream returned 500", 1); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, _ := s.ListNotificationDeliveries(ctx, orgID, 10)
+	if len(deliveries) != 1 || deliveries[0].Status != "dead" || deliveries[0].Attempts != 1 || deliveries[0].LastError == "" {
+		t.Fatalf("dead delivery = %+v", deliveries)
+	}
+	if err := s.RetryNotificationDelivery(ctx, otherOrg, deliveryID, "user_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org retry err = %v, want ErrNotFound", err)
+	}
+	if err := s.RetryNotificationDelivery(ctx, orgID, deliveryID, "user_1"); err != nil {
+		t.Fatalf("retry dead delivery: %v", err)
+	}
+	deliveries, _ = s.ListNotificationDeliveries(ctx, orgID, 10)
+	if len(deliveries) != 1 || deliveries[0].Status != "pending" || deliveries[0].Attempts != 0 || deliveries[0].LastError != "" {
+		t.Fatalf("retried delivery = %+v", deliveries)
+	}
+	due, err := s.ClaimDueDeliveries(ctx, 10)
+	if err != nil || len(due) != 1 || due[0].ID != deliveryID {
+		t.Fatalf("due after retry = %+v err=%v", due, err)
+	}
+	if err := s.MarkDeliveryDelivered(ctx, deliveryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RetryNotificationDelivery(ctx, orgID, deliveryID, "user_1"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("retry delivered err = %v, want ErrInvalidState", err)
+	}
+	if err := s.RetryNotificationDelivery(ctx, orgID, "00000000-0000-0000-0000-000000000000", "user_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("retry unknown err = %v, want ErrNotFound", err)
+	}
+	var auditRows int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='notification_delivery.retried' AND target_id=$2`, orgID, deliveryID).Scan(&auditRows); err != nil {
+		t.Fatal(err)
+	}
+	if auditRows != 1 {
+		t.Fatalf("retry audit rows = %d, want 1", auditRows)
+	}
+}

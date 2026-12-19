@@ -3,12 +3,20 @@
 `Current Status`
 =================
 **Last Updated:** 2026-12-19
-**Tasks Completed:** 2 of 4
-**Current Task:** TASK-2 complete
+**Tasks Completed:** 3 of 4
+**Current Task:** TASK-3 complete
 
 ----------------------------------------------
 
 ## Session Log
+
+### 2026-12-19 — TASK-3: Retry failed or dead notification deliveries
+
+- Added store RetryNotificationDelivery with row lock, failed/dead guard, fresh retry budget and audit notification_delivery.retried.
+- Added POST /api/v1/notifications/deliveries/{id}/retry (admin session only), MCP retry_notification_delivery, OpenAPI path.
+- Added Retry action in the Notifications delivery log with confirm dialog, busy state, in-page error and refresh.
+- Tests cover pending/delivered conflicts, dead retry, dispatcher due pickup, cross-org 404, developer/API key 403 and audit.
+- Evidence: go vet/build, full go test against cadelora_test, console build, subagent review PASS (no findings).
 
 ### 2026-12-19 — TASK-2: Worker presence, drain/stop and queue-scoped tokens
 

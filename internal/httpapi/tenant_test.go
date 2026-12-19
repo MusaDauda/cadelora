@@ -712,6 +712,81 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"deliveryId"`) {
 		t.Fatalf("test notification endpoint = %d %s", rec.Code, rec.Body.String())
 	}
+	var testResp struct {
+		DeliveryID string `json:"deliveryId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &testResp); err != nil || testResp.DeliveryID == "" {
+		t.Fatalf("test notification delivery = %+v err=%v", testResp, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.notification_deliveries SET status='failed', attempts=5, last_error='upstream returned 500' WHERE delivery_id=$1::uuid`, testResp.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("retry notification delivery = %d %s", rec.Code, rec.Body.String())
+	}
+	var deliveryStatus string
+	var deliveryAttempts int
+	if err := pool.QueryRow(ctx, `SELECT status, attempts FROM cadelora.notification_deliveries WHERE delivery_id=$1::uuid`, testResp.DeliveryID).Scan(&deliveryStatus, &deliveryAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if deliveryStatus != "pending" || deliveryAttempts != 0 {
+		t.Fatalf("retried delivery status=%s attempts=%d", deliveryStatus, deliveryAttempts)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("retry pending delivery status = %d, want 409", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/not-a-uuid/retry", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("retry invalid delivery id status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/00000000-0000-0000-0000-000000000000/retry", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("retry unknown delivery status = %d, want 404", rec.Code)
+	}
+	adminBSrv := NewWithAuth(cfg, store, orgAuth{orgID: orgB, role: "admin"}).Handler()
+	rec = httptest.NewRecorder()
+	adminBSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org retry delivery status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer retry delivery status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"notif-key"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create fresh api key = %d %s", rec.Code, rec.Body.String())
+	}
+	var freshKey struct {
+		APIKey struct {
+			Token string `json:"token"`
+		} `json:"apiKey"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &freshKey); err != nil || freshKey.APIKey.Token == "" {
+		t.Fatalf("fresh api key = %+v err=%v", freshKey, err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil)
+	req.Header.Set("Authorization", "Bearer "+freshKey.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("api key retry delivery status = %d, want 403", rec.Code)
+	}
+	var retryAudit int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='notification_delivery.retried' AND target_id=$2`, orgA, testResp.DeliveryID).Scan(&retryAudit); err != nil {
+		t.Fatal(err)
+	}
+	if retryAudit != 1 {
+		t.Fatalf("retry audit rows = %d, want 1", retryAudit)
+	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID+"/test", nil))
 	if rec.Code != http.StatusForbidden {

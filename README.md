@@ -15,7 +15,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs, show per-run progress and payloads, and cancel the whole batch, including active attempts and reservations.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion. Storage is provider-neutral: local filesystem by default or any S3-compatible store (Archil S3, Cloudflare R2, MinIO, AWS S3).
-- Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries, a delivery log, endpoint editing, and test sends.
+- Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries, a delivery log, endpoint editing, test sends, and manual retry for failed or dead deliveries.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
 - Tasks are real: built-in `echo`, `sleep` and `webhook.deliver` plus custom HTTP tasks (URL, method, headers, timeout) that send the run payload as JSON with Cadelora job and idempotency headers. Runs, schedules and batches only admit known, enabled tasks.
 - Workspace worker tokens (`cdlr_worker_…`) let admins connect workers scoped to one workspace and optionally one queue. Workers send heartbeats, appear with live presence (active, idle, draining, stopped, offline), and operators can drain, stop or resume them. Drained or stopped workers stop claiming new runs, and revoked tokens cut access immediately.
