@@ -8,11 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"encoding/base64"
 	"github.com/MusaDauda/cadelora/internal/billing"
 	"github.com/MusaDauda/cadelora/internal/rbac"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/taskdef"
 	"github.com/google/uuid"
 )
 
@@ -294,12 +296,91 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"sandbox_id": uuidProp("Sandbox UUID"),
 		}, "sandbox_id"), run: s.getSandboxUsage})
+	s.add(Tool{Name: "list_sandbox_files", Description: "List files in a running sandbox directory (default /workspace).",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+			"path":       map[string]any{"type": "string", "description": "Directory path, default /workspace"},
+		}, "sandbox_id"), run: s.listSandboxFiles})
+	s.add(Tool{Name: "upload_sandbox_file", Description: "Write a file into a running sandbox (max 1 MiB).",
+		InputSchema: obj(map[string]any{
+			"sandbox_id":     uuidProp("Sandbox UUID"),
+			"path":           map[string]any{"type": "string", "description": "Absolute path or path under /workspace"},
+			"content":        map[string]any{"type": "string", "description": "UTF-8 file content"},
+			"content_base64": map[string]any{"type": "string", "description": "Base64 content for binary files"},
+		}, "sandbox_id", "path"), perm: operatePerm, scope: ScopeWrite, run: s.uploadSandboxFile})
+	s.add(Tool{Name: "download_sandbox_file", Description: "Read a file from a running sandbox (max 1 MiB, returned as base64).",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+			"path":       map[string]any{"type": "string"},
+		}, "sandbox_id", "path"), run: s.downloadSandboxFile})
+	s.add(Tool{Name: "delete_sandbox_file", Description: "Delete a file inside a running sandbox.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+			"path":       map[string]any{"type": "string"},
+		}, "sandbox_id", "path"), perm: operatePerm, scope: ScopeWrite, run: s.deleteSandboxFile})
+	s.add(Tool{Name: "list_sandbox_ports", Description: "List exposed public ports for a sandbox.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), run: s.listSandboxPorts})
+	s.add(Tool{Name: "expose_sandbox_port", Description: "Expose a sandbox TCP port at a public HTTPS hostname.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+			"port":       map[string]any{"type": "integer", "minimum": 1, "maximum": 65535},
+		}, "sandbox_id", "port"), perm: operatePerm, scope: ScopeWrite, run: s.exposeSandboxPort})
+	s.add(Tool{Name: "unexpose_sandbox_port", Description: "Stop exposing a sandbox port publicly.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+			"port":       map[string]any{"type": "integer", "minimum": 1, "maximum": 65535},
+		}, "sandbox_id", "port"), perm: operatePerm, scope: ScopeWrite, run: s.unexposeSandboxPort})
 	s.add(Tool{Name: "run_in_sandbox", Description: "Run a shell command inside a running sandbox and return stdout, stderr and exit code.",
 		InputSchema: obj(map[string]any{
 			"sandbox_id":      uuidProp("Sandbox UUID"),
 			"command":         map[string]any{"type": "string", "description": "Shell command to run"},
 			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 60, "description": "Default 30"},
 		}, "sandbox_id", "command"), perm: operatePerm, scope: ScopeWrite, run: s.runInSandbox})
+
+	s.add(Tool{Name: "list_tasks", Description: "List built-in and custom tasks that runs can execute.",
+		InputSchema: obj(map[string]any{}), run: s.listTasks})
+	s.add(Tool{Name: "create_task", Description: "Create an HTTP task. Runs of this task send their payload as the request body to the configured URL.",
+		InputSchema: obj(map[string]any{
+			"name":        map[string]any{"type": "string", "description": "Lowercase letters, numbers, dots, dashes or underscores"},
+			"description": map[string]any{"type": "string"},
+			"config": map[string]any{"type": "object", "properties": map[string]any{
+				"url":             map[string]any{"type": "string"},
+				"method":          map[string]any{"type": "string", "enum": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}},
+				"headers":         map[string]any{"type": "object"},
+				"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 30},
+			}, "required": []string{"url"}},
+		}, "name", "config"), perm: operatePerm, scope: ScopeWrite, run: s.createTask})
+	s.add(Tool{Name: "delete_task", Description: "Delete a custom task definition. Existing runs keep their history.",
+		InputSchema: obj(map[string]any{
+			"task_id": uuidProp("Task UUID"),
+		}, "task_id"), perm: operatePerm, scope: ScopeWrite, run: s.deleteTask})
+	s.add(Tool{Name: "create_queue", Description: "Create a new queue. Requires an operator.",
+		InputSchema: obj(map[string]any{
+			"name": map[string]any{"type": "string"},
+		}, "name"), perm: operatorPerm, scope: ScopeOperator, run: s.createQueue})
+	s.add(Tool{Name: "delete_queue", Description: "Delete an empty queue. Requires an operator.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+		}, "queue_id"), perm: operatorPerm, scope: ScopeOperator, run: s.deleteQueue})
+	s.add(Tool{Name: "update_schedule", Description: "Change a schedule's name, task, cron, timezone or payload.",
+		InputSchema: obj(map[string]any{
+			"schedule_id": uuidProp("Schedule UUID"),
+			"name":        map[string]any{"type": "string"},
+			"task":        map[string]any{"type": "string"},
+			"cron":        map[string]any{"type": "string"},
+			"timezone":    map[string]any{"type": "string"},
+			"payload":     map[string]any{"type": "object"},
+		}, "schedule_id", "name", "task", "cron"), perm: operatePerm, scope: ScopeWrite, run: s.updateSchedule})
+	s.add(Tool{Name: "delete_schedule", Description: "Delete a schedule. Runs it already admitted stay in the queue.",
+		InputSchema: obj(map[string]any{
+			"schedule_id": uuidProp("Schedule UUID"),
+		}, "schedule_id"), perm: operatePerm, scope: ScopeWrite, run: s.deleteSchedule})
+	s.add(Tool{Name: "run_schedule_now", Description: "Admit a run immediately for a schedule without waiting for its next cron time.",
+		InputSchema: obj(map[string]any{
+			"schedule_id": uuidProp("Schedule UUID"),
+		}, "schedule_id"), perm: operatePerm, scope: ScopeWrite, run: s.runScheduleNow})
 
 	s.add(Tool{Name: "list_audit", Description: "Read the workspace audit log of operator and admin actions.",
 		InputSchema: obj(map[string]any{
@@ -624,6 +705,9 @@ func (s *Server) runTask(ctx context.Context, c Caller, args map[string]any) (an
 	if task == "" {
 		return nil, errors.New("task is required")
 	}
+	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
+		return nil, err
+	}
 	payload, err := objectArg(args, "payload")
 	if err != nil {
 		return nil, err
@@ -649,6 +733,9 @@ func (s *Server) createBatch(ctx context.Context, c Caller, args map[string]any)
 	name, task = strings.TrimSpace(name), strings.TrimSpace(task)
 	if name == "" || task == "" {
 		return nil, errors.New("name and task are required")
+	}
+	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
+		return nil, err
 	}
 	rawPayloads, ok := args["payloads"].([]any)
 	if !ok || len(rawPayloads) == 0 || len(rawPayloads) > 1000 {
@@ -700,6 +787,9 @@ func (s *Server) createSchedule(ctx context.Context, c Caller, args map[string]a
 		timezone = "UTC"
 	}
 	if err := scheduling.Validate(cron, timezone); err != nil {
+		return nil, err
+	}
+	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
 		return nil, err
 	}
 	payload, err := objectArg(args, "payload")
@@ -1075,6 +1165,111 @@ func (s *Server) getSandboxUsage(ctx context.Context, c Caller, args map[string]
 	return map[string]any{"usage": usage}, nil
 }
 
+func (s *Server) listSandboxFiles(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	dir, _ := args["path"].(string)
+	files, err := s.sandboxes.ListFiles(ctx, c.OrgID, id, dir)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"files": files}, nil
+}
+
+func (s *Server) uploadSandboxFile(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	filePath, _ := args["path"].(string)
+	var data []byte
+	if b64, _ := args["content_base64"].(string); b64 != "" {
+		decoded, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return nil, errors.New("content_base64 is not valid base64")
+		}
+		data = decoded
+	} else {
+		content, _ := args["content"].(string)
+		data = []byte(content)
+	}
+	file, err := s.sandboxes.UploadFile(ctx, c.OrgID, c.ActorType, c.ActorID, id, filePath, data)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"file": file}, nil
+}
+
+func (s *Server) downloadSandboxFile(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	filePath, _ := args["path"].(string)
+	data, err := s.sandboxes.DownloadFile(ctx, c.OrgID, id, filePath)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"path": filePath, "size": len(data), "contentBase64": base64.StdEncoding.EncodeToString(data)}, nil
+}
+
+func (s *Server) deleteSandboxFile(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	filePath, _ := args["path"].(string)
+	if err := s.sandboxes.DeleteFile(ctx, c.OrgID, c.ActorType, c.ActorID, id, filePath); err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) listSandboxPorts(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	ports, err := s.sandboxes.ListPorts(ctx, c.OrgID, id)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"ports": ports}, nil
+}
+
+func (s *Server) exposeSandboxPort(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	port, err := optionalIntArg(args, "port")
+	if err != nil || port == 0 {
+		return nil, errors.New("port must be an integer between 1 and 65535")
+	}
+	p, err := s.sandboxes.ExposePort(ctx, c.OrgID, c.ActorType, c.ActorID, id, port)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"port": p}, nil
+}
+
+func (s *Server) unexposeSandboxPort(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	port, err := optionalIntArg(args, "port")
+	if err != nil || port == 0 {
+		return nil, errors.New("port must be an integer between 1 and 65535")
+	}
+	if err := s.sandboxes.UnexposePort(ctx, c.OrgID, c.ActorType, c.ActorID, id, port); err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"ok": true}, nil
+}
+
 func (s *Server) runInSandbox(ctx context.Context, c Caller, args map[string]any) (any, error) {
 	id, _ := args["sandbox_id"].(string)
 	if _, err := uuid.Parse(id); err != nil {
@@ -1102,6 +1297,210 @@ func optionalIntArg(args map[string]any, key string) (int, error) {
 		return 0, fmt.Errorf("%s must be an integer", key)
 	}
 	return int(f), nil
+}
+
+func (s *Server) taskCheck(ctx context.Context, orgID, name string) error {
+	if taskdef.IsBuiltin(name) {
+		return nil
+	}
+	t, err := s.store.GetTaskByName(ctx, orgID, name)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return fmt.Errorf("unknown task %q", name)
+	}
+	if err != nil {
+		return errors.New("could not check task")
+	}
+	if !t.Enabled {
+		return fmt.Errorf("task %q is disabled", name)
+	}
+	return nil
+}
+
+func taskViewMap(t postgres.Task) map[string]any {
+	return map[string]any{
+		"id": t.ID, "name": t.Name, "kind": t.Kind, "description": t.Description,
+		"config": t.Config, "enabled": t.Enabled, "createdBy": t.CreatedBy, "createdAt": t.CreatedAt,
+	}
+}
+
+func (s *Server) listTasks(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	out := []map[string]any{}
+	for _, b := range taskdef.Builtins {
+		out = append(out, map[string]any{
+			"name": b.Name, "kind": b.Kind, "description": b.Description, "payloadHint": b.PayloadHint, "enabled": true, "builtin": true,
+		})
+	}
+	custom, err := s.store.ListTasks(ctx, c.OrgID)
+	if err != nil {
+		return nil, errors.New("could not list tasks")
+	}
+	for _, t := range custom {
+		v := taskViewMap(t)
+		v["builtin"] = false
+		out = append(out, v)
+	}
+	return map[string]any{"tasks": out}, nil
+}
+
+func (s *Server) createTask(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	name, _ := args["name"].(string)
+	desc, _ := args["description"].(string)
+	rawCfg, _ := args["config"].(map[string]any)
+	if rawCfg == nil {
+		return nil, errors.New("config is required")
+	}
+	cfg := taskdef.HTTPConfig{}
+	cfg.URL, _ = rawCfg["url"].(string)
+	cfg.Method, _ = rawCfg["method"].(string)
+	if timeout, err := optionalIntArg(rawCfg, "timeout_seconds"); err != nil {
+		return nil, err
+	} else {
+		cfg.TimeoutSeconds = timeout
+	}
+	if rawHeaders, ok := rawCfg["headers"].(map[string]any); ok {
+		cfg.Headers = map[string]string{}
+		for k, v := range rawHeaders {
+			str, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("header %q must be a string", k)
+			}
+			cfg.Headers[k] = str
+		}
+	}
+	if err := taskdef.ValidateName(strings.TrimSpace(name)); err != nil {
+		return nil, err
+	}
+	valid, err := taskdef.ValidateHTTPConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(valid)
+	t, err := s.store.CreateTask(ctx, c.OrgID, strings.TrimSpace(name), "http", strings.TrimSpace(desc), raw, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrConflict) {
+		return nil, errors.New("a task with this name already exists")
+	}
+	if err != nil {
+		return nil, errors.New("could not create task")
+	}
+	return map[string]any{"task": taskViewMap(*t)}, nil
+}
+
+func (s *Server) deleteTask(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["task_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("task_id must be a UUID")
+	}
+	if err := s.store.DeleteTask(ctx, c.OrgID, id, c.ActorType, c.ActorID); errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("task not found")
+	} else if err != nil {
+		return nil, errors.New("could not delete task")
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) createQueue(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	name, _ := args["name"].(string)
+	q, err := s.store.CreateQueue(ctx, c.OrgID, name, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("name is required (80 characters max)")
+	}
+	if errors.Is(err, postgres.ErrConflict) {
+		return nil, errors.New("a queue with this name already exists")
+	}
+	if err != nil {
+		return nil, errors.New("could not create queue")
+	}
+	return map[string]any{"queue": q}, nil
+}
+
+func (s *Server) deleteQueue(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["queue_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	err := s.store.DeleteQueue(ctx, c.OrgID, id, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("queue not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("delete the queue's runs, schedules and batches first")
+	}
+	if err != nil {
+		return nil, errors.New("could not delete queue")
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) updateSchedule(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["schedule_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("schedule_id must be a UUID")
+	}
+	name, _ := args["name"].(string)
+	task, _ := args["task"].(string)
+	cronExpr, _ := args["cron"].(string)
+	timezone, _ := args["timezone"].(string)
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	if err := scheduling.Validate(cronExpr, timezone); err != nil {
+		return nil, err
+	}
+	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
+		return nil, err
+	}
+	payload, err := objectArg(args, "payload")
+	if err != nil {
+		return nil, err
+	}
+	sc, err := s.store.UpdateSchedule(ctx, c.OrgID, id, name, task, cronExpr, timezone, payload, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("schedule not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not update schedule")
+	}
+	return map[string]any{"schedule": sc}, nil
+}
+
+func (s *Server) deleteSchedule(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["schedule_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("schedule_id must be a UUID")
+	}
+	err := s.store.DeleteSchedule(ctx, c.OrgID, id, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("schedule not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not delete schedule")
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) runScheduleNow(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["schedule_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("schedule_id must be a UUID")
+	}
+	sc, err := s.store.GetSchedule(ctx, c.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("schedule not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not load schedule")
+	}
+	if err := s.taskCheck(ctx, c.OrgID, sc.Task); err != nil {
+		return nil, err
+	}
+	job, err := s.store.RunScheduleNow(ctx, c.OrgID, id, c.ActorType, c.ActorID)
+	if err != nil {
+		if msg := admissionError(err, "schedule not found"); msg != nil {
+			return nil, msg
+		}
+		return nil, errors.New("could not run schedule")
+	}
+	return map[string]any{"run": job}, nil
 }
 
 func objectArg(args map[string]any, key string) ([]byte, error) {

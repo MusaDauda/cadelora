@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -110,5 +111,51 @@ func TestWebhookDoesNotFollowRedirects(t *testing.T) {
 	err := NewRegistry().Dispatch(context.Background(), Job{Task: "webhook.deliver", Payload: payload})
 	if ErrorClass(err) != "webhook_failed" {
 		t.Fatalf("redirect err = %v class=%q", err, ErrorClass(err))
+	}
+}
+
+func TestHTTPTaskHandler(t *testing.T) {
+	var gotMethod, gotBody, gotJob string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotJob = r.Header.Get("X-Cadelora-Job-Id")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if r.URL.Path == "/fail" {
+			w.WriteHeader(500)
+			return
+		}
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	original := httpTaskClient
+	httpTaskClient = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	defer func() { httpTaskClient = original }()
+
+	cfg := []byte(`{"url":"` + srv.URL + `/ok","method":"POST","headers":{"X-Test":"yes"}}`)
+	job := Job{JobID: "job-1", AttemptID: "att-1", Task: "custom", TaskKind: "http", TaskConfig: cfg, Payload: json.RawMessage(`{"a":1}`)}
+	if err := httpTaskHandler(context.Background(), job); err != nil {
+		t.Fatalf("http task: %v", err)
+	}
+	if gotMethod != "POST" || gotBody != `{"a":1}` || gotJob != "job-1" {
+		t.Fatalf("request method=%q body=%q job=%q", gotMethod, gotBody, gotJob)
+	}
+	failCfg := []byte(`{"url":"` + srv.URL + `/fail","method":"POST"}`)
+	failJob := Job{JobID: "job-2", AttemptID: "att-2", Task: "custom", TaskKind: "http", TaskConfig: failCfg}
+	if err := httpTaskHandler(context.Background(), failJob); ErrorClass(err) != "http_failed" {
+		t.Fatalf("500 err class = %v", ErrorClass(err))
+	}
+	// A closed server for a POST is an ambiguous outcome.
+	closed := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := closed.URL
+	closed.Close()
+	ambCfg := []byte(`{"url":"` + url + `/x","method":"POST"}`)
+	ambJob := Job{JobID: "job-3", AttemptID: "att-3", Task: "custom", TaskKind: "http", TaskConfig: ambCfg}
+	if err := httpTaskHandler(context.Background(), ambJob); ErrorClass(err) != "http_unknown" {
+		t.Fatalf("ambiguous err class = %v", ErrorClass(err))
+	}
+	badCfg := []byte(`{"url":"http://example.com","method":"POST"}`)
+	if err := httpTaskHandler(context.Background(), Job{TaskKind: "http", TaskConfig: badCfg}); ErrorClass(err) != "invalid_task" {
+		t.Fatalf("bad config err class = %v", ErrorClass(err))
 	}
 }

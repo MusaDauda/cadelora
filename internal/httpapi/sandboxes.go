@@ -2,7 +2,11 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"path"
+	"strconv"
+	"strings"
 
 	"github.com/MusaDauda/cadelora/internal/auth"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
@@ -209,4 +213,148 @@ func (s *Server) execSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"exec": result})
+}
+
+func (s *Server) listSandboxFiles(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	files, err := s.sandboxes.ListFiles(r.Context(), p.OrgID, id, r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"files": files})
+}
+
+func (s *Server) uploadSandboxFile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot upload files to sandboxes.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
+	if err != nil {
+		writeError(w, 400, "could not read upload")
+		return
+	}
+	if len(body) > 1<<20 {
+		writeErrorCode(w, 413, "FILE_TOO_LARGE", "Files are limited to 1 MiB.")
+		return
+	}
+	file, err := s.sandboxes.UploadFile(r.Context(), p.OrgID, actorTypeFor(p), actorIDFor(p), id, r.URL.Query().Get("path"), body)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"file": file})
+}
+
+func (s *Server) downloadSandboxFile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	filePath := r.URL.Query().Get("path")
+	data, err := s.sandboxes.DownloadFile(r.Context(), p.OrgID, id, filePath)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+path.Base(filePath)+`"`)
+	w.WriteHeader(200)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) deleteSandboxFile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot delete sandbox files.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	if err := s.sandboxes.DeleteFile(r.Context(), p.OrgID, actorTypeFor(p), actorIDFor(p), id, r.URL.Query().Get("path")); err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) listSandboxPorts(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	ports, err := s.sandboxes.ListPorts(r.Context(), p.OrgID, id)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ports": ports})
+}
+
+func (s *Server) exposeSandboxPort(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot expose sandbox ports.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	var req struct {
+		Port int `json:"port"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	port, err := s.sandboxes.ExposePort(r.Context(), p.OrgID, actorTypeFor(p), actorIDFor(p), id, req.Port)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"port": port})
+}
+
+func (s *Server) unexposeSandboxPort(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot change sandbox ports.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(r.PathValue("port")))
+	if err != nil {
+		writeError(w, 400, "invalid port")
+		return
+	}
+	if err := s.sandboxes.UnexposePort(r.Context(), p.OrgID, actorTypeFor(p), actorIDFor(p), id, port); err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }

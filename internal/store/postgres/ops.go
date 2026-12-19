@@ -3,9 +3,13 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type QueueSummary struct {
@@ -140,4 +144,64 @@ func (s *Store) ListWorkers(ctx context.Context, orgID string) ([]WorkerSummary,
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) CreateQueue(ctx context.Context, orgID, name, actorType, actor string) (*QueueSummary, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 {
+		return nil, ErrInvalidState
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	queueID := uuid.NewString()
+	if _, err := tx.Exec(ctx, `INSERT INTO cadelora.queues (queue_id, org_id, name) VALUES ($1::uuid, $2::uuid, $3)`, queueID, orgID, name); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "queue.created", "queue", queueID, map[string]any{"name": name}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return scanQueue(s.Pool.QueryRow(ctx, queueSummaryQuery+` AND q.queue_id = $2::uuid`, orgID, queueID))
+}
+
+func (s *Store) DeleteQueue(ctx context.Context, orgID, queueID, actorType, actor string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var name string
+	err = tx.QueryRow(ctx, `SELECT name FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, queueID, orgID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var inUse int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM cadelora.jobs WHERE queue_id=$1::uuid)
+		     + (SELECT count(*) FROM cadelora.schedules WHERE queue_id=$1::uuid)
+		     + (SELECT count(*) FROM cadelora.batches WHERE queue_id=$1::uuid)`, queueID).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse > 0 {
+		return ErrInvalidState
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID); err != nil {
+		return err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "queue.deleted", "queue", queueID, map[string]any{"name": name}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

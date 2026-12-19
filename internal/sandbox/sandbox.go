@@ -3,9 +3,12 @@ package sandbox
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -40,6 +43,16 @@ type RemoteSandbox struct {
 	LastActiveAt   *time.Time `json:"last_active_at"`
 }
 
+type Port struct {
+	Port     int    `json:"port"`
+	Hostname string `json:"hostname"`
+}
+
+type File struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
 type Usage struct {
 	VCPUHours      float64 `json:"vcpuHours"`
 	MemoryGiBHours float64 `json:"memoryGiBHours"`
@@ -66,6 +79,10 @@ type Provider interface {
 	Delete(ctx context.Context, id string) error
 	Usage(ctx context.Context, id string) (*Usage, error)
 	Exec(ctx context.Context, id, command string, timeoutSeconds int) (*ExecResult, error)
+	ExecInput(ctx context.Context, id, command string, input []byte, timeoutSeconds int) (*ExecResult, error)
+	ExposePort(ctx context.Context, id string, port int) (*Port, error)
+	ListPorts(ctx context.Context, id string) ([]Port, error)
+	UnexposePort(ctx context.Context, id string, port int) error
 }
 
 type Caps struct {
@@ -369,4 +386,202 @@ func (s *Service) Usage(ctx context.Context, orgID, id string) (*Usage, error) {
 		return nil, err
 	}
 	return usage, nil
+}
+
+func (s *Service) ExposePort(ctx context.Context, orgID, actorType, actor, id string, port int) (*Port, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	if port < 1 || port > 65535 {
+		return nil, ValidationError{Message: "port must be between 1 and 65535"}
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	p, err := s.Provider.ExposePort(ctx, row.ProviderRef, port)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.port_exposed", "sandbox", id, map[string]any{"port": port, "hostname": p.Hostname})
+	return p, nil
+}
+
+func (s *Service) ListPorts(ctx context.Context, orgID, id string) ([]Port, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return s.Provider.ListPorts(ctx, row.ProviderRef)
+}
+
+func (s *Service) UnexposePort(ctx context.Context, orgID, actorType, actor, id string, port int) error {
+	if s.Provider == nil {
+		return ErrNotConfigured
+	}
+	if port < 1 || port > 65535 {
+		return ValidationError{Message: "port must be between 1 and 65535"}
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return storeErr(err)
+	}
+	if err := s.Provider.UnexposePort(ctx, row.ProviderRef, port); err != nil {
+		return err
+	}
+	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.port_unexposed", "sandbox", id, map[string]any{"port": port})
+	return nil
+}
+
+func cleanSandboxPath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ValidationError{Message: "path is required"}
+	}
+	if strings.ContainsAny(raw, "\x00\r\n\\") {
+		return "", ValidationError{Message: "path contains invalid characters"}
+	}
+	if !strings.HasPrefix(raw, "/") {
+		raw = "/workspace/" + raw
+	}
+	clean := path.Clean(raw)
+	if !strings.HasPrefix(clean, "/") || strings.Contains(clean, "..") || strings.HasPrefix(clean, "/.archil") {
+		return "", ValidationError{Message: "path is not allowed"}
+	}
+	if len(clean) > 255 {
+		return "", ValidationError{Message: "path is too long"}
+	}
+	for _, r := range clean {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' || r == '/') {
+			return "", ValidationError{Message: "path may only contain letters, numbers, dots, dashes, underscores and slashes"}
+		}
+	}
+	return clean, nil
+}
+
+func (s *Service) refreshRunning(ctx context.Context, orgID, id string) (*postgres.Sandbox, error) {
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	if remote, gerr := s.Provider.Get(ctx, row.ProviderRef); gerr == nil && remote.Status != "" && remote.Status != row.Status {
+		if updated, uerr := s.Store.UpdateSandboxStatus(ctx, orgID, row.ID, remote.Status, "", "", ""); uerr == nil {
+			row = updated
+		} else {
+			row.Status = remote.Status
+		}
+	}
+	if row.Status != "running" {
+		return nil, ValidationError{Message: "sandbox is not running; resume or start it first"}
+	}
+	return row, nil
+}
+
+func (s *Service) ListFiles(ctx context.Context, orgID, id, dir string) ([]File, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.refreshRunning(ctx, orgID, id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(dir) == "" {
+		dir = "/workspace"
+	}
+	clean, err := cleanSandboxPath(dir)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.Provider.Exec(ctx, row.ProviderRef, "if [ -d '"+clean+"' ]; then find '"+clean+"' -maxdepth 3 -type f -printf '%s\\t%p\\n' 2>/dev/null | head -200; fi", 15)
+	if err != nil {
+		return nil, err
+	}
+	files := []File{}
+	for _, line := range strings.Split(strings.TrimSpace(res.Stdout), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		var size int64
+		_, _ = fmt.Sscanf(parts[0], "%d", &size)
+		files = append(files, File{Path: parts[1], Size: size})
+	}
+	return files, nil
+}
+
+func (s *Service) UploadFile(ctx context.Context, orgID, actorType, actor, id, filePath string, data []byte) (*File, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	clean, err := cleanSandboxPath(filePath)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 1024*1024 {
+		return nil, ValidationError{Message: "files are limited to 1 MiB"}
+	}
+	row, err := s.refreshRunning(ctx, orgID, id)
+	if err != nil {
+		return nil, err
+	}
+	command := "mkdir -p \"$(dirname '" + clean + "')\" && cat > '" + clean + "'"
+	if _, err := s.Provider.ExecInput(ctx, row.ProviderRef, command, data, 30); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.file_uploaded", "sandbox", id, map[string]any{
+		"path": clean, "size": len(data), "sha256": hex.EncodeToString(sum[:]),
+	})
+	return &File{Path: clean, Size: int64(len(data))}, nil
+}
+
+func (s *Service) DownloadFile(ctx context.Context, orgID, id, filePath string) ([]byte, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	clean, err := cleanSandboxPath(filePath)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.refreshRunning(ctx, orgID, id)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.Provider.Exec(ctx, row.ProviderRef, "base64 -w0 -- '"+clean+"'", 30)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) == "" {
+		return nil, ErrNotFound
+	}
+	out, err := base64.StdEncoding.DecodeString(strings.TrimSpace(res.Stdout))
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid file encoding", ErrUnavailable)
+	}
+	return out, nil
+}
+
+func (s *Service) DeleteFile(ctx context.Context, orgID, actorType, actor, id, filePath string) error {
+	if s.Provider == nil {
+		return ErrNotConfigured
+	}
+	clean, err := cleanSandboxPath(filePath)
+	if err != nil {
+		return err
+	}
+	row, err := s.refreshRunning(ctx, orgID, id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Provider.Exec(ctx, row.ProviderRef, "rm -f -- '"+clean+"'", 15); err != nil {
+		return err
+	}
+	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.file_deleted", "sandbox", id, map[string]any{"path": clean})
+	return nil
 }

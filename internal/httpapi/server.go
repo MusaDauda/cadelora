@@ -289,10 +289,20 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/api-keys", s.listAPIKeys)
 	s.mux.HandleFunc("POST /api/v1/api-keys", s.createAPIKey)
 	s.mux.HandleFunc("DELETE /api/v1/api-keys/{id}", s.revokeAPIKey)
+	s.mux.HandleFunc("GET /api/v1/tasks", s.listTasks)
+	s.mux.HandleFunc("POST /api/v1/tasks", s.createTask)
+	s.mux.HandleFunc("PUT /api/v1/tasks/{id}", s.updateTask)
+	s.mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.deleteTask)
+	s.mux.HandleFunc("POST /api/v1/queues", s.createQueue)
+	s.mux.HandleFunc("DELETE /api/v1/queues/{id}", s.deleteQueue)
+	s.mux.HandleFunc("POST /api/v1/schedules/preview", s.previewSchedule)
 	s.mux.HandleFunc("GET /api/v1/schedules", s.listSchedules)
 	s.mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
 	s.mux.HandleFunc("POST /api/v1/schedules/{id}/pause", s.pauseSchedule)
 	s.mux.HandleFunc("POST /api/v1/schedules/{id}/resume", s.resumeSchedule)
+	s.mux.HandleFunc("PUT /api/v1/schedules/{id}", s.updateSchedule)
+	s.mux.HandleFunc("DELETE /api/v1/schedules/{id}", s.deleteSchedule)
+	s.mux.HandleFunc("POST /api/v1/schedules/{id}/run", s.runScheduleNow)
 	s.mux.HandleFunc("GET /api/v1/batches", s.listBatches)
 	s.mux.HandleFunc("POST /api/v1/batches", s.createBatch)
 	s.mux.HandleFunc("POST /api/v1/batches/{id}/cancel", s.cancelBatch)
@@ -305,6 +315,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}", s.deleteSandbox)
 	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/usage", s.getSandboxUsage)
 	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/exec", s.execSandbox)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/files", s.listSandboxFiles)
+	s.mux.HandleFunc("PUT /api/v1/sandboxes/{id}/files", s.uploadSandboxFile)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/files/content", s.downloadSandboxFile)
+	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}/files", s.deleteSandboxFile)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/ports", s.listSandboxPorts)
+	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/ports", s.exposeSandboxPort)
+	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}/ports/{port}", s.unexposeSandboxPort)
 	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
@@ -483,6 +500,13 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "payload must be a JSON object")
 			return
 		}
+	}
+	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if msg != "" {
+		writeError(w, 400, msg)
+		return
 	}
 	job, err := s.store.AdmitJob(r.Context(), p.OrgID, req.QueueID, req.Task, req.Payload, req.IdempotencyKey)
 	if errors.Is(err, billing.ErrLimitReached) {
@@ -1229,6 +1253,13 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if msg != "" {
+		writeError(w, 400, msg)
+		return
+	}
 	p, _ := auth.FromContext(r.Context())
 	sc, err := s.store.CreateSchedule(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, req.Cron, req.Timezone, req.Payload, actorTypeFor(p), p.UserID)
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -1323,6 +1354,13 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payloads[i] = raw
+	}
+	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if msg != "" {
+		writeError(w, 400, msg)
+		return
 	}
 	p, _ := auth.FromContext(r.Context())
 	b, err := s.store.CreateBatch(r.Context(), p.OrgID, req.QueueID, req.Name, req.Task, payloads, actorTypeFor(p), p.UserID)
@@ -1831,6 +1869,193 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job})
+}
+
+func (s *Server) createQueue(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can create queues.")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	q, err := s.store.CreateQueue(r.Context(), p.OrgID, req.Name, actorTypeFor(p), actorIDFor(p))
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name is required (80 characters max)")
+		return
+	}
+	if errors.Is(err, postgres.ErrConflict) {
+		writeError(w, 409, "a queue with this name already exists")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"queue": q})
+}
+
+func (s *Server) deleteQueue(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can delete queues.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid queue id")
+		return
+	}
+	err := s.store.DeleteQueue(r.Context(), p.OrgID, id, actorTypeFor(p), actorIDFor(p))
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 409, "QUEUE_IN_USE", "Delete the queue's runs, schedules and batches first.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot change schedules.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid schedule id")
+		return
+	}
+	var req struct {
+		Name     string          `json:"name"`
+		Task     string          `json:"task"`
+		Cron     string          `json:"cron"`
+		Timezone string          `json:"timezone"`
+		Payload  json.RawMessage `json:"payload"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Name == "" || req.Task == "" || req.Cron == "" {
+		writeError(w, 400, "name, task and cron are required")
+		return
+	}
+	if req.Timezone == "" {
+		req.Timezone = "UTC"
+	}
+	if len(req.Payload) > 0 && string(req.Payload) != "null" {
+		var obj map[string]any
+		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
+			writeError(w, 400, "payload must be a JSON object")
+			return
+		}
+	}
+	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if msg != "" {
+		writeError(w, 400, msg)
+		return
+	}
+	sc, err := s.store.UpdateSchedule(r.Context(), p.OrgID, id, req.Name, req.Task, req.Cron, req.Timezone, req.Payload, actorTypeFor(p), actorIDFor(p))
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "schedule not found")
+		return
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "cron") || strings.Contains(err.Error(), "timezone") {
+			writeError(w, 400, err.Error())
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"schedule": sc})
+}
+
+func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot delete schedules.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid schedule id")
+		return
+	}
+	err := s.store.DeleteSchedule(r.Context(), p.OrgID, id, actorTypeFor(p), actorIDFor(p))
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "schedule not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) runScheduleNow(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot run schedules.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid schedule id")
+		return
+	}
+	sc, err := s.store.GetSchedule(r.Context(), p.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "schedule not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if msg, err := s.taskError(r, p.OrgID, sc.Task); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if msg != "" {
+		writeError(w, 400, msg)
+		return
+	}
+	job, err := s.store.RunScheduleNow(r.Context(), p.OrgID, id, actorTypeFor(p), actorIDFor(p))
+	if errors.Is(err, billing.ErrLimitReached) {
+		writeErrorCode(w, 402, "RUN_BUDGET_LIMIT_REACHED", "Monthly usage or spend limit reached. New runs are paused.")
+		return
+	}
+	if errors.Is(err, billing.ErrBlocked) {
+		writeErrorCode(w, 403, "RUN_BUDGET_BLOCKED", "This workspace cannot run work while billing is on hold.")
+		return
+	}
+	if errors.Is(err, billing.ErrNoEntitlement) {
+		writeErrorCode(w, 402, "RUN_BUDGET_NOT_CONFIGURED", "This workspace has no active plan yet.")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "schedule not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"job": job})
 }
 
 func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {

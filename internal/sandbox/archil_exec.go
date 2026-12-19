@@ -15,7 +15,7 @@ import (
 const (
 	execInitialWindow = 8388608
 	execWindowStep    = 262144
-	execMaxOutput     = 512 * 1024
+	execMaxOutput     = 2 * 1024 * 1024
 )
 
 type ExecResult struct {
@@ -27,6 +27,10 @@ type ExecResult struct {
 }
 
 func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSeconds int) (*ExecResult, error) {
+	return p.ExecInput(ctx, id, command, nil, timeoutSeconds)
+}
+
+func (p *ArchilProvider) ExecInput(ctx context.Context, id, command string, input []byte, timeoutSeconds int) (*ExecResult, error) {
 	var conn struct {
 		Endpoint string `json:"endpoint"`
 		URL      string `json:"url"`
@@ -84,6 +88,40 @@ func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSe
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 
+	sendCredit := int64(execWindowStep)
+	sent := 0
+	closedStdin := false
+	pumpStdin := func() error {
+		for sent < len(input) {
+			n := len(input) - sent
+			if n > 65536 {
+				n = 65536
+			}
+			cost := n
+			if cost < 256 {
+				cost = 256
+			}
+			if int64(cost) > sendCredit {
+				break
+			}
+			if err := writeFrame(encodeClientFrame(1, 6, input[sent:sent+n])); err != nil {
+				return err
+			}
+			sent += n
+			sendCredit -= int64(cost)
+		}
+		if sent >= len(input) && !closedStdin {
+			if err := writeFrame(encodeClientFrame(1, 7, []byte{})); err != nil {
+				return err
+			}
+			closedStdin = true
+		}
+		return nil
+	}
+	if err := pumpStdin(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+
 	var stdout, stderr strings.Builder
 	expectedOut, expectedErr := 0, 0
 	for {
@@ -103,6 +141,15 @@ func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSe
 		}
 		channelID, _ := fields.varint(1)
 		if channelID != 1 {
+			continue
+		}
+		if wu, ok := fields.bytesField(6); ok {
+			wf, _ := parseProto(wu)
+			credit, _ := wf.varint(1)
+			sendCredit += int64(credit)
+			if err := pumpStdin(); err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			}
 			continue
 		}
 		if out, ok := fields.bytesField(4); ok {

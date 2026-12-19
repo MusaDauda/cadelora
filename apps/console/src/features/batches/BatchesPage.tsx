@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Batch, type QueueSummary } from '../../lib/api'
+import { apiFetch, type Batch, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, Icon, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
@@ -12,6 +12,7 @@ export function BatchesPage() {
   const toast = useToast()
   const [batches, setBatches] = useState<Batch[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
+  const [tasks, setTasks] = useState<TaskDefinition[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -27,12 +28,14 @@ export function BatchesPage() {
     setError('')
     try {
       const token = await getToken()
-      const [batchData, queueData] = await Promise.all([
+      const [batchData, queueData, taskData] = await Promise.all([
         apiFetch<{ batches: Batch[] }>('/api/v1/batches', token),
         apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
+        apiFetch<{ tasks: TaskDefinition[] }>('/api/v1/tasks', token),
       ])
       setBatches(batchData.batches ?? [])
       setQueues(queueData.queues ?? [])
+      setTasks(taskData.tasks ?? [])
       setQueueId((current) => current || queueData.queues?.[0]?.id || '')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load batches.')
@@ -122,8 +125,12 @@ export function BatchesPage() {
             </select>
           </label>
           <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Import November invoices" required /></label>
-          <label className="field"><span>Task</span><input className="input" value={task} onChange={(e) => setTask(e.target.value)} required /></label>
-          <label className="field field-wide"><span>Payloads (JSON array of objects)</span>
+          <label className="field"><span>Task</span>
+            <select className="input" value={task} onChange={(e) => setTask(e.target.value)}>
+              {tasks.filter((t) => t.enabled).map((t) => <option key={t.name} value={t.name}>{t.name}{t.builtin ? '' : ' (HTTP)'}</option>)}
+            </select>
+          </label>
+          <label className="field field-wide"><span>Payloads (JSON array of objects, one run per item)</span>
             <textarea className="input" rows={3} value={payloads} onChange={(e) => setPayloads(e.target.value)} required />
           </label>
         </div>

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -204,3 +205,28 @@ func (p *ArchilProvider) Usage(ctx context.Context, id string) (*Usage, error) {
 }
 
 var _ Provider = (*ArchilProvider)(nil)
+
+func (p *ArchilProvider) ExposePort(ctx context.Context, id string, port int) (*Port, error) {
+	var out Port
+	if err := p.do(ctx, http.MethodPut, "/api/sandboxes/"+url.PathEscape(id)+"/ports/"+strconv.Itoa(port), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (p *ArchilProvider) ListPorts(ctx context.Context, id string) ([]Port, error) {
+	var out struct {
+		Ports []Port `json:"ports"`
+	}
+	if err := p.do(ctx, http.MethodGet, "/api/sandboxes/"+url.PathEscape(id)+"/ports", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Ports == nil {
+		out.Ports = []Port{}
+	}
+	return out.Ports, nil
+}
+
+func (p *ArchilProvider) UnexposePort(ctx context.Context, id string, port int) error {
+	return p.do(ctx, http.MethodDelete, "/api/sandboxes/"+url.PathEscape(id)+"/ports/"+strconv.Itoa(port), nil, nil)
+}

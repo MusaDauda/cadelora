@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Job, type QueueSummary } from '../../lib/api'
+import { apiFetch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
@@ -21,6 +21,7 @@ export function RunsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [jobs, setJobs] = useState<Job[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
+  const [tasks, setTasks] = useState<TaskDefinition[]>([])
   const [counts, setCounts] = useState<Counts>({ total: 0, running: 0, attention: 0, succeeded: 0 })
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -33,7 +34,7 @@ export function RunsPage() {
   const [refreshTick, setRefreshTick] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [queueId, setQueueId] = useState('')
-  const [task, setTask] = useState('')
+  const [task, setTask] = useState('echo')
   const [payload, setPayload] = useState('{}')
   const [creating, setCreating] = useState('')
   const [createError, setCreateError] = useState('')
@@ -63,15 +64,17 @@ export function RunsPage() {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) })
         if (tab !== 'all') params.set('status', tab)
         if (search) params.set('q', search)
-        const [jobData, queueData] = await Promise.all([
+        const [jobData, queueData, taskData] = await Promise.all([
           apiFetch<{ jobs: Job[]; total: number; counts: Counts }>(`/api/v1/jobs?${params.toString()}`, token),
           apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
+          apiFetch<{ tasks: TaskDefinition[] }>('/api/v1/tasks', token),
         ])
         if (!active) return
         setJobs(jobData.jobs ?? [])
         setTotal(jobData.total ?? 0)
         setCounts(jobData.counts ?? { total: 0, running: 0, attention: 0, succeeded: 0 })
         setQueues(queueData.queues ?? [])
+        setTasks(taskData.tasks ?? [])
         setQueueId((current) => current || queueData.queues?.[0]?.id || '')
         setLoaded(true)
       } catch (e) {
@@ -276,10 +279,21 @@ export function RunsPage() {
             </select>
           </label>
           <label className="field"><span>Task</span>
-            <input className="input" value={task} onChange={(e) => setTask(e.target.value)} placeholder="echo" required autoFocus />
+            <select className="input" value={task} onChange={(e) => {
+              const next = e.target.value
+              setTask(next)
+              const found = tasks.find((t) => t.name === next)
+              if (found?.payloadHint) setPayload(found.payloadHint)
+            }}>
+              {tasks.filter((t) => t.enabled).map((t) => (
+                <option key={t.name} value={t.name}>{t.name}{t.builtin ? '' : ' (HTTP)'}</option>
+              ))}
+            </select>
+            {tasks.find((t) => t.name === task)?.description && <span className="muted small" style={{ fontWeight: 400 }}>{tasks.find((t) => t.name === task)?.description}</span>}
           </label>
           <label className="field"><span>Payload (JSON object)</span>
             <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} aria-invalid={Boolean(createError)} aria-describedby={createError ? 'create-run-error' : undefined} />
+            {tasks.find((t) => t.name === task)?.payloadHint && <span className="muted small" style={{ fontWeight: 400 }}>Example: <code className="code-inline">{tasks.find((t) => t.name === task)?.payloadHint}</code></span>}
           </label>
         </form>
       </Modal>

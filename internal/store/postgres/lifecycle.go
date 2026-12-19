@@ -27,6 +27,8 @@ type Assignment struct {
 	FencingToken   int64           `json:"fencingToken"`
 	ControlEpoch   int64           `json:"controlEpoch"`
 	Task           string          `json:"task"`
+	TaskKind       string          `json:"taskKind,omitempty"`
+	TaskConfig     json.RawMessage `json:"taskConfig,omitempty"`
 	Payload        json.RawMessage `json:"payload"`
 	LeaseExpiresAt time.Time       `json:"leaseExpiresAt"`
 }
@@ -207,6 +209,13 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 		return nil, err
 	}
 	if err := tx.QueryRow(ctx, `SELECT nextval('cadelora.fencing_token_seq')`).Scan(&a.FencingToken); err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(t.kind, ''), COALESCE(t.config, '{}'::jsonb)
+		FROM cadelora.jobs j
+		LEFT JOIN cadelora.tasks t ON t.org_id = j.org_id AND t.name = j.task AND t.enabled
+		WHERE j.job_id = $1::uuid`, chosen.jobID).Scan(&a.TaskKind, &a.TaskConfig); err != nil {
 		return nil, err
 	}
 	a.ControlEpoch = 1
@@ -401,17 +410,23 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		} else {
 			notificationEvent = ""
 		}
-		if errClass == "webhook_unknown" && task == "webhook.deliver" {
+		if (errClass == "webhook_unknown" && task == "webhook.deliver") || errClass == "http_unknown" {
 			nextStatus = "held"
 			notificationEvent = "action.pending"
-			evidence, _ := json.Marshal(map[string]any{"task": task, "attemptId": attemptID, "attemptNo": attemptNo, "error": "webhook delivery outcome is unknown"})
+			summary := "Check whether the webhook was delivered before retrying"
+			errText := "webhook delivery outcome is unknown"
+			if errClass == "http_unknown" {
+				summary = "Check whether the HTTP request completed before retrying"
+				errText = "HTTP request outcome is unknown"
+			}
+			evidence, _ := json.Marshal(map[string]any{"task": task, "attemptId": attemptID, "attemptNo": attemptNo, "error": errText})
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO cadelora.actions (action_id, org_id, job_id, attempt_id, action_key, kind, summary, status, evidence)
 				VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, 'unknown_external_action',
-				        'Check whether the webhook was delivered before retrying', 'pending', $5::jsonb)
+				        $6, 'pending', $5::jsonb)
 				ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = EXCLUDED.summary
 				RETURNING action_id::text`,
-				orgID, jobID, attemptID, "attempt:"+attemptID, string(evidence)).Scan(&actionID); err != nil {
+				orgID, jobID, attemptID, "attempt:"+attemptID, string(evidence), summary).Scan(&actionID); err != nil {
 				return nil, err
 			}
 		}

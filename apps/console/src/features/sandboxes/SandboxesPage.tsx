@@ -1,14 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxUsage } from '../../lib/api'
+import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxFile, type SandboxPort, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
+type WorkspaceTab = 'terminal' | 'files' | 'ports'
+type HistoryEntry = { command: string; result?: SandboxExecResult; error?: string }
+
+const presets = [
+  { id: 'agent', name: 'Agent workspace', image: 'node:24-bookworm', vcpu: 2, mem: 2048, description: 'Run scripts, install packages and keep files between commands.' },
+  { id: 'web', name: 'Web preview', image: 'node:24-bookworm', vcpu: 1, mem: 1024, description: 'Start a web server and expose its port for a live preview.' },
+  { id: 'python', name: 'Python', image: 'python:3.13', vcpu: 1, mem: 1024, description: 'Python 3.13 with pip for scripts and data work.' },
+  { id: 'blank', name: 'Blank Debian', image: 'debian:bookworm', vcpu: 1, mem: 512, description: 'Minimal Debian to install your own tools.' },
+]
+
 const images = ['node:24-bookworm', 'python:3.13', 'ubuntu:24.04', 'debian:bookworm']
+const quickCommands = ['pwd', 'ls -la', 'node --version', 'python3 --version']
 
 function hourlyUsd(vcpu: number, mem: number) {
   return vcpu * 0.055 + (mem / 1024) * 0.020
+}
+
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export function SandboxesPage() {
@@ -25,15 +42,22 @@ export function SandboxesPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [preset, setPreset] = useState('agent')
   const [name, setName] = useState('')
-  const [baseImage, setBaseImage] = useState(images[0])
-  const [vcpu, setVcpu] = useState(1)
-  const [mem, setMem] = useState(1024)
+  const [baseImage, setBaseImage] = useState(presets[0].image)
+  const [vcpu, setVcpu] = useState(presets[0].vcpu)
+  const [mem, setMem] = useState(presets[0].mem)
   const [usage, setUsage] = useState<Record<string, SandboxUsage>>({})
-  const [execFor, setExecFor] = useState('')
+  const [openId, setOpenId] = useState('')
+  const [tab, setTab] = useState<WorkspaceTab>('terminal')
   const [command, setCommand] = useState('')
   const [execBusy, setExecBusy] = useState('')
-  const [execResults, setExecResults] = useState<Record<string, SandboxExecResult>>({})
+  const [history, setHistory] = useState<Record<string, HistoryEntry[]>>({})
+  const [files, setFiles] = useState<Record<string, SandboxFile[]>>({})
+  const [filesBusy, setFilesBusy] = useState('')
+  const [ports, setPorts] = useState<Record<string, SandboxPort[]>>({})
+  const [portInput, setPortInput] = useState('')
+  const [portsBusy, setPortsBusy] = useState('')
 
   async function load(silent = false) {
     if (!silent) setLoading(true)
@@ -45,9 +69,35 @@ export function SandboxesPage() {
       setConfigured(data.configured !== false)
       setLoaded(true)
     } catch (e) {
-      if (!silent) setError(e instanceof Error ? e.message : "Couldn\'t load sandboxes.")
+      if (!silent) setError(e instanceof Error ? e.message : "Couldn't load sandboxes.")
     } finally {
       if (!silent) setLoading(false)
+    }
+  }
+
+  async function loadFiles(id: string) {
+    setFilesBusy(id + 'files')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ files: SandboxFile[] }>(`/api/v1/sandboxes/${id}/files`, token)
+      setFiles((prev) => ({ ...prev, [id]: data.files ?? [] }))
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't load files.", 'error')
+    } finally {
+      setFilesBusy('')
+    }
+  }
+
+  async function loadPorts(id: string) {
+    setPortsBusy(id + 'ports')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ ports: SandboxPort[] }>(`/api/v1/sandboxes/${id}/ports`, token)
+      setPorts((prev) => ({ ...prev, [id]: data.ports ?? [] }))
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't load ports.", 'error')
+    } finally {
+      setPortsBusy('')
     }
   }
 
@@ -58,6 +108,19 @@ export function SandboxesPage() {
     }, 15000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => {
+    if (!openId) return
+    if (tab === 'files' && !files[openId]) void loadFiles(openId)
+    if (tab === 'ports' && !ports[openId]) void loadPorts(openId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, tab])
+
+  function choosePreset(p: typeof presets[number]) {
+    setPreset(p.id)
+    setBaseImage(p.image)
+    setVcpu(p.vcpu)
+    setMem(p.mem)
+  }
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -65,7 +128,7 @@ export function SandboxesPage() {
     setCreateError('')
     try {
       const token = await getToken()
-      await apiFetch('/api/v1/sandboxes', token, {
+      const data = await apiFetch<{ sandbox: Sandbox }>('/api/v1/sandboxes', token, {
         method: 'POST',
         body: JSON.stringify({ name: name.trim(), baseImage, vcpuCount: vcpu, memSizeMiB: mem }),
       })
@@ -73,8 +136,12 @@ export function SandboxesPage() {
       setCreateOpen(false)
       setName('')
       await load(true)
+      if (data.sandbox?.id) {
+        setOpenId(data.sandbox.id)
+        setTab('terminal')
+      }
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "Couldn\'t create sandbox.")
+      setCreateError(err instanceof Error ? err.message : "Couldn't create sandbox.")
     } finally {
       setCreating(false)
     }
@@ -82,14 +149,13 @@ export function SandboxesPage() {
 
   async function act(sb: Sandbox, verb: 'pause' | 'resume' | 'stop') {
     setBusy(sb.id + verb)
-    setError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/sandboxes/${sb.id}/${verb}`, token, { method: 'POST' })
       toast(`Sandbox ${verb === 'pause' ? 'paused' : verb === 'resume' ? 'resumed' : 'stopped'}`)
       await load(true)
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn\'t update sandbox.", 'error')
+      toast(e instanceof Error ? e.message : "Couldn't update sandbox.", 'error')
     } finally {
       setBusy('')
     }
@@ -102,28 +168,128 @@ export function SandboxesPage() {
       const data = await apiFetch<{ usage: SandboxUsage }>(`/api/v1/sandboxes/${id}/usage`, token)
       setUsage((prev) => ({ ...prev, [id]: data.usage }))
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn\'t load usage.", 'error')
+      toast(e instanceof Error ? e.message : "Couldn't load usage.", 'error')
     } finally {
       setBusy('')
     }
   }
 
-  async function runCommand(sb: Sandbox) {
-    if (!command.trim()) return
+  async function runCommand(sb: Sandbox, presetCommand?: string) {
+    const cmd = (presetCommand ?? command).trim()
+    if (!cmd) return
     setExecBusy(sb.id)
-    setError('')
+    setHistory((prev) => ({ ...prev, [sb.id]: [...(prev[sb.id] ?? []), { command: cmd }] }))
+    if (!presetCommand) setCommand('')
     try {
       const token = await getToken()
       const data = await apiFetch<{ exec: SandboxExecResult }>(`/api/v1/sandboxes/${sb.id}/exec`, token, {
-        method: 'POST',
-        body: JSON.stringify({ command, timeoutSeconds: 30 }),
+        method: 'POST', body: JSON.stringify({ command: cmd, timeoutSeconds: 30 }),
       })
-      setExecResults((prev) => ({ ...prev, [sb.id]: data.exec }))
-      setCommand('')
+      setHistory((prev) => {
+        const list = [...(prev[sb.id] ?? [])]
+        list[list.length - 1] = { command: cmd, result: data.exec }
+        return { ...prev, [sb.id]: list }
+      })
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn\'t run command.", 'error')
+      setHistory((prev) => {
+        const list = [...(prev[sb.id] ?? [])]
+        list[list.length - 1] = { command: cmd, error: e instanceof Error ? e.message : "Couldn't run command." }
+        return { ...prev, [sb.id]: list }
+      })
     } finally {
       setExecBusy('')
+    }
+  }
+
+  async function uploadFile(sb: Sandbox, file: File | null) {
+    if (!file) return
+    if (file.size > 1024 * 1024) {
+      toast('Files are limited to 1 MiB.', 'error')
+      return
+    }
+    setFilesBusy(sb.id + 'upload')
+    try {
+      const token = await getToken()
+      const resp = await fetch(`/api/v1/sandboxes/${sb.id}/files?path=${encodeURIComponent(`/workspace/${file.name}`)}`, {
+        method: 'PUT',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: await file.arrayBuffer(),
+      })
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => null)
+        throw new Error(body?.error?.message || body?.error || 'Upload failed.')
+      }
+      toast(`${file.name} uploaded`)
+      await loadFiles(sb.id)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't upload file.", 'error')
+    } finally {
+      setFilesBusy('')
+    }
+  }
+
+  async function downloadFile(sb: Sandbox, filePath: string) {
+    try {
+      const token = await getToken()
+      const resp = await fetch(`/api/v1/sandboxes/${sb.id}/files/content?path=${encodeURIComponent(filePath)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if (!resp.ok) throw new Error('Download failed.')
+      const blob = await resp.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filePath.split('/').pop() || 'file'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't download file.", 'error')
+    }
+  }
+
+  async function deleteFile(sb: Sandbox, filePath: string) {
+    const ok = await confirm({ title: `Delete ${filePath}?`, description: "The file is removed from the sandbox.", confirmLabel: 'Delete file', tone: 'danger' })
+    if (!ok) return
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/sandboxes/${sb.id}/files?path=${encodeURIComponent(filePath)}`, token, { method: 'DELETE' })
+      toast('File deleted')
+      await loadFiles(sb.id)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't delete file.", 'error')
+    }
+  }
+
+  async function exposePort(sb: Sandbox) {
+    const port = Number(portInput)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast('Enter a port between 1 and 65535.', 'error')
+      return
+    }
+    setPortsBusy(sb.id + 'expose')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/sandboxes/${sb.id}/ports`, token, { method: 'POST', body: JSON.stringify({ port }) })
+      toast(`Port ${port} exposed`)
+      setPortInput('')
+      await loadPorts(sb.id)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't expose port.", 'error')
+    } finally {
+      setPortsBusy('')
+    }
+  }
+
+  async function unexposePort(sb: Sandbox, port: number) {
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/sandboxes/${sb.id}/ports/${port}`, token, { method: 'DELETE' })
+      toast(`Port ${port} closed`)
+      await loadPorts(sb.id)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't close port.", 'error')
     }
   }
 
@@ -140,9 +306,10 @@ export function SandboxesPage() {
       const token = await getToken()
       await apiFetch(`/api/v1/sandboxes/${sb.id}`, token, { method: 'DELETE' })
       toast('Sandbox deleted')
+      if (openId === sb.id) setOpenId('')
       await load(true)
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn\'t delete sandbox.", 'error')
+      toast(e instanceof Error ? e.message : "Couldn't delete sandbox.", 'error')
     } finally {
       setBusy('')
     }
@@ -154,7 +321,7 @@ export function SandboxesPage() {
 
   return (
     <>
-      <PageHeader title="Sandboxes" subtitle="Isolated Linux sandboxes for untrusted or agent code.">
+      <PageHeader title="Sandboxes" subtitle="Run code, preview web apps and keep files in isolated Linux machines.">
         <button type="button" className="icon-btn" aria-label="Refresh sandboxes" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {configured && canOperate && (
           <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New sandbox</button>
@@ -162,30 +329,10 @@ export function SandboxesPage() {
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
-        <div className="stat">
-          <span className="stat-icon"><Icon name="sandboxes" size={15} /></span>
-          <div className="label">Sandboxes</div>
-          <div className="value">{sandboxes.length}</div>
-          <div className="muted">{running} running · {paused} paused</div>
-        </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="billing" size={15} /></span>
-          <div className="label">Estimated compute</div>
-          <div className="value">${hourly.toFixed(2)}/hr</div>
-          <div className="muted">while powered on</div>
-        </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="box" size={15} /></span>
-          <div className="label">Default size</div>
-          <div className="value">1 vCPU</div>
-          <div className="muted">1 GiB memory</div>
-        </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="lock" size={15} /></span>
-          <div className="label">Limits</div>
-          <div className="value">3 active</div>
-          <div className="muted">up to 4 vCPU · 8 GiB each</div>
-        </div>
+        <div className="stat"><span className="stat-icon"><Icon name="sandboxes" size={15} /></span><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
+        <div className="stat"><span className="stat-icon"><Icon name="billing" size={15} /></span><div className="label">Estimated compute</div><div className="value">${hourlyText(hourly)}/hr</div><div className="muted">while powered on</div></div>
+        <div className="stat"><span className="stat-icon"><Icon name="box" size={15} /></span><div className="label">Default size</div><div className="value">1 vCPU</div><div className="muted">1 GiB memory</div></div>
+        <div className="stat"><span className="stat-icon"><Icon name="lock" size={15} /></span><div className="label">Limits</div><div className="value">3 active</div><div className="muted">up to 4 vCPU · 8 GiB each</div></div>
       </div>
       {!configured ? (
         <div className="card"><EmptyState icon="sandboxes" title="Sandboxes are not configured" description="Ask a workspace admin to configure a sandbox provider for this deployment." /></div>
@@ -196,80 +343,151 @@ export function SandboxesPage() {
           <EmptyState
             icon="sandboxes"
             title="No sandboxes yet"
-            description="Start a small Linux VM with Node, Python or any public OCI image. Pause it when idle and resume from the same disk."
+            description="Create a sandbox to run commands, upload files, expose a port for a preview URL, and pause it when you're done."
             action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New sandbox</button> : undefined}
           />
         </div>
       ) : (
         <div className="card sandbox-list">
-          {sandboxes.map((sb) => (
-            <div className="sandbox-row" key={sb.id}>
-              <div className="sandbox-card-icon"><Icon name="terminal" size={15} /></div>
-              <div className="sandbox-main">
-                <div className="sandbox-head">
-                  <span className="sandbox-name">{sb.name}</span>
-                  <StatusChip status={sb.status} />
-                  <span className="muted small">created {relativeTime(sb.createdAt)}</span>
-                </div>
-                <div className="sandbox-meta">
-                  <span className="sandbox-pill">{sb.baseImage}</span>
-                  <span className="sandbox-pill">{sb.vcpuCount} vCPU</span>
-                  <span className="sandbox-pill">{sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span>
-                  <span className="sandbox-pill">{sb.region}</span>
-                  <span className="sandbox-usage">{formatUsd(Math.round(sb.estimatedHourlyUsd * 100))}/hr</span>
-                </div>
-                {usage[sb.id] && (
-                  <div className="sandbox-usage">
-                    Used {usage[sb.id].vcpuHours.toFixed(2)} vCPU-hr · {usage[sb.id].memoryGiBHours.toFixed(2)} GiB-hr · {formatUsd(Math.round(usage[sb.id].costUsd * 100))} provider cost
+          {sandboxes.map((sb) => {
+            const isOpen = openId === sb.id
+            const entries = history[sb.id] ?? []
+            return (
+              <div className="sandbox-row" key={sb.id} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                  <div className="sandbox-card-icon"><Icon name="terminal" size={15} /></div>
+                  <div className="sandbox-main">
+                    <div className="sandbox-head">
+                      <span className="sandbox-name">{sb.name}</span>
+                      <StatusChip status={sb.status} />
+                      <span className="muted small">created {relativeTime(sb.createdAt)}</span>
+                    </div>
+                    <div className="sandbox-meta">
+                      <span className="sandbox-pill">{sb.baseImage}</span>
+                      <span className="sandbox-pill">{sb.vcpuCount} vCPU</span>
+                      <span className="sandbox-pill">{sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span>
+                      <span className="sandbox-pill">{sb.region}</span>
+                      <span className="sandbox-usage">{formatUsd(Math.round(sb.estimatedHourlyUsd * 100))}/hr</span>
+                    </div>
+                    {usage[sb.id] && (
+                      <div className="sandbox-usage">
+                        Used {usage[sb.id].vcpuHours.toFixed(2)} vCPU-hr · {usage[sb.id].memoryGiBHours.toFixed(2)} GiB-hr · {formatUsd(Math.round(usage[sb.id].costUsd * 100))} provider cost
+                      </div>
+                    )}
                   </div>
-                )}
-                {execFor === sb.id && (
-                  <div className="sandbox-exec">
-                    <div className="terminal" style={{ flex: 1 }}>
-                      <div className="terminal-head">
-                        <span className="terminal-title"><Icon name="terminal" size={13} /> {sb.name}</span>
-                        <button type="button" className="icon-btn" aria-label="Close command panel" onClick={() => setExecFor('')}><Icon name="close" size={13} /></button>
-                      </div>
-                      {execResults[sb.id] && (
-                        <div className="terminal-body">
-                          {execResults[sb.id].stdout && <div>{execResults[sb.id].stdout}</div>}
-                          {execResults[sb.id].stderr && <div className="stderr">{execResults[sb.id].stderr}</div>}
-                          <div className="muted small" style={{ marginTop: 6 }}>
-                            exit {execResults[sb.id].exitCode} · {execResults[sb.id].status} · {execResults[sb.id].durationMs} ms
+                  <div className="sandbox-actions">
+                    {sb.status === 'running' && (
+                      <button type="button" className={`btn sm ${isOpen ? '' : 'primary'}`} onClick={() => { setOpenId(isOpen ? '' : sb.id); setTab('terminal') }}>
+                        <Icon name="terminal" size={12} /> {isOpen ? 'Close workspace' : 'Open workspace'}
+                      </button>
+                    )}
+                    {sb.status === 'running' && <button type="button" className="btn sm" disabled={busy === sb.id + 'pause'} onClick={() => void act(sb, 'pause')}><Icon name="pause" size={12} /> Pause</button>}
+                    {(sb.status === 'paused' || sb.status === 'stopped') && <button type="button" className="btn sm" disabled={busy === sb.id + 'resume'} onClick={() => void act(sb, 'resume')}><Icon name="play" size={12} /> Resume</button>}
+                    {(sb.status === 'running' || sb.status === 'paused') && <button type="button" className="btn sm" disabled={busy === sb.id + 'stop'} onClick={() => void act(sb, 'stop')}><Icon name="stop" size={12} /> Stop</button>}
+                    <button type="button" className="btn sm" disabled={busy === sb.id + 'usage'} onClick={() => void showUsage(sb.id)}><Icon name="activity" size={12} /> Usage</button>
+                    {isOperator && <button type="button" className="btn sm danger" disabled={busy === sb.id + 'delete'} onClick={() => void remove(sb)}><Icon name="trash" size={12} /> Delete</button>}
+                  </div>
+                </div>
+                {isOpen && sb.status === 'running' && (
+                  <div className="workspace-panel">
+                    <div className="workspace-tabs" role="tablist" aria-label={`${sb.name} workspace`}>
+                      <button type="button" role="tab" aria-selected={tab === 'terminal'} className={`workspace-tab ${tab === 'terminal' ? 'active' : ''}`} onClick={() => setTab('terminal')}><Icon name="terminal" size={13} /> Terminal</button>
+                      <button type="button" role="tab" aria-selected={tab === 'files'} className={`workspace-tab ${tab === 'files' ? 'active' : ''}`} onClick={() => setTab('files')}><Icon name="artifacts" size={13} /> Files</button>
+                      <button type="button" role="tab" aria-selected={tab === 'ports'} className={`workspace-tab ${tab === 'ports' ? 'active' : ''}`} onClick={() => setTab('ports')}><Icon name="external" size={13} /> Ports</button>
+                    </div>
+                    <div className="workspace-body">
+                      {tab === 'terminal' && (
+                        <>
+                          <div className="quick-commands">
+                            {quickCommands.map((c) => <button type="button" key={c} className="btn sm" disabled={execBusy === sb.id} onClick={() => void runCommand(sb, c)}>{c}</button>)}
                           </div>
-                        </div>
+                          <div className="terminal">
+                            <div className="terminal-body" aria-live="polite">
+                              {entries.length === 0 && <div className="muted">Run a command below. Files you create in /workspace show up in the Files tab.</div>}
+                              {entries.map((entry, i) => (
+                                <div key={i} style={{ marginBottom: 8 }}>
+                                  <div><span className="muted">$</span> {entry.command}</div>
+                                  {entry.error && <div className="stderr">{entry.error}</div>}
+                                  {entry.result && (
+                                    <>
+                                      {entry.result.stdout && <div>{entry.result.stdout}</div>}
+                                      {entry.result.stderr && <div className="stderr">{entry.result.stderr}</div>}
+                                      <div className="muted small">exit {entry.result.exitCode} · {entry.result.status} · {entry.result.durationMs} ms</div>
+                                    </>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                            <div className="terminal-input">
+                              <span className="prompt">$</span>
+                              <input
+                                value={command}
+                                onChange={(e) => setCommand(e.target.value)}
+                                placeholder="echo hello"
+                                aria-label="Sandbox command"
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void runCommand(sb) } }}
+                              />
+                              <button type="button" className="btn primary sm" disabled={execBusy === sb.id || !command.trim()} onClick={() => void runCommand(sb)}>{execBusy === sb.id ? 'Running…' : 'Run'}</button>
+                            </div>
+                          </div>
+                        </>
                       )}
-                      <div className="terminal-input">
-                        <span className="prompt">$</span>
-                        <input
-                          value={command}
-                          onChange={(e) => setCommand(e.target.value)}
-                          placeholder="echo hello"
-                          aria-label="Sandbox command"
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void runCommand(sb) } }}
-                        />
-                        <button type="button" className="btn primary sm" disabled={execBusy === sb.id || !command.trim()} onClick={() => void runCommand(sb)}>
-                          {execBusy === sb.id ? 'Running…' : 'Run'}
-                        </button>
-                      </div>
+                      {tab === 'files' && (
+                        <>
+                          <div className="timeline-head">
+                            <span className="workspace-hint">Files in <span className="mono">/workspace</span>, up to 1 MiB each.</span>
+                            <div className="cell-actions">
+                              <button type="button" className="btn sm" disabled={filesBusy === sb.id + 'files'} onClick={() => void loadFiles(sb.id)}><Icon name="refresh" size={12} /> Refresh</button>
+                              <label className="btn sm primary file-upload-btn">
+                                <Icon name="upload" size={12} /> Upload file
+                                <input type="file" onChange={(e) => { void uploadFile(sb, e.target.files?.[0] ?? null); e.currentTarget.value = '' }} aria-label="Upload file to sandbox" />
+                              </label>
+                            </div>
+                          </div>
+                          {filesBusy === sb.id + 'files' && !files[sb.id] ? <div className="muted small">Loading files…</div>
+                            : (files[sb.id] ?? []).length === 0 ? <EmptyState icon="artifacts" title="No files in /workspace yet" description="Upload a file here or create one with a command like echo hello > /workspace/hello.txt." />
+                            : (files[sb.id] ?? []).map((f) => (
+                              <div className="file-row" key={f.path}>
+                                <div className="file-meta"><span className="file-path">{f.path}</span><span className="muted small">{formatBytes(f.size)}</span></div>
+                                <div className="cell-actions">
+                                  <button type="button" className="btn sm" onClick={() => void downloadFile(sb, f.path)}><Icon name="download" size={12} /> Download</button>
+                                  {canOperate && <button type="button" className="btn sm danger" onClick={() => void deleteFile(sb, f.path)}>Delete</button>}
+                                </div>
+                              </div>
+                            ))}
+                        </>
+                      )}
+                      {tab === 'ports' && (
+                        <>
+                          <div className="timeline-head">
+                            <span className="workspace-hint">Expose a port your app listens on to get a public HTTPS preview URL. Start the server first, e.g. <span className="mono">python3 -m http.server 8000</span>.</span>
+                          </div>
+                          {canOperate && (
+                            <div className="sandbox-exec" style={{ marginTop: 0 }}>
+                              <input className="input" style={{ maxWidth: 180 }} value={portInput} onChange={(e) => setPortInput(e.target.value)} placeholder="8000" inputMode="numeric" aria-label="Port to expose" />
+                              <button type="button" className="btn primary sm" disabled={portsBusy === sb.id + 'expose' || !portInput.trim()} onClick={() => void exposePort(sb)}>Expose port</button>
+                            </div>
+                          )}
+                          {portsBusy === sb.id + 'ports' && !ports[sb.id] ? <div className="muted small">Loading ports…</div>
+                            : (ports[sb.id] ?? []).length === 0 ? <EmptyState icon="external" title="No exposed ports" description="Expose a port to open your running app in the browser." />
+                            : (ports[sb.id] ?? []).map((p) => (
+                              <div className="port-row" key={p.port}>
+                                <div className="port-meta"><span className="cell-strong mono">:{p.port}</span><span className="muted small mono">{p.hostname}</span></div>
+                                <div className="cell-actions">
+                                  <CopyButton value={`https://${p.hostname}`} label="Copy preview URL" className="btn sm" />
+                                  <a className="btn sm" href={`https://${p.hostname}`} target="_blank" rel="noreferrer"><Icon name="external" size={12} /> Open</a>
+                                  {canOperate && <button type="button" className="btn sm danger" onClick={() => void unexposePort(sb, p.port)}>Remove</button>}
+                                </div>
+                              </div>
+                            ))}
+                        </>
+                      )}
                     </div>
                   </div>
                 )}
               </div>
-              <div className="sandbox-actions">
-                {sb.status === 'running' && (
-                  <button type="button" className="btn sm primary" onClick={() => { setExecFor(execFor === sb.id ? '' : sb.id); setCommand(''); setError('') }}>
-                    <Icon name="terminal" size={12} /> Command
-                  </button>
-                )}
-                {sb.status === 'running' && <button type="button" className="btn sm" disabled={busy === sb.id + 'pause'} onClick={() => void act(sb, 'pause')}><Icon name="pause" size={12} /> Pause</button>}
-                {(sb.status === 'paused' || sb.status === 'stopped') && <button type="button" className="btn sm" disabled={busy === sb.id + 'resume'} onClick={() => void act(sb, 'resume')}><Icon name="play" size={12} /> Resume</button>}
-                {(sb.status === 'running' || sb.status === 'paused') && <button type="button" className="btn sm" disabled={busy === sb.id + 'stop'} onClick={() => void act(sb, 'stop')}><Icon name="stop" size={12} /> Stop</button>}
-                <button type="button" className="btn sm" disabled={busy === sb.id + 'usage'} onClick={() => void showUsage(sb.id)}><Icon name="activity" size={12} /> Usage</button>
-                {isOperator && <button type="button" className="btn sm danger" disabled={busy === sb.id + 'delete'} onClick={() => void remove(sb)}><Icon name="trash" size={12} /> Delete</button>}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -277,8 +495,8 @@ export function SandboxesPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="New sandbox"
-        description="Choose a public Linux image and resources. Files persist across pause and stop."
-        width={520}
+        description="Pick a starting point. Files persist across pause and stop; compute is billed only while running."
+        width={560}
         footer={(
           <>
             <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
@@ -288,6 +506,14 @@ export function SandboxesPage() {
       >
         <form id="create-sandbox-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void create(e)}>
           {createError && <div className="callout error" role="alert">{createError}</div>}
+          <div className="preset-grid">
+            {presets.map((p) => (
+              <button type="button" key={p.id} className={`preset-card ${preset === p.id ? 'active' : ''}`} onClick={() => choosePreset(p)}>
+                <span className="preset-name">{p.name}</span>
+                <span className="muted small">{p.description}</span>
+              </button>
+            ))}
+          </div>
           <label className="field"><span>Name</span>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="agent-workspace" required autoFocus />
           </label>
@@ -307,9 +533,13 @@ export function SandboxesPage() {
               </select>
             </label>
           </div>
-          <p className="muted">Estimated cost ${hourlyUsd(vcpu, mem).toFixed(3)}/hr while running. Paused and stopped sandboxes do not accrue compute.</p>
+          <p className="muted">Estimated cost ${hourlyUsd(vcpu, mem).toFixed(3)}/hr while running. Paused and stopped sandboxes don't accrue compute.</p>
         </form>
       </Modal>
     </>
   )
+}
+
+function hourlyText(n: number) {
+  return n.toFixed(2)
 }

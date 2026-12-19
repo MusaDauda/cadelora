@@ -132,6 +132,12 @@ func (s *stubProvider) Usage(context.Context, string) (*Usage, error)          {
 func (s *stubProvider) Exec(context.Context, string, string, int) (*ExecResult, error) {
 	return nil, nil
 }
+func (s *stubProvider) ExecInput(context.Context, string, string, []byte, int) (*ExecResult, error) {
+	return nil, nil
+}
+func (s *stubProvider) ExposePort(context.Context, string, int) (*Port, error) { return nil, nil }
+func (s *stubProvider) ListPorts(context.Context, string) ([]Port, error)      { return nil, nil }
+func (s *stubProvider) UnexposePort(context.Context, string, int) error        { return nil }
 
 func TestArchilExecProtocol(t *testing.T) {
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
@@ -165,8 +171,11 @@ func TestArchilExecProtocol(t *testing.T) {
 			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
 			exit := appendVarintField(appendVarintField(nil, 1, 1), 2, 0)
 			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 7, exit))
-			_, _, _ = ws.ReadMessage()
-			return
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
 		}
 		w.WriteHeader(404)
 	}))
@@ -199,8 +208,11 @@ func TestArchilExecRejectsOffsetGap(t *testing.T) {
 			_, _, _ = ws.ReadMessage()
 			out := appendBytesField(appendVarintField(nil, 1, 5), 2, []byte("late"))
 			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
-			_, _, _ = ws.ReadMessage()
-			return
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
 		}
 		w.WriteHeader(404)
 	}))
@@ -208,5 +220,92 @@ func TestArchilExecRejectsOffsetGap(t *testing.T) {
 	p := NewArchilProvider("key-test", "aws-us-east-1", srv.URL)
 	if _, err := p.Exec(context.Background(), "sb-1", "echo hi", 5); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("offset gap err = %v", err)
+	}
+}
+
+func TestArchilExecInputAndPorts(t *testing.T) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
+	var gotInput []byte
+	var gotClosed bool
+	var gotCommand string
+	var exposed []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/connections") && r.Method == http.MethodPost {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"endpoint": "ws://" + r.Host + "/ws", "token": "tok"}})
+			return
+		}
+		if strings.Contains(r.URL.Path, "/ports") {
+			if r.Method == http.MethodPut {
+				exposed = append(exposed, 8000)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"port": 8000, "hostname": "8000-sb.example"}})
+				return
+			}
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"ports": []map[string]any{{"port": 8000, "hostname": "8000-sb.example"}}}})
+				return
+			}
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(204)
+				return
+			}
+		}
+		if r.URL.Path == "/ws" {
+			ws, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			for {
+				_, frame, err := ws.ReadMessage()
+				if err != nil {
+					return
+				}
+				fields, _ := parseProto(frame)
+				if startBytes, ok := fields.bytesField(2); ok {
+					sf, _ := parseProto(startBytes)
+					cmd, _ := sf.bytesField(1)
+					gotCommand = string(cmd)
+					continue
+				}
+				if stdin, ok := fields.bytesField(6); ok {
+					gotInput = append(gotInput, stdin...)
+					continue
+				}
+				if _, ok := fields.bytesField(7); ok {
+					gotClosed = true
+					break
+				}
+			}
+			out := appendBytesField(appendVarintField(nil, 1, 0), 2, []byte("ZmlsZQ=="))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 7, []byte{0x08, 0x01, 0x10, 0x00}))
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	p := NewArchilProvider("key-test", "aws-us-east-1", srv.URL)
+	res, err := p.ExecInput(context.Background(), "sb-1", "cat > /workspace/a.txt", []byte("hello world"), 5)
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("exec input = %+v err=%v", res, err)
+	}
+	if gotCommand != "cat > /workspace/a.txt" || string(gotInput) != "hello world" || !gotClosed {
+		t.Fatalf("stdin command=%q input=%q closed=%v", gotCommand, gotInput, gotClosed)
+	}
+	port, err := p.ExposePort(context.Background(), "sb-1", 8000)
+	if err != nil || port.Hostname != "8000-sb.example" || len(exposed) != 1 {
+		t.Fatalf("expose = %+v err=%v", port, err)
+	}
+	ports, err := p.ListPorts(context.Background(), "sb-1")
+	if err != nil || len(ports) != 1 || ports[0].Port != 8000 {
+		t.Fatalf("ports = %+v err=%v", ports, err)
+	}
+	if err := p.UnexposePort(context.Background(), "sb-1", 8000); err != nil {
+		t.Fatalf("unexpose: %v", err)
 	}
 }

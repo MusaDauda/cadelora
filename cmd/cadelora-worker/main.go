@@ -26,6 +26,8 @@ type work struct {
 	AttemptNo    int             `json:"attemptNo"`
 	FencingToken int64           `json:"fencingToken"`
 	Task         string          `json:"task"`
+	TaskKind     string          `json:"taskKind,omitempty"`
+	TaskConfig   json.RawMessage `json:"taskConfig,omitempty"`
 	Payload      json.RawMessage `json:"payload"`
 }
 
@@ -106,7 +108,7 @@ func main() {
 		_ = logAttempt(runCtx, client, cfg, w, "info", fmt.Sprintf("handler started: %s", w.Task))
 		runErr := registry.Dispatch(runCtx, worker.Job{
 			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
-			FencingToken: w.FencingToken, Task: w.Task, Payload: w.Payload,
+			FencingToken: w.FencingToken, Task: w.Task, TaskKind: w.TaskKind, TaskConfig: w.TaskConfig, Payload: w.Payload,
 		})
 		close(hbDone)
 		hbWG.Wait()

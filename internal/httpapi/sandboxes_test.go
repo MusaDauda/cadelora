@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +42,7 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string), 
 	t.Helper()
 	var mu sync.Mutex
 	execError := false
+	fakePorts := map[int]bool{}
 	boxes := map[string]map[string]any{}
 	seq := 0
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
@@ -51,8 +53,19 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string), 
 				return
 			}
 			defer ws.Close()
-			_, _, _ = ws.ReadMessage()
-			_, _, _ = ws.ReadMessage()
+			var firstFrame string
+			for {
+				_, frame, err := ws.ReadMessage()
+				if err != nil {
+					return
+				}
+				if firstFrame == "" {
+					firstFrame = string(frame)
+				}
+				if len(frame) >= 4 && frame[len(frame)-4] == 0x08 && frame[len(frame)-3] == 0x01 && frame[len(frame)-2] == 0x3a && frame[len(frame)-1] == 0x00 {
+					break
+				}
+			}
 			mu.Lock()
 			fail := execError
 			mu.Unlock()
@@ -64,16 +77,27 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string), 
 				errFrame = append(errFrame, byte(len(msgBytes)))
 				errFrame = append(errFrame, msgBytes...)
 				_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 8, errFrame))
-				_, _, _ = ws.ReadMessage()
-				return
+			} else {
+				msg := []byte("hello from sandbox\n")
+				if strings.Contains(firstFrame, "base64 -w0") {
+					msg = []byte("aGVsbG8gZmlsZQ==")
+				} else if strings.Contains(firstFrame, "find ") {
+					msg = []byte("5\t/workspace/a.txt\n")
+				} else if strings.Contains(firstFrame, "cat >") || strings.Contains(firstFrame, "rm -f") {
+					msg = []byte("")
+				}
+				if len(msg) > 0 {
+					out := []byte{0x08, 0x00, 0x12, byte(len(msg))}
+					out = append(out, msg...)
+					_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 4, out))
+				}
+				_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 7, []byte{0x08, 0x01, 0x10, 0x00}))
 			}
-			msg := []byte("hello from sandbox\n")
-			out := []byte{0x08, 0x00, 0x12, byte(len(msg))}
-			out = append(out, msg...)
-			_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 4, out))
-			_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 7, []byte{0x08, 0x01, 0x10, 0x00}))
-			_, _, _ = ws.ReadMessage()
-			return
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -112,6 +136,28 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string), 
 			rest := strings.TrimPrefix(r.URL.Path, "/api/sandboxes/")
 			parts := strings.Split(rest, "/")
 			id := parts[0]
+			if len(parts) >= 2 && parts[1] == "ports" {
+				if r.Method == http.MethodGet && len(parts) == 2 {
+					ports := []map[string]any{}
+					for p := range fakePorts {
+						ports = append(ports, map[string]any{"port": p, "hostname": fmt.Sprintf("%d-sb.example", p)})
+					}
+					ok(200, map[string]any{"ports": ports})
+					return
+				}
+				if r.Method == http.MethodPut && len(parts) == 3 {
+					port, _ := strconv.Atoi(parts[2])
+					fakePorts[port] = true
+					ok(200, map[string]any{"port": port, "hostname": fmt.Sprintf("%d-sb.example", port)})
+					return
+				}
+				if r.Method == http.MethodDelete && len(parts) == 3 {
+					port, _ := strconv.Atoi(parts[2])
+					delete(fakePorts, port)
+					w.WriteHeader(204)
+					return
+				}
+			}
 			b, exists := boxes[id]
 			if !exists {
 				w.WriteHeader(404)
@@ -371,6 +417,44 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 		t.Fatalf("stopped exec = %d %s", rec.Code, rec.Body.String())
 	}
 	setFakeStatus("sb-1", "running")
+
+	// Files and ports inside a running sandbox.
+	rec, out = call(srv, http.MethodPut, "/api/v1/sandboxes/"+id+"/files?path=/workspace/note.txt", "hello", "")
+	if rec.Code != 201 || out["file"].(map[string]any)["size"].(float64) != 5 {
+		t.Fatalf("upload file = %d %v", rec.Code, out)
+	}
+	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes/"+id+"/files", "", "")
+	if rec.Code != 200 || len(out["files"].([]any)) != 1 {
+		t.Fatalf("list files = %d %v", rec.Code, out)
+	}
+	rec, _ = call(srv, http.MethodGet, "/api/v1/sandboxes/"+id+"/files/content?path=/workspace/a.txt", "", "")
+	if rec.Code != 200 || rec.Body.String() != "hello file" {
+		t.Fatalf("download file = %d %q", rec.Code, rec.Body.String())
+	}
+	rec, _ = call(srv, http.MethodDelete, "/api/v1/sandboxes/"+id+"/files?path=/workspace/a.txt", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("delete file = %d", rec.Code)
+	}
+	roKey, err := store.CreateAPIKeyWithOptions(ctx, orgA, "ro-files", "user_a", []string{"mcp:read"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = call(srv, http.MethodPut, "/api/v1/sandboxes/"+id+"/files?path=/workspace/x.txt", "x", roKey.Token)
+	if rec.Code != 403 {
+		t.Fatalf("read-only upload = %d", rec.Code)
+	}
+	rec, out = call(srv, http.MethodPost, "/api/v1/sandboxes/"+id+"/ports", `{"port":8000}`, "")
+	if rec.Code != 201 || out["port"].(map[string]any)["hostname"] != "8000-sb.example" {
+		t.Fatalf("expose port = %d %v", rec.Code, out)
+	}
+	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes/"+id+"/ports", "", "")
+	if rec.Code != 200 || len(out["ports"].([]any)) != 1 {
+		t.Fatalf("list ports = %d %v", rec.Code, out)
+	}
+	rec, _ = call(srv, http.MethodDelete, "/api/v1/sandboxes/"+id+"/ports/8000", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("unexpose port = %d", rec.Code)
+	}
 
 	// Cross-org isolation.
 	rec, _ = call(orgBSrv, http.MethodGet, "/api/v1/sandboxes/"+id, "", "")

@@ -13,6 +13,8 @@ type Job struct {
 	AttemptNo    int             `json:"attemptNo"`
 	FencingToken int64           `json:"fencingToken"`
 	Task         string          `json:"task"`
+	TaskKind     string          `json:"taskKind,omitempty"`
+	TaskConfig   json.RawMessage `json:"taskConfig,omitempty"`
 	Payload      json.RawMessage `json:"payload"`
 }
 
@@ -65,6 +67,9 @@ func (r *Registry) Register(task string, h Handler) {
 }
 
 func (r *Registry) Dispatch(ctx context.Context, job Job) error {
+	if job.TaskKind == "http" {
+		return httpTaskHandler(ctx, job)
+	}
 	h, ok := r.handlers[job.Task]
 	if !ok {
 		return &TaskError{Class: "unknown_task", Err: fmt.Errorf("no handler registered for %q", job.Task)}

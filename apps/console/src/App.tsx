@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Show, SignIn } from '@clerk/react'
 import { Shell } from './components/Shell'
 import { RunsPage } from './features/runs/RunsPage'
+import { TasksPage } from './features/tasks/TasksPage'
 import { RunDetailPage } from './features/runs/RunDetailPage'
 import { ActionsPage } from './features/actions/ActionsPage'
 import { QueuesPage } from './features/queues/QueuesPage'
@@ -31,6 +32,7 @@ export default function App() {
           <Route element={<Shell />}>
             <Route path="/" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunDetailPage />} />
+            <Route path="/tasks" element={<TasksPage />} />
             <Route path="/actions" element={<ActionsPage />} />
             <Route path="/schedules" element={<SchedulesPage />} />
             <Route path="/batches" element={<BatchesPage />} />

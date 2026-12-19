@@ -12,6 +12,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     label: 'Workspace',
     items: [
       { label: 'Runs', path: '/', icon: 'runs' },
+      { label: 'Tasks', path: '/tasks', icon: 'zap' },
       { label: 'Actions', path: '/actions', icon: 'actions' },
       { label: 'Schedules', path: '/schedules', icon: 'schedules' },
       { label: 'Batches', path: '/batches', icon: 'batches' },
@@ -33,7 +34,7 @@ const groups: { label: string; items: NavItem[] }[] = [
 ]
 
 const pageTitles: [string, string][] = [
-  ['/runs', 'Runs'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
+  ['/runs', 'Runs'], ['/tasks', 'Tasks'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
   ['/artifacts', 'Files'], ['/sandboxes', 'Sandboxes'], ['/queues', 'Queues'], ['/workers', 'Workers'],
   ['/notifications', 'Notifications'], ['/usage-billing', 'Usage & billing'], ['/settings', 'Settings'],
   ['/audit', 'Audit log'],

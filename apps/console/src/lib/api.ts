@@ -132,3 +132,11 @@ export type SandboxUsage = { vcpuHours: number; memoryGiBHours: number; costUsd:
 export type SandboxExecResult = { stdout: string; stderr: string; exitCode: number; status: string; durationMs: number }
 
 export type OAuthGrant = { clientId: string; clientName: string; scopes: string[]; createdAt: string }
+
+export type TaskDefinition = {
+  id?: string; name: string; kind: string; description: string; payloadHint?: string
+  config?: { url: string; method: string; headers?: Record<string, string>; timeoutSeconds?: number }
+  enabled: boolean; builtin: boolean; createdBy?: string; createdAt?: string
+}
+export type SandboxPort = { port: number; hostname: string }
+export type SandboxFile = { path: string; size: number }

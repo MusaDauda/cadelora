@@ -1,18 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, relativeTime } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function QueuesPage() {
   const { getToken } = useAuth()
   const { isOperator } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
 
   async function load() {
     setLoading(true)
@@ -30,6 +36,45 @@ export function QueuesPage() {
   }
 
   useEffect(() => { void load() }, [])
+
+  async function createQueue(e: FormEvent) {
+    e.preventDefault()
+    setCreating(true)
+    setCreateError('')
+    try {
+      const token = await getToken()
+      await apiFetch('/api/v1/queues', token, { method: 'POST', body: JSON.stringify({ name: newName.trim() }) })
+      toast('Queue created')
+      setNewName('')
+      setCreateOpen(false)
+      await load()
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Couldn't create queue.")
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function deleteQueue(q: QueueSummary) {
+    const ok = await confirm({
+      title: `Delete ${q.name}?`,
+      description: 'Only empty queues can be deleted. Runs, schedules and batches must be removed first.',
+      confirmLabel: 'Delete queue',
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(q.id + 'delete')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/queues/${q.id}`, token, { method: 'DELETE' })
+      toast('Queue deleted')
+      await load()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't delete queue.", 'error')
+    } finally {
+      setBusy('')
+    }
+  }
 
   async function toggle(queue: QueueSummary) {
     setBusy(queue.id)
@@ -54,6 +99,7 @@ export function QueuesPage() {
     <>
       <PageHeader title="Queues" subtitle="Waiting, running and failed work by queue.">
         <button type="button" className="icon-btn" aria-label="Refresh queues" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
+        {isOperator && <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New queue</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
@@ -71,7 +117,7 @@ export function QueuesPage() {
                 <div className="queue-head">
                   <div>
                     <div className="queue-name">{q.name}</div>
-                    <div className="muted mono">{q.id}</div>
+                    <div className="muted mono mono-id">{q.id}<CopyButton value={q.id} label="Copy queue ID" /></div>
                   </div>
                   <StatusChip status={q.paused ? 'paused' : 'active'} />
                 </div>
@@ -89,6 +135,26 @@ export function QueuesPage() {
             ))}
           </div>
         )}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New queue"
+        description="Queues group work and let you pause or tune capacity independently."
+        width={420}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
+            <button type="submit" form="queue-form" className="btn primary" disabled={creating || !newName.trim()}>{creating ? 'Creating…' : 'Create queue'}</button>
+          </>
+        )}
+      >
+        <form id="queue-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void createQueue(e)}>
+          {createError && <div className="callout error" role="alert">{createError}</div>}
+          <label className="field"><span>Name</span>
+            <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="payments" required autoFocus />
+          </label>
+        </form>
+      </Modal>
     </>
   )
 }

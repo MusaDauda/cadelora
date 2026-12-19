@@ -34,6 +34,9 @@ func scanSchedule(row pgx.Row) (*Schedule, error) {
 	var s Schedule
 	err := row.Scan(&s.ID, &s.OrgID, &s.QueueID, &s.Name, &s.Task, &s.Cron, &s.Timezone, &s.Enabled,
 		&s.Payload, &s.NextRunAt, &s.CreatedAt, &s.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -248,4 +251,77 @@ func (s *Store) runSchedule(ctx context.Context, scheduleID string, now time.Tim
 		return false, err
 	}
 	return fired, nil
+}
+
+func (s *Store) GetSchedule(ctx context.Context, orgID, scheduleID string) (*Schedule, error) {
+	return scanSchedule(s.Pool.QueryRow(ctx, `SELECT `+scheduleCols+` FROM cadelora.schedules WHERE schedule_id=$1::uuid AND org_id=$2::uuid`, scheduleID, orgID))
+}
+
+func (s *Store) UpdateSchedule(ctx context.Context, orgID, scheduleID, name, task, cron, timezone string, payload []byte, actorType, actor string) (*Schedule, error) {
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	if err := scheduling.Validate(cron, timezone); err != nil {
+		return nil, err
+	}
+	if len(payload) == 0 || string(payload) == "null" {
+		payload = []byte("{}")
+	}
+	next, err := scheduling.NextRun(time.Now().UTC(), cron, timezone)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	updated, err := scanSchedule(tx.QueryRow(ctx, `
+		UPDATE cadelora.schedules
+		SET name=$3, task=$4, cron=$5, timezone=$6, payload=$7::jsonb, next_run_at=$8, updated_at=now()
+		WHERE schedule_id=$1::uuid AND org_id=$2::uuid
+		RETURNING `+scheduleCols, scheduleID, orgID, name, task, cron, timezone, string(payload), next))
+	if err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "schedule.updated", "schedule", scheduleID, map[string]any{"name": updated.Name, "cron": updated.Cron}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func (s *Store) DeleteSchedule(ctx context.Context, orgID, scheduleID, actorType, actor string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var name string
+	err = tx.QueryRow(ctx, `DELETE FROM cadelora.schedules WHERE schedule_id=$1::uuid AND org_id=$2::uuid RETURNING name`, scheduleID, orgID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "schedule.deleted", "schedule", scheduleID, map[string]any{"name": name}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) RunScheduleNow(ctx context.Context, orgID, scheduleID, actorType, actor string) (*Job, error) {
+	sc, err := s.GetSchedule(ctx, orgID, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	job, err := s.AdmitJob(ctx, orgID, sc.QueueID, sc.Task, sc.Payload, "schedule-now:"+uuid.NewString())
+	if err != nil {
+		return nil, err
+	}
+	_ = s.RecordAudit(ctx, orgID, actorType, actor, "schedule.ran_now", "schedule", scheduleID, map[string]any{"runId": job.ID})
+	return job, nil
 }
