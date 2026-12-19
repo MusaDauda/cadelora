@@ -13,6 +13,7 @@ import (
 	"github.com/MusaDauda/cadelora/internal/auth"
 	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/httpapi"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
@@ -36,8 +37,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("artifacts: %v", err)
 	}
+	var sandboxProvider sandbox.Provider
+	if cfg.SandboxesEnabled && cfg.ArchilAPIKey != "" {
+		sandboxProvider = sandbox.NewArchilProvider(cfg.ArchilAPIKey, cfg.ArchilRegion, cfg.ArchilControlURL)
+	}
 	srv := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: httpapi.NewWithDeps(cfg, store, auth.NewClerk(cfg.ClerkJWKSURL), artifactStore).Handler(),
+		Addr: cfg.HTTPAddr, Handler: httpapi.NewWithProviders(cfg, store, auth.NewClerk(cfg.ClerkJWKSURL), artifactStore, sandboxProvider).Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,
 	}

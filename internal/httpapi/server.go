@@ -27,6 +27,7 @@ import (
 	"github.com/MusaDauda/cadelora/internal/fireworks"
 	"github.com/MusaDauda/cadelora/internal/mcp"
 	"github.com/MusaDauda/cadelora/internal/notify"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
@@ -43,6 +44,7 @@ type Server struct {
 	stripe        *billing.StripeClient
 	mcp           *mcp.Server
 	artifacts     artifacts.Store
+	sandboxes     *sandbox.Service
 	encryptionKey []byte
 	mux           *http.ServeMux
 }
@@ -56,15 +58,20 @@ func NewWithAuth(cfg config.Config, store *postgres.Store, authn auth.Authentica
 }
 
 func NewWithDeps(cfg config.Config, store *postgres.Store, authn auth.Authenticator, art artifacts.Store) *Server {
+	return NewWithProviders(cfg, store, authn, art, nil)
+}
+
+func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authenticator, art artifacts.Store, sandboxProvider sandbox.Provider) *Server {
 	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
 	if art == nil {
 		art = artifacts.NewLocal(cfg.ArtifactDir)
 	}
+	sandboxService := sandbox.NewService(store, sandboxProvider, cfg.ArchilRegion)
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
-		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store),
-		artifacts: art, mux: http.NewServeMux(),
+		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.NewWithSandboxes(store, sandboxService),
+		artifacts: art, sandboxes: sandboxService, mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
@@ -242,6 +249,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/batches", s.listBatches)
 	s.mux.HandleFunc("POST /api/v1/batches", s.createBatch)
 	s.mux.HandleFunc("POST /api/v1/batches/{id}/cancel", s.cancelBatch)
+	s.mux.HandleFunc("GET /api/v1/sandboxes", s.listSandboxes)
+	s.mux.HandleFunc("POST /api/v1/sandboxes", s.createSandbox)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}", s.getSandbox)
+	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/pause", s.pauseSandbox)
+	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/resume", s.resumeSandbox)
+	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/stop", s.stopSandbox)
+	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}", s.deleteSandbox)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/usage", s.getSandboxUsage)
 	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)

@@ -40,6 +40,10 @@ type Config struct {
 	ResendAPIKey        string
 	ResendAPIBase       string
 	NotificationFrom    string
+	ArchilAPIKey        string
+	ArchilRegion        string
+	ArchilControlURL    string
+	SandboxesEnabled    bool
 }
 
 func Load() Config {
@@ -78,6 +82,10 @@ func Load() Config {
 		ResendAPIKey:        os.Getenv("RESEND_API_KEY"),
 		ResendAPIBase:       env("RESEND_API_BASE", "https://api.resend.com"),
 		NotificationFrom:    env("NOTIFICATION_FROM_EMAIL", "Cadelora <notifications@example.com>"),
+		ArchilAPIKey:        os.Getenv("ARCHIL_API_KEY"),
+		ArchilRegion:        env("ARCHIL_REGION", "aws-us-east-1"),
+		ArchilControlURL:    os.Getenv("ARCHIL_CONTROL_URL"),
+		SandboxesEnabled:    env("CADELORA_SANDBOXES_ENABLED", "true") == "true",
 	}
 }
 

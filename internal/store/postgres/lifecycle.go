@@ -17,6 +17,7 @@ var (
 	ErrNoWork       = errors.New("no work available")
 	ErrStaleFence   = errors.New("stale fencing token")
 	ErrInvalidState = errors.New("invalid state")
+	ErrConflict     = errors.New("conflict")
 )
 
 type Assignment struct {

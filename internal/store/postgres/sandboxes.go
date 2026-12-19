@@ -1,0 +1,156 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type Sandbox struct {
+	ID           string     `json:"id"`
+	OrgID        string     `json:"orgId"`
+	Provider     string     `json:"provider"`
+	ProviderRef  string     `json:"providerRef"`
+	Name         string     `json:"name"`
+	BaseImage    string     `json:"baseImage"`
+	Status       string     `json:"status"`
+	VCPUCount    int        `json:"vcpuCount"`
+	MemSizeMiB   int        `json:"memSizeMiB"`
+	Region       string     `json:"region"`
+	CreatedBy    string     `json:"createdBy"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
+	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
+}
+
+const sandboxCols = `sandbox_id::text, org_id::text, provider, provider_ref, name, base_image, status,
+	vcpu_count, mem_size_mib, region, created_by, created_at, updated_at, last_active_at, deleted_at`
+
+func scanSandbox(row pgx.Row) (*Sandbox, error) {
+	var s Sandbox
+	err := row.Scan(&s.ID, &s.OrgID, &s.Provider, &s.ProviderRef, &s.Name, &s.BaseImage, &s.Status,
+		&s.VCPUCount, &s.MemSizeMiB, &s.Region, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt, &s.LastActiveAt, &s.DeletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func (s *Store) CreateSandbox(ctx context.Context, orgID, provider, providerRef, name, baseImage string, vcpu, mem int, region, actorType, actor string) (*Sandbox, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	id := uuid.NewString()
+	var row *Sandbox
+	row, err = scanSandbox(tx.QueryRow(ctx, `
+		INSERT INTO cadelora.sandboxes
+			(sandbox_id, org_id, provider, provider_ref, name, base_image, status, vcpu_count, mem_size_mib, region, created_by)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, 'pending', $7, $8, $9, $10)
+		RETURNING `+sandboxCols,
+		id, orgID, provider, providerRef, name, baseImage, vcpu, mem, region, actor))
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "sandbox.created", "sandbox", id, map[string]any{
+		"name": name, "providerRef": providerRef, "vcpu": vcpu, "memMiB": mem, "baseImage": baseImage,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func (s *Store) ListSandboxes(ctx context.Context, orgID string) ([]Sandbox, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE org_id=$1::uuid AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Sandbox{}
+	for rows.Next() {
+		sb, err := scanSandbox(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sb)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetSandbox(ctx context.Context, orgID, id string) (*Sandbox, error) {
+	return scanSandbox(s.Pool.QueryRow(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL`, id, orgID))
+}
+
+func (s *Store) CountActiveSandboxes(ctx context.Context, orgID string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM cadelora.sandboxes
+		WHERE org_id=$1::uuid AND deleted_at IS NULL
+		  AND status IN ('pending','running','paused','pausing','resuming','stopping')`, orgID).Scan(&n)
+	return n, err
+}
+
+func (s *Store) UpdateSandboxStatus(ctx context.Context, orgID, id, status, actorType, actor, auditAction string) (*Sandbox, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	row, err := scanSandbox(tx.QueryRow(ctx, `
+		UPDATE cadelora.sandboxes
+		SET status=$3, updated_at=now(),
+		    last_active_at=CASE WHEN $3='running' THEN now() ELSE last_active_at END
+		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL
+		RETURNING `+sandboxCols, id, orgID, status))
+	if err != nil {
+		return nil, err
+	}
+	if auditAction != "" {
+		if err := insertAuditTx(ctx, tx, orgID, actorType, actor, auditAction, "sandbox", id, map[string]any{"status": status}); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func (s *Store) DeleteSandbox(ctx context.Context, orgID, id, actorType, actor string) (*Sandbox, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	row, err := scanSandbox(tx.QueryRow(ctx, `
+		UPDATE cadelora.sandboxes
+		SET deleted_at=now(), status='deleted', updated_at=now()
+		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL
+		RETURNING `+sandboxCols, id, orgID))
+	if err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "sandbox.deleted", "sandbox", id, map[string]any{"name": row.Name}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return row, nil
+}

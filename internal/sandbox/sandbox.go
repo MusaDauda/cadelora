@@ -1,0 +1,280 @@
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
+)
+
+var (
+	ErrNotConfigured = errors.New("sandboxes are not configured")
+	ErrNotFound      = errors.New("sandbox not found")
+	ErrConflict      = errors.New("sandbox conflict")
+	ErrUnavailable   = errors.New("sandbox provider is unavailable")
+	ErrCapExceeded   = errors.New("sandbox limit reached")
+)
+
+type ValidationError struct{ Message string }
+
+func (e ValidationError) Error() string { return e.Message }
+
+type RemoteSandbox struct {
+	ID             string     `json:"sandbox_id"`
+	Name           string     `json:"name"`
+	Status         string     `json:"status"`
+	VCPUCount      int        `json:"vcpu_count"`
+	MemSizeMiB     int        `json:"mem_size_mib"`
+	MaxTTLSeconds  int        `json:"max_ttl_seconds"`
+	IdleTTLSeconds int        `json:"idle_ttl_seconds"`
+	BaseImage      string     `json:"base_image"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastActiveAt   *time.Time `json:"last_active_at"`
+}
+
+type Usage struct {
+	VCPUHours      float64 `json:"vcpuHours"`
+	MemoryGiBHours float64 `json:"memoryGiBHours"`
+	CostUSD        float64 `json:"costUsd"`
+	AsOf           string  `json:"asOf,omitempty"`
+}
+
+type CreateRequest struct {
+	Name           string
+	BaseImage      string
+	VCPUCount      int
+	MemSizeMiB     int
+	MaxTTLSeconds  int
+	IdleTTLSeconds int
+}
+
+type Provider interface {
+	Create(ctx context.Context, req CreateRequest) (*RemoteSandbox, error)
+	Get(ctx context.Context, id string) (*RemoteSandbox, error)
+	List(ctx context.Context) ([]RemoteSandbox, error)
+	Pause(ctx context.Context, id string) (*RemoteSandbox, error)
+	Resume(ctx context.Context, id string) (*RemoteSandbox, error)
+	Stop(ctx context.Context, id string) (*RemoteSandbox, error)
+	Delete(ctx context.Context, id string) error
+	Usage(ctx context.Context, id string) (*Usage, error)
+}
+
+type Caps struct {
+	MaxVCPU   int
+	MaxMemMiB int
+	MaxPerOrg int
+}
+
+var DefaultCaps = Caps{MaxVCPU: 4, MaxMemMiB: 8192, MaxPerOrg: 3}
+
+type CreateInput struct {
+	Name       string
+	BaseImage  string
+	VCPUCount  int
+	MemSizeMiB int
+}
+
+type Service struct {
+	Store    *postgres.Store
+	Provider Provider
+	Region   string
+	Caps     Caps
+}
+
+func NewService(store *postgres.Store, provider Provider, region string) *Service {
+	return &Service{Store: store, Provider: provider, Region: region, Caps: DefaultCaps}
+}
+
+// HourlyUSD estimates the provider's on-demand sandbox compute price.
+func HourlyUSD(vcpu, memMiB int) float64 {
+	return float64(vcpu)*0.055 + float64(memMiB)/1024*0.020
+}
+
+func storeErr(err error) error {
+	if errors.Is(err, postgres.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
+}
+
+var (
+	sandboxNameRe  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	sandboxImageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$`)
+)
+
+func (s *Service) List(ctx context.Context, orgID string) ([]postgres.Sandbox, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	rows, err := s.Store.ListSandboxes(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := s.Provider.List(ctx)
+	if err != nil {
+		return rows, nil
+	}
+	statuses := make(map[string]string, len(remote))
+	for _, r := range remote {
+		statuses[r.ID] = r.Status
+	}
+	for i := range rows {
+		if status, ok := statuses[rows[i].ProviderRef]; ok && status != "" && status != rows[i].Status {
+			if updated, err := s.Store.UpdateSandboxStatus(ctx, orgID, rows[i].ID, status, "", "", ""); err == nil {
+				rows[i] = *updated
+			}
+		}
+	}
+	return rows, nil
+}
+
+func (s *Service) Get(ctx context.Context, orgID, id string) (*postgres.Sandbox, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	remote, err := s.Provider.Get(ctx, row.ProviderRef)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, ErrNotFound
+		}
+		return row, nil
+	}
+	if remote.Status != "" && remote.Status != row.Status {
+		if updated, err := s.Store.UpdateSandboxStatus(ctx, orgID, row.ID, remote.Status, "", "", ""); err == nil {
+			row = updated
+		}
+	}
+	return row, nil
+}
+
+func (s *Service) Create(ctx context.Context, orgID, actorType, actor string, in CreateInput) (*postgres.Sandbox, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if len(in.Name) < 1 || len(in.Name) > 40 || !sandboxNameRe.MatchString(in.Name) {
+		return nil, ValidationError{Message: "name must be 1-40 lowercase letters, numbers, or hyphens"}
+	}
+	in.BaseImage = strings.TrimSpace(in.BaseImage)
+	if in.BaseImage == "" {
+		in.BaseImage = "node:24-bookworm"
+	}
+	if !sandboxImageRe.MatchString(in.BaseImage) {
+		return nil, ValidationError{Message: "baseImage must be a valid OCI image reference"}
+	}
+	if in.VCPUCount == 0 {
+		in.VCPUCount = 1
+	}
+	if in.VCPUCount < 1 || in.VCPUCount > s.Caps.MaxVCPU {
+		return nil, ValidationError{Message: "vcpuCount must be between 1 and 4"}
+	}
+	if in.MemSizeMiB == 0 {
+		in.MemSizeMiB = 1024
+	}
+	if in.MemSizeMiB < 256 || in.MemSizeMiB > s.Caps.MaxMemMiB {
+		return nil, ValidationError{Message: "memSizeMiB must be between 256 and 8192"}
+	}
+	active, err := s.Store.CountActiveSandboxes(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if active >= s.Caps.MaxPerOrg {
+		return nil, ErrCapExceeded
+	}
+	remote, err := s.Provider.Create(ctx, CreateRequest{
+		Name:      "cdlr-" + orgID[:8] + "-" + in.Name,
+		BaseImage: in.BaseImage, VCPUCount: in.VCPUCount, MemSizeMiB: in.MemSizeMiB,
+		MaxTTLSeconds: 86400, IdleTTLSeconds: 1800,
+	})
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			return nil, ValidationError{Message: "a sandbox with this name already exists"}
+		}
+		return nil, err
+	}
+	row, err := s.Store.CreateSandbox(ctx, orgID, "archil", remote.ID, in.Name, in.BaseImage, in.VCPUCount, in.MemSizeMiB, s.Region, actorType, actor)
+	if err != nil {
+		_ = s.Provider.Delete(ctx, remote.ID)
+		if errors.Is(err, postgres.ErrConflict) {
+			return nil, ValidationError{Message: "a sandbox with this name already exists"}
+		}
+		return nil, storeErr(err)
+	}
+	if remote.Status != "" && remote.Status != row.Status {
+		if updated, err := s.Store.UpdateSandboxStatus(ctx, orgID, row.ID, remote.Status, "", "", ""); err == nil {
+			row = updated
+		}
+	}
+	return row, nil
+}
+
+func (s *Service) act(ctx context.Context, orgID, actorType, actor, id, auditAction string, call func(context.Context, string) (*RemoteSandbox, error)) (*postgres.Sandbox, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	remote, err := call(ctx, row.ProviderRef)
+	if err != nil {
+		return nil, err
+	}
+	status := remote.Status
+	if status == "" {
+		status = row.Status
+	}
+	updated, err := s.Store.UpdateSandboxStatus(ctx, orgID, id, status, actorType, actor, auditAction)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return updated, nil
+}
+
+func (s *Service) Pause(ctx context.Context, orgID, actorType, actor, id string) (*postgres.Sandbox, error) {
+	return s.act(ctx, orgID, actorType, actor, id, "sandbox.paused", s.Provider.Pause)
+}
+
+func (s *Service) Resume(ctx context.Context, orgID, actorType, actor, id string) (*postgres.Sandbox, error) {
+	return s.act(ctx, orgID, actorType, actor, id, "sandbox.resumed", s.Provider.Resume)
+}
+
+func (s *Service) Stop(ctx context.Context, orgID, actorType, actor, id string) (*postgres.Sandbox, error) {
+	return s.act(ctx, orgID, actorType, actor, id, "sandbox.stopped", s.Provider.Stop)
+}
+
+func (s *Service) Delete(ctx context.Context, orgID, actorType, actor, id string) (*postgres.Sandbox, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	if err := s.Provider.Delete(ctx, row.ProviderRef); err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	deleted, err := s.Store.DeleteSandbox(ctx, orgID, id, actorType, actor)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return deleted, nil
+}
+
+func (s *Service) Usage(ctx context.Context, orgID, id string) (*Usage, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return s.Provider.Usage(ctx, row.ProviderRef)
+}

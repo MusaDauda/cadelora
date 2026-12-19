@@ -251,3 +251,11 @@ select.input { padding-right: 28px; }
 .oauth-scopes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 22px; }
 .oauth-actions { display: flex; gap: 8px; align-items: center; }
 .oauth-pick { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.sandbox-form { display: grid; grid-template-columns: 1.2fr 1.4fr 90px 130px auto; gap: 10px; align-items: end; }
+.sandbox-list { display: flex; flex-direction: column; }
+.sandbox-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+.sandbox-row:last-child { border-bottom: 0; }
+.sandbox-title { display: flex; align-items: center; gap: 8px; }
+.sandbox-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sandbox-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 900px) { .sandbox-form { grid-template-columns: 1fr 1fr; } .sandbox-row { flex-direction: column; align-items: flex-start; } }

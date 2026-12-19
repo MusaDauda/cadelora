@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
@@ -114,13 +115,18 @@ type Tool struct {
 }
 
 type Server struct {
-	store *postgres.Store
-	tools []Tool
-	byKey map[string]Tool
+	store     *postgres.Store
+	sandboxes *sandbox.Service
+	tools     []Tool
+	byKey     map[string]Tool
 }
 
 func New(store *postgres.Store) *Server {
-	s := &Server{store: store, byKey: map[string]Tool{}}
+	return NewWithSandboxes(store, sandbox.NewService(store, nil, ""))
+}
+
+func NewWithSandboxes(store *postgres.Store, svc *sandbox.Service) *Server {
+	s := &Server{store: store, sandboxes: svc, byKey: map[string]Tool{}}
 	s.register()
 	return s
 }
@@ -276,6 +282,46 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"run_id": uuidProp("Run UUID"),
 		}, "run_id"), perm: operatorPerm, scope: ScopeOperator, run: s.listShareLinks})
+
+	s.add(Tool{Name: "list_sandboxes", Description: "List sandboxes in the workspace with status and hourly cost estimate.",
+		InputSchema: obj(map[string]any{}), run: s.listSandboxes})
+	s.add(Tool{Name: "get_sandbox", Description: "Get one sandbox and refresh its status from the provider.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), run: s.getSandbox})
+	s.add(Tool{Name: "create_sandbox", Description: "Create an isolated Linux sandbox VM. Defaults to node:24-bookworm, 1 vCPU and 1024 MiB. At most 3 active sandboxes per workspace.",
+		InputSchema: obj(map[string]any{
+			"name":         map[string]any{"type": "string", "description": "Lowercase letters, numbers, hyphens; 1-40 chars"},
+			"base_image":   map[string]any{"type": "string", "description": "Public OCI image reference"},
+			"vcpu_count":   map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
+			"mem_size_mib": map[string]any{"type": "integer", "minimum": 256, "maximum": 8192},
+		}, "name"), perm: operatePerm, scope: ScopeWrite, run: s.createSandbox})
+	s.add(Tool{Name: "pause_sandbox", Description: "Pause a sandbox, keeping memory and processes for resume.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), perm: operatePerm, scope: ScopeWrite, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.sandboxAction(ctx, c, args, "pause")
+		}})
+	s.add(Tool{Name: "resume_sandbox", Description: "Resume a paused sandbox from its saved memory state.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), perm: operatePerm, scope: ScopeWrite, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.sandboxAction(ctx, c, args, "resume")
+		}})
+	s.add(Tool{Name: "stop_sandbox", Description: "Stop a sandbox. Its files stay on disk and it cold-boots on resume.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), perm: operatePerm, scope: ScopeWrite, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.sandboxAction(ctx, c, args, "stop")
+		}})
+	s.add(Tool{Name: "delete_sandbox", Description: "Permanently delete a sandbox and its disk. Requires an operator.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), perm: operatorPerm, scope: ScopeOperator, run: s.deleteSandbox})
+	s.add(Tool{Name: "get_sandbox_usage", Description: "Get a sandbox's billed vCPU-hours, memory GiB-hours and provider cost.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id": uuidProp("Sandbox UUID"),
+		}, "sandbox_id"), run: s.getSandboxUsage})
 
 	s.add(Tool{Name: "list_audit", Description: "Read the workspace audit log of operator and admin actions.",
 		InputSchema: obj(map[string]any{
@@ -854,6 +900,134 @@ func (s *Server) listNotificationDeliveries(ctx context.Context, c Caller, args 
 		return nil, errors.New("could not list notification deliveries")
 	}
 	return map[string]any{"deliveries": deliveries}, nil
+}
+
+func sandboxToolError(err error) error {
+	var ve sandbox.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		return errors.New(ve.Message)
+	case errors.Is(err, sandbox.ErrNotConfigured):
+		return errors.New("sandboxes are not configured")
+	case errors.Is(err, sandbox.ErrNotFound):
+		return errors.New("sandbox not found")
+	case errors.Is(err, sandbox.ErrCapExceeded):
+		return errors.New("sandbox limit reached: at most 3 active sandboxes per workspace")
+	case errors.Is(err, sandbox.ErrUnavailable):
+		return errors.New("sandbox provider is unavailable")
+	default:
+		return errors.New("sandbox request failed")
+	}
+}
+
+func sandboxView(sb postgres.Sandbox) map[string]any {
+	return map[string]any{
+		"id": sb.ID, "name": sb.Name, "status": sb.Status, "baseImage": sb.BaseImage,
+		"vcpuCount": sb.VCPUCount, "memSizeMiB": sb.MemSizeMiB, "region": sb.Region,
+		"createdAt": sb.CreatedAt, "updatedAt": sb.UpdatedAt, "lastActiveAt": sb.LastActiveAt,
+		"estimatedHourlyUsd": sandbox.HourlyUSD(sb.VCPUCount, sb.MemSizeMiB),
+	}
+}
+
+func (s *Server) listSandboxes(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	rows, err := s.sandboxes.List(ctx, c.OrgID)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, sb := range rows {
+		out = append(out, sandboxView(sb))
+	}
+	return map[string]any{"sandboxes": out}, nil
+}
+
+func (s *Server) getSandbox(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	row, err := s.sandboxes.Get(ctx, c.OrgID, id)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"sandbox": sandboxView(*row)}, nil
+}
+
+func (s *Server) createSandbox(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	name, _ := args["name"].(string)
+	image, _ := args["base_image"].(string)
+	vcpu, err := optionalIntArg(args, "vcpu_count")
+	if err != nil {
+		return nil, err
+	}
+	mem, err := optionalIntArg(args, "mem_size_mib")
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.sandboxes.Create(ctx, c.OrgID, c.ActorType, c.ActorID, sandbox.CreateInput{
+		Name: name, BaseImage: image, VCPUCount: vcpu, MemSizeMiB: mem,
+	})
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"sandbox": sandboxView(*row)}, nil
+}
+
+func (s *Server) sandboxAction(ctx context.Context, c Caller, args map[string]any, verb string) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	var row *postgres.Sandbox
+	var err error
+	switch verb {
+	case "pause":
+		row, err = s.sandboxes.Pause(ctx, c.OrgID, c.ActorType, c.ActorID, id)
+	case "resume":
+		row, err = s.sandboxes.Resume(ctx, c.OrgID, c.ActorType, c.ActorID, id)
+	case "stop":
+		row, err = s.sandboxes.Stop(ctx, c.OrgID, c.ActorType, c.ActorID, id)
+	}
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"sandbox": sandboxView(*row)}, nil
+}
+
+func (s *Server) deleteSandbox(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	row, err := s.sandboxes.Delete(ctx, c.OrgID, c.ActorType, c.ActorID, id)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"sandbox": sandboxView(*row)}, nil
+}
+
+func (s *Server) getSandboxUsage(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	usage, err := s.sandboxes.Usage(ctx, c.OrgID, id)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"usage": usage}, nil
+}
+
+func optionalIntArg(args map[string]any, key string) (int, error) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return 0, nil
+	}
+	f, ok := v.(float64)
+	if !ok || f != float64(int(f)) {
+		return 0, fmt.Errorf("%s must be an integer", key)
+	}
+	return int(f), nil
 }
 
 func objectArg(args map[string]any, key string) ([]byte, error) {

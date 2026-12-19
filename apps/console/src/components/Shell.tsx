@@ -15,6 +15,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       { label: 'Queues', path: '/queues', icon: 'queues' },
       { label: 'Workers', path: '/workers', icon: 'workers' },
       { label: 'Artifacts', path: '/artifacts', icon: 'artifacts' },
+      { label: 'Sandboxes', path: '/sandboxes', icon: 'sandboxes' },
     ],
   },
   {
@@ -51,6 +52,7 @@ function NavIcon({ name }: { name: string }) {
     case 'queues': return <svg {...common}><path d="M4 6h16M4 12h16M4 18h10" /></svg>
     case 'workers': return <svg {...common}><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg>
     case 'artifacts': return <svg {...common}><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6" /></svg>
+    case 'sandboxes': return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></svg>
     case 'notifications': return <svg {...common}><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
     case 'billing': return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></svg>
     case 'settings': return <svg {...common}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg>

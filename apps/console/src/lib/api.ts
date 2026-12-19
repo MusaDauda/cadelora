@@ -119,3 +119,10 @@ export type SharedRun = {
   attempts: { attemptNo: number; status: string; startedAt?: string; finishedAt?: string }[]
   actions: { kind: string; summary?: string; status: string; resolvedAt?: string }[]
 }
+
+export type Sandbox = {
+  id: string; name: string; status: string; baseImage: string; vcpuCount: number; memSizeMiB: number
+  region: string; createdBy: string; createdAt: string; updatedAt: string; lastActiveAt?: string
+  estimatedHourlyUsd: number
+}
+export type SandboxUsage = { vcpuHours: number; memoryGiBHours: number; costUsd: number; asOf?: string }
