@@ -3,9 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/react'
 import App from './App'
+import { ConfirmProvider, ToastProvider } from './components/ui'
 import './styles.css'
 
 const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
+const storedTheme = window.localStorage.getItem('cadelora-theme')
+document.documentElement.dataset.theme = storedTheme === 'light' ? 'light' : 'dark'
 
 function Root() {
   if (!key) {
@@ -18,7 +21,13 @@ function Root() {
   }
   return (
     <ClerkProvider publishableKey={key}>
-      <BrowserRouter><App /></BrowserRouter>
+      <BrowserRouter>
+        <ConfirmProvider>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
+        </ConfirmProvider>
+      </BrowserRouter>
     </ClerkProvider>
   )
 }

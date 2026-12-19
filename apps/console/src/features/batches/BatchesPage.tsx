@@ -1,17 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Batch, type QueueSummary } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
-
-function BatchChip({ status }: { status: string }) {
-  const cls = status === 'completed' ? 'succeeded' : status === 'completed_with_failures' ? 'failed' : status === 'cancelled' ? 'ready' : 'running'
-  return <span className={`chip ${cls}`}>{status.replaceAll('_', ' ')}</span>
-}
 
 export function BatchesPage() {
   const { getToken } = useAuth()
   const { canOperate } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
   const [batches, setBatches] = useState<Batch[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -77,11 +75,19 @@ export function BatchesPage() {
   }
 
   async function cancel(batch: Batch) {
+    const ok = await confirm({
+      title: `Cancel ${batch.name}?`,
+      description: 'Runs that have not started will be cancelled. Runs already in progress finish normally.',
+      confirmLabel: 'Cancel batch',
+      tone: 'danger',
+    })
+    if (!ok) return
     setBusy(batch.id)
     setError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/batches/${batch.id}/cancel`, token, { method: 'POST' })
+      toast('Batch cancelled')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not cancel batch.')
@@ -134,7 +140,7 @@ export function BatchesPage() {
                   <tr key={b.id}>
                     <td>{b.name}</td>
                     <td>{b.task}</td>
-                    <td><BatchChip status={b.status} /></td>
+                    <td><StatusChip status={b.status} /></td>
                     <td>{b.total}</td>
                     <td>{b.ready}</td>
                     <td>{b.running}</td>

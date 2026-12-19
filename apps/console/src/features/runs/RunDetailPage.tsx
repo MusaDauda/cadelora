@@ -3,13 +3,18 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine, type ShareLink } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { CopyButton, EmptyState, Icon, formatDateTime, formatDuration, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
+
+type DetailTab = 'logs' | 'events' | 'payload'
 
 export function RunDetailPage() {
   const { id = '' } = useParams()
   const { getToken } = useAuth()
   const { canOperate, isOperator } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
   const [job, setJob] = useState<Job | null>(null)
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [actions, setActions] = useState<Action[]>([])
@@ -17,6 +22,7 @@ export function RunDetailPage() {
   const [logs, setLogs] = useState<LogLine[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [detailTab, setDetailTab] = useState<DetailTab>('logs')
   const [askOpen, setAskOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [chat, setChat] = useState<{ role: 'user' | 'assistant'; content: string }[]>([])
@@ -30,13 +36,11 @@ export function RunDetailPage() {
   const [replaying, setReplaying] = useState(false)
   const [replayError, setReplayError] = useState('')
   const [cancelBusy, setCancelBusy] = useState(false)
-  const [cancelError, setCancelError] = useState('')
   const [shareLinks, setShareLinks] = useState<ShareLink[]>([])
   const [shareUrl, setShareUrl] = useState('')
   const [shareExpiry, setShareExpiry] = useState(24)
   const [shareBusy, setShareBusy] = useState('')
   const [shareError, setShareError] = useState('')
-  const [shareCopied, setShareCopied] = useState(false)
 
   useEffect(() => {
     setAskOpen(false)
@@ -107,9 +111,9 @@ export function RunDetailPage() {
         method: 'POST', body: JSON.stringify({ expiresInHours: shareExpiry }),
       })
       setShareUrl(`${window.location.origin}/share/${data.token}`)
-      setShareCopied(false)
       const refreshed = await apiFetch<{ shareLinks: ShareLink[] }>(`/api/v1/runs/${id}/share-links`, token)
       setShareLinks(refreshed.shareLinks ?? [])
+      toast('Share link created')
     } catch (e) {
       setShareError(e instanceof Error ? e.message : 'Could not create share link.')
     } finally {
@@ -125,19 +129,11 @@ export function RunDetailPage() {
       await apiFetch(`/api/v1/share-links/${linkID}`, token, { method: 'DELETE' })
       const refreshed = await apiFetch<{ shareLinks: ShareLink[] }>(`/api/v1/runs/${id}/share-links`, token)
       setShareLinks(refreshed.shareLinks ?? [])
+      toast('Share link revoked')
     } catch (e) {
       setShareError(e instanceof Error ? e.message : 'Could not revoke share link.')
     } finally {
       setShareBusy('')
-    }
-  }
-
-  async function copyShareUrl() {
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-      setShareCopied(true)
-    } catch {
-      setShareError('Copy failed. Select the link and copy it manually.')
     }
   }
 
@@ -171,15 +167,21 @@ export function RunDetailPage() {
   }, [id, getToken, reloadTick])
 
   async function cancelRun() {
-    if (!window.confirm('Cancel this run? Work that has not finished will stop.')) return
+    const ok = await confirm({
+      title: 'Cancel this run?',
+      description: 'Work that has not finished will stop. The run keeps its logs and attempts.',
+      confirmLabel: 'Cancel run',
+      tone: 'danger',
+    })
+    if (!ok) return
     setCancelBusy(true)
-    setCancelError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/runs/${id}/cancel`, token, { method: 'POST', body: JSON.stringify({ reason: 'Cancelled from console' }) })
-      window.location.reload()
+      toast('Run cancelled')
+      setReloadTick((n) => n + 1)
     } catch (e) {
-      setCancelError(e instanceof Error ? e.message : 'Could not cancel run.')
+      toast(e instanceof Error ? e.message : 'Could not cancel run.', 'error')
     } finally {
       setCancelBusy(false)
     }
@@ -192,6 +194,7 @@ export function RunDetailPage() {
       const token = await getToken()
       await apiFetch(`/api/v1/runs/${id}/replay`, token, { method: 'POST', body: JSON.stringify({ reason: replayReason }) })
       setReplayReason('')
+      toast('Run queued for another attempt')
       setReloadTick((n) => n + 1)
     } catch (e) {
       setReplayError(e instanceof Error ? e.message : 'Could not replay run.')
@@ -231,53 +234,138 @@ export function RunDetailPage() {
       ? ['What happened in this run?', 'How long did it take?', 'Is anything else needed?']
       : ['Is this run stuck?', 'What happens next?', 'Should I check anything?']
 
-  if (loading) return <div className="empty">Loading run…</div>
-  if (error) return <div className="empty error">{error}</div>
-  if (!job) return <div className="empty">Run not found.</div>
+  if (loading && !job) return <div className="card"><EmptyState icon="runs" title="Loading run…" /></div>
+  if (error && !job) return <div className="card"><EmptyState icon="alert" title="Could not load run" description={error} action={<Link className="btn" to="/">Back to runs</Link>} /></div>
+  if (!job) return <div className="card"><EmptyState icon="runs" title="Run not found" action={<Link className="btn" to="/">Back to runs</Link>} /></div>
+
+  const lastAttempt = attempts[attempts.length - 1]
 
   return (
     <>
-      <div className="crumb back"><Link to="/">← Runs</Link> / <span className="mono">{job.id}</span></div>
-      <PageHeader title={job.task} subtitle={`Run ${job.id}`}>
+      <div className="crumb back"><Link to="/"><Icon name="arrowLeft" size={13} /> Runs</Link> / <span className="mono">{shortId(job.id)}</span></div>
+      <PageHeader eyebrow="Run details" title={job.task} subtitle={`Attempt ${job.attemptCount} of ${job.maxAttempts} · created ${relativeTime(job.createdAt)}`}>
         <StatusChip status={job.status} />
         {canOperate && ['ready', 'retry_wait', 'leased', 'held', 'scheduled'].includes(job.status) && (
-          <button className="btn" disabled={cancelBusy} onClick={() => void cancelRun()}>{cancelBusy ? 'Cancelling…' : 'Cancel run'}</button>
+          <button type="button" className="btn" disabled={cancelBusy} onClick={() => void cancelRun()}><Icon name="stop" size={13} /> {cancelBusy ? 'Cancelling…' : 'Cancel run'}</button>
         )}
-        {canOperate && <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
+        {canOperate && <button type="button" className="btn primary" onClick={() => setAskOpen(true)}><Icon name="spark" size={14} /> Ask Cadelora</button>}
       </PageHeader>
-      {cancelError && <div className="callout error" role="alert">{cancelError}</div>}
+      {error && <div className="callout error" role="alert">{error}</div>}
+
+      <div className="meta-grid">
+        <div className="meta-card">
+          <div className="label">Run ID</div>
+          <div className="meta-value mono-id">
+            <span className="mono">{shortId(job.id, 12)}</span>
+            <CopyButton value={job.id} label="Copy run ID" />
+          </div>
+        </div>
+        <div className="meta-card">
+          <div className="label">Queue</div>
+          <div className="meta-value">{shortId(job.queueId)}</div>
+        </div>
+        <div className="meta-card">
+          <div className="label">Attempts</div>
+          <div className="meta-value">{job.attemptCount} of {job.maxAttempts}</div>
+        </div>
+        <div className="meta-card">
+          <div className="label">Duration</div>
+          <div className="meta-value">{lastAttempt ? formatDuration(lastAttempt.startedAt, lastAttempt.finishedAt) : '—'}</div>
+        </div>
+      </div>
 
       <div className="detail-grid">
         <div className="detail-main">
           <section className="card pad">
-            <h2>Attempts</h2>
-            {attempts.length === 0 ? <p className="muted">No attempts yet.</p> : attempts.map((a) => (
-              <div className="attempt-row" key={a.id}>
-                <div><b>Attempt {a.attemptNo}</b><StatusChip status={a.status} /></div>
-                <div className="muted">Worker {a.workerId || '—'} · {a.errorClass ? `${a.errorClass}: ${a.errorMessage}` : a.startedAt ? new Date(a.startedAt).toLocaleString() : 'not started'}</div>
+            <div className="timeline-head" style={{ marginBottom: 12 }}>
+              <h2 style={{ margin: 0 }}>Attempts</h2>
+              <span className="muted small">{attempts.length} recorded</span>
+            </div>
+            {attempts.length === 0 ? (
+              <EmptyState icon="clock" title="No attempts yet" description="This run is waiting for a worker to lease it." />
+            ) : (
+              <div className="timeline">
+                {attempts.map((a, index) => (
+                  <div className="timeline-item" key={a.id}>
+                    <div className="timeline-rail">
+                      <div className="timeline-dot">{a.attemptNo}</div>
+                      {index < attempts.length - 1 && <div className="timeline-line" />}
+                    </div>
+                    <div className={`timeline-card ${a.status === 'failed' || a.status === 'lease_expired' ? 'error' : ''}`}>
+                      <div className="timeline-head">
+                        <div className="timeline-title">Attempt {a.attemptNo} <StatusChip status={a.status} /></div>
+                        <span className="muted small">{formatDuration(a.startedAt, a.finishedAt)}</span>
+                      </div>
+                      <div className="timeline-meta">
+                        <span>Worker <span className="mono">{a.workerId || '—'}</span></span>
+                        {a.startedAt && <span>Started {formatDateTime(a.startedAt)}</span>}
+                        {a.finishedAt && <span>Finished {relativeTime(a.finishedAt)}</span>}
+                      </div>
+                      {(a.errorClass || a.errorMessage) && (
+                        <div className="callout error" style={{ margin: '4px 0 0' }}>
+                          <b>{a.errorClass || 'Error'}</b>{a.errorMessage ? ` — ${a.errorMessage}` : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </section>
 
           {actions.length > 0 && (
             <section className="card pad">
-              <h2>Actions</h2>
+              <div className="timeline-head" style={{ marginBottom: 10 }}>
+                <h2 style={{ margin: 0 }}>Actions</h2>
+                <Link className="link" to="/actions">Open Actions</Link>
+              </div>
               {actions.map((a) => (
                 <div className="attempt-row" key={a.id}>
                   <div><b>{a.summary || a.kind}</b><StatusChip status={a.status} /></div>
-                  <div className="muted">{a.kind} · {a.resolvedBy ? `resolved by ${a.resolvedBy}` : 'waiting for a decision'}</div>
+                  <div className="muted">{a.kind} · {a.resolvedBy ? `resolved by ${a.resolvedBy} ${relativeTime(a.resolvedAt)}` : 'waiting for a decision'}</div>
                 </div>
               ))}
-              <Link className="link" to="/actions">Open Actions</Link>
             </section>
           )}
 
           <section className="card pad">
-            <h2>Logs</h2>
-            {logs.length === 0 ? <p className="muted">No log lines yet.</p> : (
-              <div className="log-lines">
-                {logs.map((l, i) => <div key={i} className={`log-line ${l.level}`}><span className="muted">{new Date(l.createdAt).toLocaleTimeString()}</span> {l.line}</div>)}
-              </div>
+            <div className="tabs" style={{ marginBottom: 12 }}>
+              <button type="button" className={`tab ${detailTab === 'logs' ? 'active' : ''}`} onClick={() => setDetailTab('logs')}>Logs<span className="tab-count">{logs.length}</span></button>
+              <button type="button" className={`tab ${detailTab === 'events' ? 'active' : ''}`} onClick={() => setDetailTab('events')}>Events<span className="tab-count">{events.length}</span></button>
+              <button type="button" className={`tab ${detailTab === 'payload' ? 'active' : ''}`} onClick={() => setDetailTab('payload')}>Payload</button>
+            </div>
+            {detailTab === 'logs' && (
+              logs.length === 0 ? <EmptyState icon="terminal" title="No log lines yet" description="Worker output will appear here as attempts run." /> : (
+                <div className="terminal">
+                  <div className="terminal-head">
+                    <span className="terminal-title"><Icon name="terminal" size={13} /> Run logs</span>
+                    <CopyButton value={logs.map((l) => `${formatDateTime(l.createdAt)} ${l.line}`).join('\n')} label="Copy logs" className="btn sm" />
+                  </div>
+                  <div className="log-lines" style={{ border: 0, borderRadius: 0, maxHeight: 340 }}>
+                    {logs.map((l, i) => (
+                      <div key={i} className={`log-line ${l.level}`}>
+                        <span className="log-time">{new Date(l.createdAt).toLocaleTimeString()}</span>
+                        <span>{l.line}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
+            {detailTab === 'events' && (
+              events.length === 0 ? <EmptyState icon="activity" title="No events yet" /> : (
+                <div>
+                  {events.slice().reverse().map((e) => (
+                    <div key={e.id} className="event-row">
+                      <span className="mono">{e.type}</span>
+                      <span className="muted small" title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+            {detailTab === 'payload' && (
+              <pre className="payload">{JSON.stringify(job.payload ?? {}, null, 2)}</pre>
             )}
           </section>
         </div>
@@ -286,36 +374,39 @@ export function RunDetailPage() {
           <section className="card pad">
             <h2>Details</h2>
             <dl className="kv">
-              <dt>Status</dt><dd>{job.status}</dd>
+              <dt>Status</dt><dd><StatusChip status={job.status} /></dd>
               <dt>Task</dt><dd>{job.task}</dd>
-              <dt>Attempts</dt><dd>{job.attemptCount} of {job.maxAttempts}</dd>
-              <dt>Created</dt><dd>{new Date(job.createdAt).toLocaleString()}</dd>
+              <dt>Queue</dt><dd className="mono">{shortId(job.queueId)}</dd>
+              <dt>Created</dt><dd title={formatDateTime(job.createdAt)}>{formatDateTime(job.createdAt)}</dd>
+              <dt>Updated</dt><dd title={formatDateTime(job.updatedAt)}>{relativeTime(job.updatedAt)}</dd>
             </dl>
-            <h2 className="section-gap">Payload</h2>
-            <pre className="payload">{JSON.stringify(job.payload ?? {}, null, 2)}</pre>
           </section>
+
           {isOperator && (job.status === 'failed' || job.status === 'dead_lettered') && (
             <section className="card pad">
               <h2>Replay run</h2>
-              <p className="muted">Put this run back in the ready queue with a fresh attempt budget.</p>
+              <p className="muted" style={{ marginBottom: 10 }}>Put this run back in the ready queue with a fresh attempt budget.</p>
               {replayError && <div className="callout error" role="alert">{replayError}</div>}
               <label className="field"><span>Reason</span>
                 <input className="input" value={replayReason} onChange={(e) => setReplayReason(e.target.value)} placeholder="Fixed the upstream error" />
               </label>
-              <button className="btn primary" disabled={replaying || replayReason.trim().length < 4} onClick={() => void replay()}>{replaying ? 'Replaying…' : 'Replay run'}</button>
+              <button type="button" className="btn primary" style={{ marginTop: 10, width: '100%' }} disabled={replaying || replayReason.trim().length < 4} onClick={() => void replay()}>
+                <Icon name="refresh" size={13} /> {replaying ? 'Replaying…' : 'Replay run'}
+              </button>
             </section>
           )}
+
           {isOperator && (
             <section className="card pad">
               <h2>Share link</h2>
-              <p className="muted">Create a read-only status link for this run.</p>
+              <p className="muted" style={{ marginBottom: 10 }}>Create a read-only status link for this run.</p>
               {shareError && <div className="callout error" role="alert">{shareError}</div>}
               {shareUrl && (
                 <div className="callout success">
                   Copy this link now. It is shown once.
                   <div className="key-reveal">
                     <code className="code">{shareUrl}</code>
-                    <button className="btn" onClick={() => void copyShareUrl()}>{shareCopied ? 'Copied' : 'Copy'}</button>
+                    <CopyButton value={shareUrl} label="Copy share link" className="btn sm" />
                   </div>
                 </div>
               )}
@@ -327,7 +418,7 @@ export function RunDetailPage() {
                     <option value={168}>7 days</option>
                   </select>
                 </label>
-                <button className="btn primary" disabled={shareBusy === 'create'} onClick={() => void createShareLink()}>{shareBusy === 'create' ? 'Creating…' : 'Create link'}</button>
+                <button type="button" className="btn primary" disabled={shareBusy === 'create'} onClick={() => void createShareLink()}>{shareBusy === 'create' ? 'Creating…' : 'Create link'}</button>
               </div>
               {shareLinks.length > 0 && (
                 <div className="share-list">
@@ -336,8 +427,8 @@ export function RunDetailPage() {
                     const expired = new Date(link.expiresAt).getTime() < Date.now()
                     return (
                       <div className="share-row" key={link.id}>
-                        <div><div className="mono">{link.prefix}…</div><div className="muted small">{revoked ? 'Revoked' : expired ? 'Expired' : `Expires ${new Date(link.expiresAt).toLocaleString()}`}</div></div>
-                        {!revoked && !expired && <button className="btn" disabled={shareBusy === link.id} onClick={() => void revokeShareLink(link.id)}>{shareBusy === link.id ? 'Revoking…' : 'Revoke'}</button>}
+                        <div><div className="mono">{link.prefix}…</div><div className="muted small">{revoked ? 'Revoked' : expired ? 'Expired' : `Expires ${formatDateTime(link.expiresAt)}`}</div></div>
+                        {!revoked && !expired && <button type="button" className="btn sm" disabled={shareBusy === link.id} onClick={() => void revokeShareLink(link.id)}>{shareBusy === link.id ? 'Revoking…' : 'Revoke'}</button>}
                       </div>
                     )
                   })}
@@ -345,12 +436,6 @@ export function RunDetailPage() {
               )}
             </section>
           )}
-          <section className="card pad">
-            <h2>Events</h2>
-            {events.length === 0 ? <p className="muted">No events yet.</p> : events.slice(-8).reverse().map((e) => (
-              <div key={e.id} className="event-row"><span className="mono">{e.type}</span><span className="muted">{new Date(e.createdAt).toLocaleTimeString()}</span></div>
-            ))}
-          </section>
         </aside>
       </div>
 
@@ -358,8 +443,8 @@ export function RunDetailPage() {
         <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
           <aside ref={drawerRef} className="drawer chat-drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
-              <div><h2>Ask Cadelora</h2><p className="muted">Answers use this run's attempts, logs and events.</p></div>
-              <button className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}>✕</button>
+              <div><h2>Ask Cadelora</h2><p className="muted">Answers use this run's attempts, logs, actions and usage limits.</p></div>
+              <button type="button" className="icon-btn" aria-label="Close Ask Cadelora" onClick={() => setAskOpen(false)}><Icon name="close" size={15} /></button>
             </div>
             <div className="chat-thread" ref={threadRef} aria-live="polite">
               {chat.length === 0 && (
@@ -368,7 +453,7 @@ export function RunDetailPage() {
                   <p>Ask about this run. I can check what happened, why it stopped, and what to do next.</p>
                   <div className="suggestions">
                     {suggestions.map((s) => (
-                      <button key={s} className="suggestion" onClick={() => void ask(s)}>{s}</button>
+                      <button type="button" key={s} className="suggestion" onClick={() => void ask(s)}>{s}</button>
                     ))}
                   </div>
                 </div>
@@ -408,7 +493,7 @@ export function RunDetailPage() {
                   placeholder={chat.length ? 'Ask a follow-up…' : 'Ask about this run…'}
                   rows={1}
                 />
-                <button className="btn primary send-btn" aria-label="Send message" disabled={asking || !question.trim()} onClick={() => void ask()}>Send</button>
+                <button type="button" className="btn primary send-btn" aria-label="Send message" disabled={asking || !question.trim()} onClick={() => void ask()}>Send</button>
               </div>
             </div>
           </aside>

@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Job, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { useRole } from '../../lib/role'
 
 type Tab = 'all' | 'running' | 'attention' | 'succeeded'
 type Counts = { total: number; running: number; attention: number; succeeded: number }
 
 const PAGE_SIZE = 50
+const cancellable = ['ready', 'retry_wait', 'leased', 'held', 'scheduled']
 
 export function RunsPage() {
   const { getToken } = useAuth()
+  const { canOperate } = useRole()
+  const navigate = useNavigate()
+  const confirm = useConfirm()
+  const toast = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [jobs, setJobs] = useState<Job[]>([])
   const [queues, setQueues] = useState<QueueSummary[]>([])
   const [counts, setCounts] = useState<Counts>({ total: 0, running: 0, attention: 0, succeeded: 0 })
@@ -19,17 +27,32 @@ export function RunsPage() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('all')
-  const [query, setQuery] = useState('')
-  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState(searchParams.get('q') ?? '')
+  const [search, setSearch] = useState(searchParams.get('q') ?? '')
   const [page, setPage] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [queueId, setQueueId] = useState('')
+  const [task, setTask] = useState('')
+  const [payload, setPayload] = useState('{}')
+  const [creating, setCreating] = useState('')
+  const [createError, setCreateError] = useState('')
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setSearch(query.trim())
+      const next = query.trim()
+      setSearch(next)
       setPage(0)
+      const current = searchParams.get('q') ?? ''
+      if (next !== current) {
+        const params = new URLSearchParams(searchParams)
+        if (next) params.set('q', next)
+        else params.delete('q')
+        setSearchParams(params, { replace: true })
+      }
     }, 250)
     return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
 
   useEffect(() => {
@@ -51,6 +74,7 @@ export function RunsPage() {
         setTotal(jobData.total ?? 0)
         setCounts(jobData.counts ?? { total: 0, running: 0, attention: 0, succeeded: 0 })
         setQueues(queueData.queues ?? [])
+        setQueueId((current) => current || queueData.queues?.[0]?.id || '')
         setLoaded(true)
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Could not load runs.')
@@ -73,59 +97,194 @@ export function RunsPage() {
   const end = Math.min(total, page * PAGE_SIZE + jobs.length)
   const hasNext = (page + 1) * PAGE_SIZE < total
 
+  async function cancelJob(job: Job) {
+    const ok = await confirm({
+      title: 'Cancel this run?',
+      description: <>Work that has not finished will stop. The run keeps its logs and attempts.</>,
+      confirmLabel: 'Cancel run',
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/runs/${job.id}/cancel`, token, { method: 'POST', body: JSON.stringify({ reason: 'Cancelled from console' }) })
+      toast('Run cancelled')
+      setRefreshTick((n) => n + 1)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not cancel run.', 'error')
+    }
+  }
+
+  async function submitCreate(e: FormEvent) {
+    e.preventDefault()
+    setCreateError('')
+    let parsedPayload: unknown = undefined
+    if (payload.trim()) {
+      try {
+        const obj = JSON.parse(payload)
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object')
+        parsedPayload = obj
+      } catch {
+        setCreateError('Payload must be a JSON object, for example {"orderId":"123"}.')
+        return
+      }
+    }
+    setCreating('1')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<Job>('/api/v1/jobs', token, {
+        method: 'POST',
+        body: JSON.stringify({ queueId, task: task.trim(), payload: parsedPayload }),
+      })
+      toast('Run admitted')
+      setCreateOpen(false)
+      setTask('')
+      setPayload('{}')
+      navigate(`/runs/${data.id}`)
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Could not create run.')
+    } finally {
+      setCreating('')
+    }
+  }
+
   return (
     <>
       <PageHeader title="Runs" subtitle="Every task execution across your workspace, newest first.">
-        <button className="btn" onClick={() => setRefreshTick((n) => n + 1)}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh runs" onClick={() => setRefreshTick((n) => n + 1)}>
+          <Icon name="refresh" size={15} />
+        </button>
+        {canOperate && (
+          <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}>
+            <Icon name="plus" size={14} /> Run a task
+          </button>
+        )}
       </PageHeader>
       <div className="stat-grid">
-        <div className="stat"><div className="label">Running now</div><div className="value">{counts.running}</div><div className="muted">active leases</div></div>
-        <div className="stat"><div className="label">Succeeded</div><div className="value">{counts.succeeded}</div><div className="muted">of {counts.total} runs</div></div>
-        <div className="stat"><div className="label">Needs attention</div><div className="value">{counts.attention}</div><div className="muted">failed, held or dead lettered</div></div>
-        <div className="stat"><div className="label">Total runs</div><div className="value">{counts.total}</div><div className="muted">in this workspace</div></div>
+        <div className="stat">
+          <span className="stat-icon"><Icon name="activity" size={15} /></span>
+          <div className="label">Running now</div>
+          <div className="value">{counts.running}</div>
+          <div className="muted">active leases</div>
+        </div>
+        <div className="stat">
+          <span className="stat-icon"><Icon name="alert" size={15} /></span>
+          <div className="label">Needs attention</div>
+          <div className="value">{counts.attention}</div>
+          <div className="muted">failed, held or dead lettered</div>
+        </div>
+        <div className="stat">
+          <span className="stat-icon"><Icon name="check" size={15} /></span>
+          <div className="label">Succeeded</div>
+          <div className="value">{counts.succeeded}</div>
+          <div className="muted">of {counts.total} runs</div>
+        </div>
+        <div className="stat">
+          <span className="stat-icon"><Icon name="layers" size={15} /></span>
+          <div className="label">Total runs</div>
+          <div className="value">{counts.total}</div>
+          <div className="muted">in this workspace</div>
+        </div>
       </div>
       <div className="tabs">
         {tabs.map((t) => (
-          <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
+          <button type="button" key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
             {t.label}<span className="tab-count">{t.count}</span>
           </button>
         ))}
       </div>
       <div className="filter-bar">
-        <input className="input search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search runs by ID or task…" aria-label="Search runs" />
+        <div className="search-wrap">
+          <Icon name="search" size={14} />
+          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by run ID or task…" aria-label="Search runs" />
+          {query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="close" size={12} /></button>}
+        </div>
+        <span className="muted small" style={{ marginLeft: 'auto' }}>{loading ? 'Refreshing…' : total > 0 ? `${total} run${total === 1 ? '' : 's'}` : ''}</span>
       </div>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading runs…</div>
+        {loading && !loaded ? <TableSkeleton rows={7} cols={6} />
           : error && !loaded ? <div className="empty error">{error}</div>
-          : jobs.length === 0 ? <div className="empty">{counts.total === 0 ? 'No runs yet. Create a batch or admit a job through the API.' : 'No runs match these filters.'}</div>
-          : (
-            <table>
-              <thead><tr><th>Run</th><th>Task</th><th>Queue</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
-              <tbody>
-                {jobs.map((job) => (
-                  <tr key={job.id}>
-                    <td><Link className="mono" to={`/runs/${job.id}`}>{job.id.slice(0, 8)}</Link></td>
-                    <td>{job.task}</td>
-                    <td>{queueMap.get(job.queueId) || job.queueId.slice(0, 8)}</td>
-                    <td><StatusChip status={job.status} /></td>
-                    <td>{job.attemptCount} of {job.maxAttempts}</td>
-                    <td>{new Date(job.createdAt).toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          : jobs.length === 0 ? (
+            <EmptyState
+              icon="runs"
+              title={counts.total === 0 ? 'No runs yet' : 'No runs match these filters'}
+              description={counts.total === 0 ? 'Admit a run from the API, a batch, a schedule or the button above.' : 'Try a different search or status tab.'}
+              action={counts.total === 0 && canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> Run a task</button> : <button type="button" className="btn" onClick={() => { setQuery(''); setTab('all') }}>Clear filters</button>}
+            />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Run</th><th>Task</th><th>Queue</th><th>Status</th><th>Attempts</th><th>Created</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {jobs.map((job) => (
+                    <tr key={job.id} className="clickable" onClick={() => navigate(`/runs/${job.id}`)}>
+                      <td>
+                        <div className="cell-main">
+                          <Link className="mono" to={`/runs/${job.id}`} onClick={(e) => e.stopPropagation()}>{shortId(job.id)}</Link>
+                          <CopyButton value={job.id} label="Copy run ID" />
+                        </div>
+                      </td>
+                      <td><span className="cell-strong">{job.task}</span></td>
+                      <td>{queueMap.get(job.queueId) || shortId(job.queueId)}</td>
+                      <td><StatusChip status={job.status} /></td>
+                      <td><span className="mono">{job.attemptCount} / {job.maxAttempts}</span></td>
+                      <td title={formatDateTime(job.createdAt)}>{relativeTime(job.createdAt)}</td>
+                      <td>
+                        <div className="cell-actions">
+                          <Menu
+                            items={[
+                              { label: 'View details', icon: 'eye', onClick: () => navigate(`/runs/${job.id}`) },
+                              ...(canOperate && cancellable.includes(job.status) ? [{ label: 'Cancel run', icon: 'stop' as const, danger: true, onClick: () => void cancelJob(job) }] : []),
+                            ]}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         {loaded && total > 0 && (
           <div className="table-foot">
             <span className="muted small">Showing {start}–{end} of {total} runs</span>
             <div className="pager">
-              <button className="btn" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
-              <button className="btn" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>Next</button>
+              <button type="button" className="btn sm" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><Icon name="chevronLeft" size={13} /> Previous</button>
+              <button type="button" className="btn sm" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>Next <Icon name="chevronRight" size={13} /></button>
             </div>
           </div>
         )}
       </div>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Run a task"
+        description="Admit a new run into one of your queues."
+        width={480}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
+            <button type="submit" form="create-run-form" className="btn primary" disabled={Boolean(creating) || !queueId || !task.trim()}>{creating ? 'Starting…' : 'Run task'}</button>
+          </>
+        )}
+      >
+        <form id="create-run-form" className="field-wide" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void submitCreate(e)}>
+          {createError && <div className="callout error" role="alert">{createError}</div>}
+          <label className="field"><span>Queue</span>
+            <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
+              {queues.map((q) => <option key={q.id} value={q.id}>{q.name}{q.paused ? ' (paused)' : ''}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Task</span>
+            <input className="input" value={task} onChange={(e) => setTask(e.target.value)} placeholder="echo" required autoFocus />
+          </label>
+          <label className="field"><span>Payload (JSON object)</span>
+            <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} />
+          </label>
+        </form>
+      </Modal>
     </>
   )
 }

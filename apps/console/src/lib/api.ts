@@ -68,10 +68,11 @@ export type UsageSummary = {
   plan: string; state: string; capMode: string; periodMonth: string
   includedSeconds: number; usedSeconds: number; remainingSeconds: number
   spendCapCents: number; billedCents: number; maxConcurrency: number; activeReservations: number
+  sandboxSeconds?: number; sandboxCostCents?: number
 }
 export type UsageEvent = {
-  id: number; jobId?: string; attemptId?: string; reason: string
-  seconds: number; costCents: number; createdAt: string
+  id: number; jobId?: string; attemptId?: string; sandboxId?: string; metricCode?: string
+  reason: string; seconds: number; costCents: number; createdAt: string
 }
 export type Member = { userId: string; email: string; name?: string; role: string; createdAt: string }
 export type APIKey = {

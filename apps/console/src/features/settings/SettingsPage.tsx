@@ -1,26 +1,33 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+
+type SettingsTab = 'keys' | 'apps' | 'members' | 'data'
 
 export function SettingsPage() {
   const { getToken } = useAuth()
   const { isAdmin } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
+  const [tab, setTab] = useState<SettingsTab>('keys')
   const [members, setMembers] = useState<Member[]>([])
   const [keys, setKeys] = useState<APIKey[]>([])
   const [summary, setSummary] = useState<UsageSummary | null>(null)
+  const [grants, setGrants] = useState<OAuthGrant[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('')
+  const [keyOpen, setKeyOpen] = useState(false)
+  const [keyName, setKeyName] = useState('')
   const [keyAccess, setKeyAccess] = useState('readwrite')
   const [keyExpiry, setKeyExpiry] = useState(0)
-  const [newKey, setNewKey] = useState<CreatedAPIKey | null>(null)
-  const [grants, setGrants] = useState<OAuthGrant[]>([])
-  const [copied, setCopied] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [keyError, setKeyError] = useState('')
+  const [createdKey, setCreatedKey] = useState<CreatedAPIKey | null>(null)
 
   async function load() {
     setLoading(true)
@@ -51,43 +58,70 @@ export function SettingsPage() {
 
   useEffect(() => { void load() }, [isAdmin])
 
-  async function create(event: FormEvent) {
-    event.preventDefault()
-    setError('')
+  async function createKey(e: FormEvent) {
+    e.preventDefault()
+    setKeyError('')
     setCreating(true)
     try {
       const token = await getToken()
       const scopes = keyAccess === 'read' ? ['mcp:read'] : ['mcp:read', 'mcp:write']
       const data = await apiFetch<{ apiKey: CreatedAPIKey }>('/api/v1/api-keys', token, {
-        method: 'POST', body: JSON.stringify({ name, scopes, expiresInDays: keyExpiry }),
+        method: 'POST', body: JSON.stringify({ name: keyName.trim(), scopes, expiresInDays: keyExpiry }),
       })
-      setNewKey(data.apiKey)
-      setCopied(false)
-      setName('')
+      setKeyOpen(false)
+      setKeyName('')
+      setCreatedKey(data.apiKey)
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create API key.')
+      setKeyError(e instanceof Error ? e.message : 'Could not create API key.')
     } finally {
       setCreating(false)
     }
   }
 
-  async function revoke(key: APIKey) {
+  async function revokeKey(key: APIKey) {
+    const ok = await confirm({
+      title: `Revoke ${key.name}?`,
+      description: 'Requests using this key will fail immediately. This cannot be undone.',
+      confirmLabel: 'Revoke key',
+      tone: 'danger',
+    })
+    if (!ok) return
     setBusy(key.id)
-    setError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/api-keys/${key.id}`, token, { method: 'DELETE' })
+      toast('API key revoked')
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not revoke API key.')
+      toast(e instanceof Error ? e.message : 'Could not revoke API key.', 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function disconnectApp(grant: OAuthGrant) {
+    const ok = await confirm({
+      title: `Disconnect ${grant.clientName}?`,
+      description: 'The app will need to be authorized again before it can use the MCP endpoint.',
+      confirmLabel: 'Disconnect',
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(grant.clientId)
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/oauth/grants/${encodeURIComponent(grant.clientId)}`, token, { method: 'DELETE' })
+      toast('App disconnected')
+      await load()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not disconnect app.', 'error')
     } finally {
       setBusy('')
     }
   }
 
   async function exportWorkspace() {
-    setError('')
     try {
       const token = await getToken()
       const response = await fetch('/api/v1/orgs/me/export', { headers: { Authorization: `Bearer ${token}` } })
@@ -101,142 +135,212 @@ export function SettingsPage() {
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
+      toast('Workspace export downloaded')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not export workspace data.')
+      toast(e instanceof Error ? e.message : 'Could not export workspace data.', 'error')
     }
   }
 
   async function eraseWorkspace() {
-    const typed = window.prompt('This permanently deletes the workspace and all its runs, queues, schedules, files and settings. Type ERASE WORKSPACE to continue.')
-    if (typed !== 'ERASE WORKSPACE') return
-    setError('')
+    const ok = await confirm({
+      title: 'Erase this workspace?',
+      description: 'This permanently deletes the workspace and all its runs, queues, schedules, files and settings. This cannot be undone.',
+      confirmLabel: 'Erase workspace',
+      tone: 'danger',
+      requireText: 'ERASE WORKSPACE',
+    })
+    if (!ok) return
+    setBusy('erase')
     try {
       const token = await getToken()
-      await apiFetch('/api/v1/orgs/me/erasure', token, { method: 'POST', body: JSON.stringify({ confirm: typed }) })
+      await apiFetch('/api/v1/orgs/me/erasure', token, { method: 'POST', body: JSON.stringify({ confirm: 'ERASE WORKSPACE' }) })
       window.location.href = '/'
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not erase workspace.')
-    }
-  }
-
-  async function disconnectApp(grant: OAuthGrant) {
-    if (!window.confirm(`Disconnect ${grant.clientName}? It will need to be authorized again.`)) return
-    setBusy(grant.clientId)
-    setError('')
-    try {
-      const token = await getToken()
-      await apiFetch(`/api/v1/oauth/grants/${encodeURIComponent(grant.clientId)}`, token, { method: 'DELETE' })
-      await load()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not disconnect app.')
+      toast(e instanceof Error ? e.message : 'Could not erase workspace.', 'error')
     } finally {
       setBusy('')
-    }
-  }
-
-  async function copyToken() {
-    if (!newKey) return
-    try {
-      await navigator.clipboard.writeText(newKey.token)
-      setCopied(true)
-    } catch {
-      setError('Copy failed. Select the key text and copy it manually.')
     }
   }
 
   return (
     <>
       <PageHeader title="Settings" subtitle={summary ? `${summary.plan} plan · ${summary.state.replaceAll('_', ' ')}` : 'Workspace settings'}>
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh settings" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      {newKey && (
-        <div className="callout success">
-          <b>Copy your new API key now.</b> It is shown only once.
-          <div className="key-reveal">
-            <code className="code">{newKey.token}</code>
-            <button className="btn" onClick={() => void copyToken()}>{copied ? 'Copied' : 'Copy'}</button>
-          </div>
-        </div>
-      )}
-      {loading && !loaded ? <div className="empty">Loading settings…</div> : !loaded ? null : (
+      <div className="pill-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
+        <button type="button" role="tab" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="spark" size={13} /> Connected apps</button>
+        <button type="button" role="tab" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
+        <button type="button" role="tab" aria-selected={tab === 'data'} className={`pill-tab ${tab === 'data' ? 'active' : ''}`} onClick={() => setTab('data')}><Icon name="lock" size={13} /> Data & compliance</button>
+      </div>
+      {loading && !loaded ? <div className="card"><EmptyState icon="settings" title="Loading settings…" /></div> : !loaded ? null : (
         <>
-          <section className="card pad">
-            <h2>Connected apps</h2>
-            <p className="muted">Apps that can use the MCP endpoint on your behalf.</p>
-            {grants.length === 0 ? <div className="empty">No connected apps.</div> : grants.map((g) => (
-              <div className="share-row" key={g.clientId}>
-                <div><b>{g.clientName}</b><div className="muted small">{g.scopes.join(', ')} · connected {new Date(g.createdAt).toLocaleDateString()}</div></div>
-                <button className="btn" disabled={busy === g.clientId} onClick={() => void disconnectApp(g)}>{busy === g.clientId ? 'Disconnecting…' : 'Disconnect'}</button>
+          {tab === 'keys' && (
+            <section className="card">
+              <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
+                <div className="timeline-head">
+                  <div>
+                    <h2 style={{ marginBottom: 4 }}>API keys</h2>
+                    <p className="muted">Use a key as <code className="code-inline">Authorization: Bearer …</code> on the API or MCP endpoint <code className="code-inline">{window.location.origin}/mcp</code>.</p>
+                  </div>
+                  {isAdmin && <button type="button" className="btn primary" onClick={() => { setKeyError(''); setKeyOpen(true) }}><Icon name="plus" size={14} /> New API key</button>}
+                </div>
               </div>
-            ))}
-          </section>
-          {isAdmin && (
-            <section className="card pad">
-              <h2>Data and compliance</h2>
-              <p className="muted">Download a JSON copy of workspace data, or permanently erase this workspace.</p>
-              <div className="form-actions">
-                <button className="btn" onClick={() => void exportWorkspace()}>Export workspace data</button>
-                <button className="btn" onClick={() => void eraseWorkspace()}>Erase workspace</button>
-              </div>
+              {!isAdmin ? <EmptyState icon="lock" title="Only owners and admins can manage API keys" /> : keys.length === 0 ? (
+                <EmptyState icon="key" title="No API keys yet" description="Create a scoped key for CI, scripts or MCP clients." action={<button type="button" className="btn primary" onClick={() => setKeyOpen(true)}><Icon name="plus" size={14} /> New API key</button>} />
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Name</th><th>Key</th><th>Access</th><th>Expires</th><th>Last used</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+                    <tbody>
+                      {keys.map((k) => {
+                        const expired = k.expiresAt ? new Date(k.expiresAt).getTime() < Date.now() : false
+                        const status = k.revokedAt ? 'revoked' : expired ? 'expired' : 'active'
+                        return (
+                          <tr key={k.id}>
+                            <td><span className="cell-strong">{k.name}</span></td>
+                            <td><span className="mono">{k.prefix ?? k.prefix}…</span></td>
+                            <td>{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
+                            <td>{k.expiresAt ? formatDateTime(k.expiresAt) : 'Never'}</td>
+                            <td>{k.lastUsedAt ? relativeTime(k.lastUsedAt) : 'Never'}</td>
+                            <td><StatusChip status={status} /></td>
+                            <td><div className="cell-actions">{!k.revokedAt && <button type="button" className="btn sm danger" disabled={busy === k.id} onClick={() => void revokeKey(k)}>{busy === k.id ? 'Revoking…' : 'Revoke'}</button>}</div></td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           )}
-          {isAdmin ? <section className="card pad form-card">
-            <h2>API keys</h2>
-            <form className="form-grid" onSubmit={(e) => void create(e)}>
-              <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required /></label>
-              <label className="field"><span>Access</span>
-                <select className="input" value={keyAccess} onChange={(e) => setKeyAccess(e.target.value)}>
-                  <option value="readwrite">Read and write</option>
-                  <option value="read">Read only</option>
-                </select>
-              </label>
-              <label className="field"><span>Expires</span>
-                <select className="input" value={keyExpiry} onChange={(e) => setKeyExpiry(Number(e.target.value))}>
-                  <option value={0}>Never</option>
-                  <option value={30}>30 days</option>
-                  <option value={90}>90 days</option>
-                  <option value={365}>1 year</option>
-                </select>
-              </label>
-              <div className="form-actions"><button className="btn primary" disabled={creating}>{creating ? 'Creating…' : 'Create API key'}</button></div>
-            </form>
-            <p className="muted">MCP endpoint: <code className="code">{window.location.origin}/mcp</code>. Send an API key as <code>Authorization: Bearer …</code>, or connect Claude or ChatGPT through OAuth.</p>
-            <table>
-              <thead><tr><th>Name</th><th>Key</th><th>Access</th><th>Expires</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {keys.length === 0 ? <tr><td colSpan={8}><div className="empty">No API keys yet.</div></td></tr> : keys.map((k) => (
-                  <tr key={k.id}>
-                    <td>{k.name}</td>
-                    <td className="mono">{k.prefix}…</td>
-                    <td>{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
-                    <td>{k.expiresAt ? new Date(k.expiresAt).toLocaleDateString() : 'Never'}</td>
-                    <td>{new Date(k.createdAt).toLocaleDateString()}</td>
-                    <td>{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : 'Never'}</td>
-                    <td>{k.revokedAt ? <span className="chip failed">revoked</span> : <span className="chip succeeded">active</span>}</td>
-                    <td>{!k.revokedAt && <button className="btn" disabled={busy === k.id} aria-busy={busy === k.id} onClick={() => void revoke(k)}>{busy === k.id ? 'Revoking…' : 'Revoke'}</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section> : <section className="card pad"><h2>API keys</h2><p className="muted">Only workspace owners and admins can manage API keys.</p></section>}
-          <section className="card">
-            <table>
-              <thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>
-              <tbody>
-                {members.length === 0 ? <tr><td colSpan={4}><div className="empty">No members synced yet.</div></td></tr> : members.map((m) => (
-                  <tr key={m.userId}>
-                    <td>{m.name || m.userId}</td>
-                    <td>{m.email}</td>
-                    <td><span className="chip ready">{m.role}</span></td>
-                    <td>{new Date(m.createdAt).toLocaleDateString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+
+          {tab === 'apps' && (
+            <section className="card">
+              <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
+                <h2 style={{ marginBottom: 4 }}>Connected apps</h2>
+                <p className="muted">Apps authorized through OAuth to use the MCP endpoint on your behalf.</p>
+              </div>
+              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another MCP client through the OAuth consent flow and it will show up here." /> : (
+                <div className="sandbox-list">
+                  {grants.map((g) => (
+                    <div className="sandbox-row" key={g.clientId}>
+                      <div className="sandbox-card-icon"><Icon name="spark" size={15} /></div>
+                      <div className="sandbox-main">
+                        <div className="sandbox-head"><span className="sandbox-name">{g.clientName}</span><span className="muted small">connected {relativeTime(g.createdAt)}</span></div>
+                        <div className="chip-row">{g.scopes.map((scope) => <span className="sandbox-pill" key={scope}>{scope}</span>)}</div>
+                      </div>
+                      <button type="button" className="btn sm danger" disabled={busy === g.clientId} onClick={() => void disconnectApp(g)}>{busy === g.clientId ? 'Disconnecting…' : 'Disconnect'}</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === 'members' && (
+            <section className="card">
+              <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
+                <h2 style={{ marginBottom: 4 }}>Members</h2>
+                <p className="muted">Invite people and change roles from the workspace menu. Changes apply on their next request.</p>
+              </div>
+              {members.length === 0 ? <EmptyState icon="workers" title="No members synced yet" description="Members appear after they sign in to this workspace." /> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead>
+                    <tbody>
+                      {members.map((m) => (
+                        <tr key={m.userId}>
+                          <td><span className="cell-strong">{m.name || m.userId}</span></td>
+                          <td>{m.email}</td>
+                          <td><span className="chip neutral">{m.role}</span></td>
+                          <td>{formatDateTime(m.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === 'data' && (
+            <>
+              {isAdmin && (
+                <section className="card pad">
+                  <h2>Data & compliance</h2>
+                  <p className="muted" style={{ marginBottom: 12 }}>Download a JSON copy of workspace data for backup or audit.</p>
+                  <button type="button" className="btn" onClick={() => void exportWorkspace()}><Icon name="download" size={14} /> Export workspace data</button>
+                </section>
+              )}
+              {isAdmin && (
+                <section className="card pad" style={{ borderColor: 'var(--status-failed-border)' }}>
+                  <h2 style={{ color: 'var(--status-failed)' }}>Danger zone</h2>
+                  <p className="muted" style={{ marginBottom: 12 }}>Permanently erase the workspace and all of its runs, queues, schedules, files and settings. This cannot be undone.</p>
+                  <button type="button" className="btn danger" disabled={busy === 'erase'} onClick={() => void eraseWorkspace()}><Icon name="trash" size={14} /> {busy === 'erase' ? 'Erasing…' : 'Erase workspace'}</button>
+                </section>
+              )}
+              {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only owners and admins can manage workspace data" /></div>}
+            </>
+          )}
         </>
       )}
+
+      <Modal
+        open={keyOpen}
+        onClose={() => setKeyOpen(false)}
+        title="New API key"
+        description="Choose what this key can do and when it expires."
+        width={460}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setKeyOpen(false)}>Cancel</button>
+            <button type="submit" form="create-key-form" className="btn primary" disabled={creating || !keyName.trim()}>{creating ? 'Creating…' : 'Create key'}</button>
+          </>
+        )}
+      >
+        <form id="create-key-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void createKey(e)}>
+          {keyError && <div className="callout error" role="alert">{keyError}</div>}
+          <label className="field"><span>Name</span>
+            <input className="input" value={keyName} onChange={(e) => setKeyName(e.target.value)} placeholder="CI pipeline" required autoFocus />
+          </label>
+          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <label className="field"><span>Access</span>
+              <select className="input" value={keyAccess} onChange={(e) => setKeyAccess(e.target.value)}>
+                <option value="readwrite">Read and write</option>
+                <option value="read">Read only</option>
+              </select>
+            </label>
+            <label className="field"><span>Expires</span>
+              <select className="input" value={keyExpiry} onChange={(e) => setKeyExpiry(Number(e.target.value))}>
+                <option value={0}>Never</option>
+                <option value={30}>30 days</option>
+                <option value={90}>90 days</option>
+                <option value={365}>1 year</option>
+              </select>
+            </label>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(createdKey)}
+        onClose={() => setCreatedKey(null)}
+        title="API key created"
+        description="Copy this key now. It is shown only once."
+        width={520}
+        footer={<button type="button" className="btn primary" onClick={() => setCreatedKey(null)}>Done</button>}
+      >
+        {createdKey && (
+          <div className="callout success">
+            <div className="key-reveal" style={{ marginTop: 0 }}>
+              <code className="code" style={{ flex: 1 }}>{createdKey.token}</code>
+              <CopyButton value={createdKey.token} label="Copy API key" className="btn sm" />
+            </div>
+          </div>
+        )}
+      </Modal>
     </>
   )
 }
