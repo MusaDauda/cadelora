@@ -29,3 +29,10 @@ All subagents must run with the highest reasoning level available (`--thinking m
 
 - Small, focused commits as each increment is built and verified.
 - Plain commit messages. Do not push unfinished work.
+
+## Ralph Loop workflow
+
+- `.agent/` holds the task index (`tasks.json`), per-task specs (`tasks/TASK-*.json`), steering (`STEERING.md`), decisions (`DECISIONS.md`), logs (`logs/LOG.md`) and screenshots.
+- Work one Ralph task per invocation: read `.agent/PROMPT.md`, pick the first `passes: false` task whose dependencies pass, implement + verify with the quality gates above, set `passes: true`, log the result, commit by path, and output `<promise>TASK-{ID}:DONE</promise>`.
+- `./ralph.sh` runs the unattended Docker Sandbox loop (default agent `claude`, console dev server `localhost:5174`). Install Docker Sandboxes (`winget install -h Docker.sbx`), sign in with `sbx login`, then run `./ralph.sh --login` once per agent. Without `sbx`, run tasks in the active agent session using the same `.agent/PROMPT.md` rules.
+- Keep `.agent/STEERING.md` current for mid-flight priorities; `./ralph.sh` reads it every iteration.

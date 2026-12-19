@@ -1,0 +1,31 @@
+{
+  "id": "TASK-3",
+  "title": "Admins can retry a failed or dead notification delivery",
+  "category": "feature",
+  "milestone": "M2",
+  "flows": ["FLOW-2"],
+  "description": "Covers FLOW-2. In Notifications, a failed or dead delivery can be retried by an admin. Retrying resets it to pending with a fresh attempt budget and next_attempt_at=now(), writes an audit row, and lets the dispatcher process it again.",
+  "acceptanceCriteria": [
+    "Store RetryNotificationDelivery(orgID, deliveryID, actor) resets only failed/dead deliveries to pending, attempts=0, next_attempt_at=now(), locked_until=NULL, last_error=NULL and writes audit notification_delivery.retried",
+    "POST /api/v1/notifications/deliveries/{id}/retry returns 200 for failed/dead, 409 for delivered/pending/sending, 400 for invalid id, 404 for unknown/cross-org",
+    "Endpoint is admin-only session auth; API keys and non-admins get 403",
+    "MCP tool retry_notification_delivery is admin-scoped and org-scoped",
+    "Delivery log shows a Retry action for failed/dead rows, confirms, calls the endpoint, refreshes, and reports errors in-page",
+    "Store and HTTP tests cover success, conflict state, cross-org isolation, permissions and audit"
+  ],
+  "steps": [
+    { "step": 1, "description": "Store retry method", "details": "Add RetryNotificationDelivery to internal/store/postgres/notifications.go with row lock, status check, update and audit in one transaction.", "pass": false },
+    { "step": 2, "description": "HTTP endpoint", "details": "Add POST /api/v1/notifications/deliveries/{id}/retry with admin/API-key guards and error mapping; document in OpenAPI.", "pass": false },
+    { "step": 3, "description": "MCP tool", "details": "Add retry_notification_delivery in internal/mcp/server.go with admin permission and scope.", "pass": false },
+    { "step": 4, "description": "Console UI", "details": "Add Retry button for failed/dead deliveries in NotificationsPage with confirm dialog, busy state and error handling.", "pass": false },
+    { "step": 5, "description": "Tests", "details": "Extend notifications store tests and tenant/http tests for retry success, conflict, cross-org, permissions and audit.", "pass": false },
+    { "step": 6, "description": "Quality gates", "details": "Run go vet ./..., go build ./..., full go test against cadelora_test and npm --prefix apps/console run build.", "pass": false }
+  ],
+  "dependencies": ["TASK-1"],
+  "prerequisites": ["P-1", "P-2", "P-3"],
+  "estimatedComplexity": "medium",
+  "technicalNotes": [
+    "Dispatcher picks pending/failed deliveries with next_attempt_at <= now(); resetting attempts gives a manual retry a fresh retry budget.",
+    "Never expose endpoint secret ciphertext in API responses."
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "TASK-1",
+  "title": "Verify local toolchain and repository gates",
+  "category": "setup",
+  "milestone": "M1",
+  "flows": [],
+  "description": "Confirm the local toolchain and repository quality gates work before feature tasks start. No product behavior changes.",
+  "acceptanceCriteria": [
+    "go version, node --version and npm --version succeed",
+    "go vet ./... and go build ./... pass",
+    "TEST_DATABASE_URL points at the cadelora_test database and a store/httpapi test passes",
+    "npm --prefix apps/console run build passes",
+    ".agent/STRUCTURE.md lists the real top-level directories",
+    ".agent/prd/PREREQUISITES.md has no required user-owned row still marked needed"
+  ],
+  "steps": [
+    { "step": 1, "description": "Check toolchain", "details": "Run go version, node --version, npm --version. Record versions in the log.", "pass": false },
+    { "step": 2, "description": "Check Go gates", "details": "Run go vet ./... and go build ./.... Fix any environment issue before proceeding.", "pass": false },
+    { "step": 3, "description": "Check test database", "details": "Run TEST_DATABASE_URL=\"postgres://postgres:postgres@localhost:5432/cadelora_test?sslmode=disable\" go test -count=1 ./internal/config ./internal/httpapi.", "pass": false },
+    { "step": 4, "description": "Check console build", "details": "Run npm --prefix apps/console run build and confirm exit 0.", "pass": false },
+    { "step": 5, "description": "Check ledger and structure", "details": "Read .agent/prd/PREREQUISITES.md and .agent/STRUCTURE.md; ensure no required row is needed and directories match the repo.", "pass": false }
+  ],
+  "dependencies": [],
+  "prerequisites": ["P-1", "P-2", "P-3"],
+  "estimatedComplexity": "low",
+  "technicalNotes": [
+    "Do not modify application code in this task.",
+    "Never write real credentials to any file or log."
+  ]
+}

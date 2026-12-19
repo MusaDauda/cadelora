@@ -1,0 +1,42 @@
+[
+  {
+    "id": "TASK-1",
+    "title": "Verify local toolchain and repository gates",
+    "category": "setup",
+    "milestone": "M1",
+    "flows": [],
+    "dependencies": [],
+    "specFilePath": ".agent/tasks/TASK-1.json",
+    "passes": false
+  },
+  {
+    "id": "TASK-2",
+    "title": "Workers report presence, drain/stop and queue-scoped tokens",
+    "category": "feature",
+    "milestone": "M1",
+    "flows": ["FLOW-1"],
+    "dependencies": ["TASK-1"],
+    "specFilePath": ".agent/tasks/TASK-2.json",
+    "passes": false
+  },
+  {
+    "id": "TASK-3",
+    "title": "Admins can retry a failed or dead notification delivery",
+    "category": "feature",
+    "milestone": "M2",
+    "flows": ["FLOW-2"],
+    "dependencies": ["TASK-1"],
+    "specFilePath": ".agent/tasks/TASK-3.json",
+    "passes": false
+  },
+  {
+    "id": "TASK-4",
+    "title": "Queues can be renamed and set a per-queue max attempts",
+    "category": "feature",
+    "milestone": "M3",
+    "flows": ["FLOW-3"],
+    "dependencies": ["TASK-1"],
+    "specFilePath": ".agent/tasks/TASK-4.json",
+    "passes": false
+  }
+]

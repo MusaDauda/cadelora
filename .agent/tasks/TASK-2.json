@@ -1,0 +1,38 @@
+{
+  "id": "TASK-2",
+  "title": "Workers report presence, drain/stop and queue-scoped tokens",
+  "category": "feature",
+  "milestone": "M1",
+  "flows": ["FLOW-1"],
+  "description": "Covers FLOW-1. Workers register via heartbeat and claim activity, show real presence in the Workers page, can be drained/resumed/stopped by operators, and workspace tokens can be bound to a single queue. A drained/stopped worker cannot claim new work; a queue-scoped token cannot claim another queue.",
+  "acceptanceCriteria": [
+    "Migration adds workers presence table (org_id, worker_id, queue_id, status active|draining|stopped, started_at, last_seen_at) and worker_tokens.queue_id",
+    "POST /api/v1/workers/heartbeat (worker token or global worker token) upserts presence and returns {status}",
+    "POST /api/v1/workers/{id}/drain, /resume and /stop require operator/admin session, are org-scoped, audit-logged and return 404 for unknown/cross-org workers",
+    "GET /api/v1/workers returns status active/idle/draining/stopped/offline, queue name, attempts and last seen",
+    "Drained or stopped workers are excluded from claiming new work in ClaimWork/ClaimWorkAny/ClaimWorkInOrg; resume restores claiming",
+    "Worker token create accepts optional queueId; invalid/foreign queue returns 400/404; claim with a token bound to queue A rejects queue B with 403 WORKER_QUEUE_SCOPE and defaults to queue A",
+    "Worker binary sends heartbeats every 15s, learns orgId from assignments, stops claiming when draining, exits when stopped",
+    "Console Workers page shows presence status, queue column, Drain/Stop/Resume actions, and token queue selector + queue column",
+    "MCP exposes drain_worker, resume_worker, stop_worker with operator permission and org scope",
+    "Store and HTTP tests cover heartbeat, drain/resume/stop, offline derivation, cross-org isolation, queue scope, audit rows and token validation"
+  ],
+  "steps": [
+    { "step": 1, "description": "Add migration", "details": "Create migrations/0023_worker_presence.sql with worker_tokens.queue_id and workers table/indexes.", "pass": false },
+    { "step": 2, "description": "Store presence and token queue scope", "details": "Update internal/store/postgres/worker_tokens.go (queue validation, list/validate fields), ops.go (ListWorkers union with presence, HeartbeatWorker, SetWorkerStatus), lifecycle.go (skip non-active workers, upsert worker on claim, return orgId in Assignment).", "pass": false },
+    { "step": 3, "description": "API routes and worker auth", "details": "Update middleware to only treat /api/v1/workers/claim, /api/v1/workers/heartbeat and /api/v1/attempts/* as worker-auth routes; add heartbeat/drain/resume/stop handlers; enforce WorkerQueueID in claimWork; accept queueId in worker token creation; update OpenAPI.", "pass": false },
+    { "step": 4, "description": "Worker binary lifecycle", "details": "Add heartbeat loop to cmd/cadelora-worker/main.go, track last orgId, handle active/draining/stopped status transitions.", "pass": false },
+    { "step": 5, "description": "MCP tools", "details": "Add drain_worker, resume_worker, stop_worker tools in internal/mcp/server.go with operator permission and org scoping.", "pass": false },
+    { "step": 6, "description": "Console UI", "details": "Update api types and WorkersPage: fetch queues, status chips (draining/offline/idle), queue column, Drain/Stop/Resume with confirms, token queue selector and queue column, command includes queue env when scoped.", "pass": false },
+    { "step": 7, "description": "Tests", "details": "Add internal/store/postgres/worker_presence_test.go and extend internal/httpapi/worker_tokens_test.go for presence, drain/resume/stop, queue-scoped claims, heartbeat status, cross-org isolation and audit rows.", "pass": false },
+    { "step": 8, "description": "Quality gates", "details": "Run go vet ./..., go build ./..., full go test against cadelora_test and npm --prefix apps/console run build.", "pass": false }
+  ],
+  "dependencies": ["TASK-1"],
+  "prerequisites": ["P-1", "P-2", "P-3"],
+  "estimatedComplexity": "high",
+  "technicalNotes": [
+    "A previous partial implementation may exist in git stash; inspect it before reimplementing, but verify every acceptance criterion.",
+    "Keep worker auth restricted to claim/heartbeat/attempt routes so Clerk admin routes are not intercepted.",
+    "Presence status is derived: draining/stopped are stored; active/idle/offline come from recent last_seen_at and active leases."
+  ]
+}
