@@ -18,6 +18,13 @@ const presets = [
 const images = ['node:24-bookworm', 'python:3.13', 'ubuntu:24.04', 'debian:bookworm']
 const quickCommands = ['pwd', 'ls -la', 'node --version', 'python3 --version']
 
+function demoServerCommand(image: string) {
+  if (image.startsWith('python')) {
+    return "setsid python3 -m http.server 8000 --directory /workspace </dev/null >/tmp/server.log 2>&1 & echo 'Server listening on port 8000. Open the Ports tab to expose it.'"
+  }
+  return `setsid node -e "require('http').createServer((req,res)=>res.end('Hello from Cadelora sandbox')).listen(8000)" </dev/null >/tmp/server.log 2>&1 & echo 'Server listening on port 8000. Open the Ports tab to expose it.'`
+}
+
 function hourlyUsd(vcpu: number, mem: number) {
   return vcpu * 0.055 + (mem / 1024) * 0.020
 }
@@ -399,6 +406,7 @@ export function SandboxesPage() {
                       {tab === 'terminal' && (
                         <>
                           <div className="quick-commands">
+                            <button type="button" className="btn sm primary" disabled={execBusy === sb.id} onClick={() => void runCommand(sb, demoServerCommand(sb.baseImage))}><Icon name="play" size={12} /> Start demo server</button>
                             {quickCommands.map((c) => <button type="button" key={c} className="btn sm" disabled={execBusy === sb.id} onClick={() => void runCommand(sb, c)}>{c}</button>)}
                           </div>
                           <div className="terminal">
@@ -460,7 +468,7 @@ export function SandboxesPage() {
                       {tab === 'ports' && (
                         <>
                           <div className="timeline-head">
-                            <span className="workspace-hint">Expose a port your app listens on to get a public HTTPS preview URL. Start the server first, e.g. <span className="mono">python3 -m http.server 8000</span>.</span>
+                            <span className="workspace-hint">Expose a port your app listens on to get a public HTTPS preview URL. Start the server in the background first, e.g. <span className="mono">setsid python3 -m http.server 8000 --directory /workspace &gt;/tmp/server.log 2&gt;&amp;1 &amp;</span>, or use <b>Start demo server</b> in the Terminal tab.</span>
                           </div>
                           {canOperate && (
                             <div className="sandbox-exec" style={{ marginTop: 0 }}>
