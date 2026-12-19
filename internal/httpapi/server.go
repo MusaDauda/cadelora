@@ -486,6 +486,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "ORG_MISMATCH", "You cannot create runs for another workspace.")
 		return
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	if req.QueueID == "" || req.Task == "" {
 		writeError(w, 400, "queueId and task are required")
 		return
@@ -501,6 +502,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -1231,6 +1233,9 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create schedules.")
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Task = strings.TrimSpace(req.Task)
+	req.Cron = strings.TrimSpace(req.Cron)
 	if req.QueueID == "" || req.Name == "" || req.Task == "" || req.Cron == "" {
 		writeError(w, 400, "queueId, name, task and cron are required")
 		return
@@ -1253,6 +1258,7 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -1330,6 +1336,8 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create batches.")
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Task = strings.TrimSpace(req.Task)
 	if req.QueueID == "" || req.Name == "" || req.Task == "" {
 		writeError(w, 400, "queueId, name and task are required")
 		return
@@ -1355,6 +1363,7 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		payloads[i] = raw
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -1947,6 +1956,9 @@ func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Task = strings.TrimSpace(req.Task)
+	req.Cron = strings.TrimSpace(req.Cron)
 	if req.Name == "" || req.Task == "" || req.Cron == "" {
 		writeError(w, 400, "name, task and cron are required")
 		return
@@ -1961,6 +1973,7 @@ func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return

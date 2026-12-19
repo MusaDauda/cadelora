@@ -46,6 +46,19 @@ func scanJobRow(row pgx.Row) (*Job, error) {
 const jobCols = `job_id::text, org_id::text, queue_id::text, task, payload, status,
 	attempt_count, max_attempts, COALESCE(idempotency_key, ''), created_at, updated_at`
 
+func taskSnapshotTx(ctx context.Context, tx pgx.Tx, orgID, task string) (string, []byte, error) {
+	var kind string
+	var config []byte
+	err := tx.QueryRow(ctx, `SELECT kind, config FROM cadelora.tasks WHERE org_id=$1::uuid AND name=$2 AND enabled`, orgID, task).Scan(&kind, &config)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", []byte("{}"), nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return kind, config, nil
+}
+
 func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, payload []byte, idempotencyKey string) (*Job, error) {
 	if len(payload) == 0 {
 		payload = []byte("{}")
@@ -75,13 +88,17 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 	if err := s.Budget.CheckAdmissionTx(ctx, tx, orgID); err != nil {
 		return nil, err
 	}
+	taskKind, taskConfig, err := taskSnapshotTx(ctx, tx, orgID, task)
+	if err != nil {
+		return nil, err
+	}
 	id := uuid.NewString()
 	j, err := scanJobRow(tx.QueryRow(ctx, `
-		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key)
-		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''))
+		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''), $7, $8::jsonb)
 		ON CONFLICT (org_id, idempotency_key) DO NOTHING
 		RETURNING `+jobCols,
-		id, orgID, queueID, task, string(payload), idempotencyKey))
+		id, orgID, queueID, task, string(payload), idempotencyKey, taskKind, string(taskConfig)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		j, err = scanJobRow(tx.QueryRow(ctx, `SELECT `+jobCols+` FROM cadelora.jobs WHERE org_id=$1::uuid AND idempotency_key=$2`, orgID, idempotencyKey))
 		if err != nil {
@@ -212,10 +229,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 		return nil, err
 	}
 	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE(t.kind, ''), COALESCE(t.config, '{}'::jsonb)
-		FROM cadelora.jobs j
-		LEFT JOIN cadelora.tasks t ON t.org_id = j.org_id AND t.name = j.task AND t.enabled
-		WHERE j.job_id = $1::uuid`, chosen.jobID).Scan(&a.TaskKind, &a.TaskConfig); err != nil {
+		SELECT task_kind, task_config FROM cadelora.jobs WHERE job_id = $1::uuid`, chosen.jobID).Scan(&a.TaskKind, &a.TaskConfig); err != nil {
 		return nil, err
 	}
 	a.ControlEpoch = 1
@@ -392,6 +406,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 
 	notificationEvent := "run.succeeded"
 	actionID := ""
+	actionSummary := ""
 	if succeeded {
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status = 'succeeded', finished_at = now() WHERE attempt_id = $1::uuid`, attemptID); err != nil {
 			return nil, err
@@ -413,10 +428,10 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		if (errClass == "webhook_unknown" && task == "webhook.deliver") || errClass == "http_unknown" {
 			nextStatus = "held"
 			notificationEvent = "action.pending"
-			summary := "Check whether the webhook was delivered before retrying"
+			actionSummary = "Check whether the webhook was delivered before retrying"
 			errText := "webhook delivery outcome is unknown"
 			if errClass == "http_unknown" {
-				summary = "Check whether the HTTP request completed before retrying"
+				actionSummary = "Check whether the HTTP request completed before retrying"
 				errText = "HTTP request outcome is unknown"
 			}
 			evidence, _ := json.Marshal(map[string]any{"task": task, "attemptId": attemptID, "attemptNo": attemptNo, "error": errText})
@@ -426,7 +441,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 				        $6, 'pending', $5::jsonb)
 				ON CONFLICT (org_id, job_id, action_key) DO UPDATE SET summary = EXCLUDED.summary
 				RETURNING action_id::text`,
-				orgID, jobID, attemptID, "attempt:"+attemptID, string(evidence), summary).Scan(&actionID); err != nil {
+				orgID, jobID, attemptID, "attempt:"+attemptID, string(evidence), actionSummary).Scan(&actionID); err != nil {
 				return nil, err
 			}
 		}
@@ -465,7 +480,11 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 			extra["errorMessage"] = errMsg
 		}
 		if notificationEvent == "action.pending" {
-			extra["action"] = map[string]any{"id": actionID, "kind": "unknown_external_action", "summary": "Check whether the webhook was delivered before retrying"}
+			summary := actionSummary
+			if summary == "" {
+				summary = "Check whether the external action completed before retrying"
+			}
+			extra["action"] = map[string]any{"id": actionID, "kind": "unknown_external_action", "summary": summary}
 		}
 		if err := s.enqueueRunEvent(ctx, tx, orgID, jobID, notificationEvent, extra); err != nil {
 			return nil, err

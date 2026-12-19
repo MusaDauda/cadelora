@@ -9,6 +9,7 @@ import (
 
 	"github.com/MusaDauda/cadelora/internal/billing"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
+	"github.com/MusaDauda/cadelora/internal/taskdef"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -218,6 +219,20 @@ func (s *Store) runSchedule(ctx context.Context, scheduleID string, now time.Tim
 	}
 	idempotencyKey := fmt.Sprintf("sched:%s:%d", sc.ID, scheduledFor.UTC().Unix())
 
+	taskKind, taskConfig, err := taskSnapshotTx(ctx, tx, sc.OrgID, sc.Task)
+	if err != nil {
+		return false, err
+	}
+	if !taskdef.IsBuiltin(sc.Task) && taskKind == "" {
+		// The custom task was deleted or disabled; skip this occurrence without failing the scheduler.
+		if _, err := tx.Exec(ctx, `UPDATE cadelora.schedules SET next_run_at=$2, updated_at=now() WHERE schedule_id=$1::uuid`, sc.ID, next); err != nil {
+			return false, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
 	fired := false
 	if err := s.Budget.CheckAdmissionTx(ctx, tx, sc.OrgID); err != nil {
 		if !errors.Is(err, billing.ErrLimitReached) && !errors.Is(err, billing.ErrBlocked) && !errors.Is(err, billing.ErrNoEntitlement) {
@@ -226,11 +241,11 @@ func (s *Store) runSchedule(ctx context.Context, scheduleID string, now time.Tim
 	} else {
 		var jobID string
 		err := tx.QueryRow(ctx, `
-			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6)
+			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6, $7, $8::jsonb)
 			ON CONFLICT (org_id, idempotency_key) DO NOTHING
 			RETURNING job_id::text`,
-			uuid.NewString(), sc.OrgID, sc.QueueID, sc.Task, string(sc.Payload), idempotencyKey).Scan(&jobID)
+			uuid.NewString(), sc.OrgID, sc.QueueID, sc.Task, string(sc.Payload), idempotencyKey, taskKind, string(taskConfig)).Scan(&jobID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Already admitted for this occurrence; just advance.
 		} else if err != nil {

@@ -1440,6 +1440,10 @@ func (s *Server) updateSchedule(ctx context.Context, c Caller, args map[string]a
 	task, _ := args["task"].(string)
 	cronExpr, _ := args["cron"].(string)
 	timezone, _ := args["timezone"].(string)
+	name, task, cronExpr = strings.TrimSpace(name), strings.TrimSpace(task), strings.TrimSpace(cronExpr)
+	if name == "" || task == "" || cronExpr == "" {
+		return nil, errors.New("name, task and cron are required")
+	}
 	if timezone == "" {
 		timezone = "UTC"
 	}

@@ -137,18 +137,40 @@ func TestTasksQueuesAndSchedules(t *testing.T) {
 	if rec.Code != 201 || out["id"] == nil || out["task"] != "check-status" {
 		t.Fatalf("custom task job = %d %v", rec.Code, out)
 	}
-	// Claim carries the HTTP task config to the worker.
+	// Whitespace around a built-in task name is trimmed.
+	rec, out = call(devSrv, http.MethodPost, "/api/v1/jobs", `{"queueId":"`+queueA+`","task":"  echo  "}`, "")
+	if rec.Code != 201 || out["task"] != "echo" {
+		t.Fatalf("trimmed task job = %d %v", rec.Code, out)
+	}
+	// Editing a task after admission must not change already-queued runs.
+	rec, out = call(devSrv, http.MethodPut, "/api/v1/tasks/"+taskID, `{"description":"Updated","config":{"url":"https://example.com/changed","method":"GET","timeoutSeconds":10},"enabled":false}`, "")
+	if rec.Code != 200 || out["task"].(map[string]any)["enabled"] != false {
+		t.Fatalf("update task = %d %v", rec.Code, out)
+	}
+	// Omitting description keeps the existing one.
+	rec, out = call(devSrv, http.MethodPut, "/api/v1/tasks/"+taskID, `{"config":{"url":"https://example.com/changed","method":"GET","timeoutSeconds":10},"enabled":false}`, "")
+	if rec.Code != 200 || out["task"].(map[string]any)["description"] != "Updated" {
+		t.Fatalf("update task without description = %d %v", rec.Code, out)
+	}
 	assignment, err := store.ClaimWork(ctx, queueA, "w-1", time.Minute)
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if assignment.TaskKind != "http" || !strings.Contains(string(assignment.TaskConfig), "https://example.com/status") {
+	if assignment.TaskKind != "http" || !strings.Contains(string(assignment.TaskConfig), "https://example.com/status") || strings.Contains(string(assignment.TaskConfig), "changed") {
 		t.Fatalf("assignment kind=%q config=%s", assignment.TaskKind, assignment.TaskConfig)
 	}
-	// Update + disable.
-	rec, out = call(devSrv, http.MethodPut, "/api/v1/tasks/"+taskID, `{"description":"Updated","config":{"url":"https://example.com/status","method":"GET","timeoutSeconds":10},"enabled":false}`, "")
-	if rec.Code != 200 || out["task"].(map[string]any)["enabled"] != false {
-		t.Fatalf("update task = %d %v", rec.Code, out)
+	// Disabled custom task is skipped by the scheduler.
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.schedules SET next_run_at=now() WHERE org_id=$1::uuid`, orgA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSchedule(ctx, orgA, queueA, "disabled-task", "check-status", "* * * * *", "UTC", []byte("{}"), "user", "user_a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.schedules SET next_run_at=now()-interval '1 second' WHERE org_id=$1::uuid AND name='disabled-task'`, orgA); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.RunDueSchedules(ctx, time.Now().UTC(), 10); err != nil || n != 0 {
+		t.Fatalf("scheduler admitted disabled task runs = %d err=%v", n, err)
 	}
 	rec, _ = call(devSrv, http.MethodPost, "/api/v1/jobs", `{"queueId":"`+queueA+`","task":"check-status"}`, "")
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "disabled") {

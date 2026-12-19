@@ -198,6 +198,10 @@ func (s *Store) DeleteQueue(ctx context.Context, orgID, queueID, actorType, acto
 		return ErrInvalidState
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrInvalidState
+		}
 		return err
 	}
 	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "queue.deleted", "queue", queueID, map[string]any{"name": name}); err != nil {

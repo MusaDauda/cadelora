@@ -309,3 +309,22 @@ func TestArchilExecInputAndPorts(t *testing.T) {
 		t.Fatalf("unexpose: %v", err)
 	}
 }
+
+func TestCleanSandboxPath(t *testing.T) {
+	ok := map[string]string{
+		"note.txt":           "/workspace/note.txt",
+		"/workspace/a/b.txt": "/workspace/a/b.txt",
+		"/workspace":         "/workspace",
+	}
+	for in, want := range ok {
+		got, err := cleanSandboxPath(in)
+		if err != nil || got != want {
+			t.Fatalf("clean(%q) = %q err=%v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "../etc/passwd", "/workspace/../etc/passwd", "/etc/passwd", "/workspace/a b.txt", "/workspace/a;rm -rf /", "/workspace\\x"} {
+		if _, err := cleanSandboxPath(bad); err == nil {
+			t.Fatalf("clean(%q) accepted", bad)
+		}
+	}
+}

@@ -141,12 +141,16 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Description string              `json:"description"`
+		Description *string             `json:"description"`
 		Config      *taskdef.HTTPConfig `json:"config"`
 		Enabled     *bool               `json:"enabled"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	description := existing.Description
+	if req.Description != nil {
+		description = strings.TrimSpace(*req.Description)
 	}
 	cfg := taskdef.HTTPConfig{}
 	if req.Config != nil {
@@ -164,7 +168,7 @@ func (s *Server) updateTask(w http.ResponseWriter, r *http.Request) {
 		enabled = *req.Enabled
 	}
 	raw, _ := json.Marshal(validCfg)
-	t, err := s.store.UpdateTask(r.Context(), p.OrgID, id, strings.TrimSpace(req.Description), raw, enabled, actorTypeFor(p), actorIDFor(p))
+	t, err := s.store.UpdateTask(r.Context(), p.OrgID, id, description, raw, enabled, actorTypeFor(p), actorIDFor(p))
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, 404, "task not found")
 		return

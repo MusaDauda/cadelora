@@ -112,14 +112,18 @@ func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task stri
 		batchID, orgID, queueID, name, task, len(payloads)); err != nil {
 		return nil, err
 	}
+	taskKind, taskConfig, err := taskSnapshotTx(ctx, tx, orgID, task)
+	if err != nil {
+		return nil, err
+	}
 	for _, payload := range payloads {
 		if len(payload) == 0 {
 			payload = []byte("{}")
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, batch_id)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6::uuid)`,
-			uuid.NewString(), orgID, queueID, task, string(payload), batchID); err != nil {
+			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, batch_id, task_kind, task_config)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6::uuid, $7, $8::jsonb)`,
+			uuid.NewString(), orgID, queueID, task, string(payload), batchID, taskKind, string(taskConfig)); err != nil {
 			return nil, err
 		}
 	}

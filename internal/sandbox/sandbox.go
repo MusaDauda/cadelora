@@ -298,6 +298,35 @@ func (s *Service) Delete(ctx context.Context, orgID, actorType, actor, id string
 	if usage, uerr := s.Provider.Usage(ctx, row.ProviderRef); uerr == nil {
 		_, _, _ = s.Store.SyncSandboxUsage(ctx, orgID, id, int64(math.Round(usage.VCPUHours*3600)), int64(math.Ceil(usage.CostUSD*100)))
 	}
+	// The provider only deletes stopped, exited or failed sandboxes.
+	if remote, gerr := s.Provider.Get(ctx, row.ProviderRef); gerr == nil {
+		switch remote.Status {
+		case "stopped", "exited", "failed":
+		default:
+			if _, err := s.Provider.Stop(ctx, row.ProviderRef); err != nil && !errors.Is(err, ErrNotFound) {
+				return nil, err
+			}
+			stopped := false
+			for i := 0; i < 30; i++ {
+				got, err := s.Provider.Get(ctx, row.ProviderRef)
+				if err != nil {
+					break
+				}
+				if got.Status == "stopped" || got.Status == "exited" || got.Status == "failed" {
+					stopped = true
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+			if !stopped {
+				return nil, ValidationError{Message: "sandbox is still stopping; try deleting again in a moment"}
+			}
+		}
+	}
 	if err := s.Provider.Delete(ctx, row.ProviderRef); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
@@ -395,9 +424,9 @@ func (s *Service) ExposePort(ctx context.Context, orgID, actorType, actor, id st
 	if port < 1 || port > 65535 {
 		return nil, ValidationError{Message: "port must be between 1 and 65535"}
 	}
-	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	row, err := s.refreshRunning(ctx, orgID, id)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	p, err := s.Provider.ExposePort(ctx, row.ProviderRef, port)
 	if err != nil {
@@ -444,12 +473,17 @@ func cleanSandboxPath(raw string) (string, error) {
 	if strings.ContainsAny(raw, "\x00\r\n\\") {
 		return "", ValidationError{Message: "path contains invalid characters"}
 	}
+	for _, segment := range strings.Split(raw, "/") {
+		if segment == ".." {
+			return "", ValidationError{Message: "path may not contain .."}
+		}
+	}
 	if !strings.HasPrefix(raw, "/") {
 		raw = "/workspace/" + raw
 	}
 	clean := path.Clean(raw)
-	if !strings.HasPrefix(clean, "/") || strings.Contains(clean, "..") || strings.HasPrefix(clean, "/.archil") {
-		return "", ValidationError{Message: "path is not allowed"}
+	if clean != "/workspace" && !strings.HasPrefix(clean, "/workspace/") {
+		return "", ValidationError{Message: "files must be under /workspace"}
 	}
 	if len(clean) > 255 {
 		return "", ValidationError{Message: "path is too long"}
@@ -499,6 +533,9 @@ func (s *Service) ListFiles(ctx context.Context, orgID, id, dir string) ([]File,
 	if err != nil {
 		return nil, err
 	}
+	if res.ExitCode != 0 || res.Status != "completed" {
+		return nil, ValidationError{Message: "couldn't list files in the sandbox"}
+	}
 	files := []File{}
 	for _, line := range strings.Split(strings.TrimSpace(res.Stdout), "\n") {
 		if line == "" {
@@ -531,8 +568,12 @@ func (s *Service) UploadFile(ctx context.Context, orgID, actorType, actor, id, f
 		return nil, err
 	}
 	command := "mkdir -p \"$(dirname '" + clean + "')\" && cat > '" + clean + "'"
-	if _, err := s.Provider.ExecInput(ctx, row.ProviderRef, command, data, 30); err != nil {
+	res, err := s.Provider.ExecInput(ctx, row.ProviderRef, command, data, 30)
+	if err != nil {
 		return nil, err
+	}
+	if res.ExitCode != 0 || res.Status != "completed" {
+		return nil, ValidationError{Message: "couldn't write the file in the sandbox"}
 	}
 	sum := sha256.Sum256(data)
 	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.file_uploaded", "sandbox", id, map[string]any{
@@ -557,10 +598,14 @@ func (s *Service) DownloadFile(ctx context.Context, orgID, id, filePath string) 
 	if err != nil {
 		return nil, err
 	}
-	if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) == "" {
+	if res.ExitCode != 0 || res.Status != "completed" || strings.TrimSpace(res.Stdout) == "" {
 		return nil, ErrNotFound
 	}
-	out, err := base64.StdEncoding.DecodeString(strings.TrimSpace(res.Stdout))
+	encoded := strings.TrimSpace(res.Stdout)
+	if len(encoded) > base64.StdEncoding.EncodedLen(1024*1024)+8 {
+		return nil, ValidationError{Message: "files are limited to 1 MiB"}
+	}
+	out, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid file encoding", ErrUnavailable)
 	}
@@ -579,8 +624,12 @@ func (s *Service) DeleteFile(ctx context.Context, orgID, actorType, actor, id, f
 	if err != nil {
 		return err
 	}
-	if _, err := s.Provider.Exec(ctx, row.ProviderRef, "rm -f -- '"+clean+"'", 15); err != nil {
+	res, err := s.Provider.Exec(ctx, row.ProviderRef, "rm -f -- '"+clean+"'", 15)
+	if err != nil {
 		return err
+	}
+	if res.ExitCode != 0 || res.Status != "completed" {
+		return ValidationError{Message: "couldn't delete the file in the sandbox"}
 	}
 	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.file_deleted", "sandbox", id, map[string]any{"path": clean})
 	return nil

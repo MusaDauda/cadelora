@@ -109,7 +109,7 @@ export function QueuesPage() {
         <div className="stat"><div className="label">Needs a check</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div><div className="muted">pending actions</div></div>
       </div>
       {loading && !loaded ? <div className="card"><EmptyState icon="queues" title="Loading queues…" /></div>
-        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState icon="queues" title="No queues yet" description="Queues are created with each workspace." /></div>)
+        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState icon="queues" title="No queues yet" description="Create a queue to group work and control when it runs." action={isOperator ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New queue</button> : undefined} /></div>)
         : (
           <div className="queue-grid">
             {queues.map((q) => (
@@ -129,7 +129,12 @@ export function QueuesPage() {
                 </div>
                 <div className="queue-foot">
                   <span className="muted small">{q.pendingActions > 0 ? `${q.pendingActions} waiting for a check` : q.paused ? 'Paused' : 'No pending actions'}</span>
-                  {isOperator && <button className="btn" disabled={busy === q.id} aria-busy={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>}
+                  {isOperator && (
+                    <div className="cell-actions">
+                      <button type="button" className="btn sm danger" disabled={busy === q.id + 'delete'} onClick={() => void deleteQueue(q)}>{busy === q.id + 'delete' ? 'Deleting…' : 'Delete'}</button>
+                      <button type="button" className="btn sm" disabled={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>
+                    </div>
+                  )}
                 </div>
               </section>
             ))}
