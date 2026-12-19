@@ -74,8 +74,10 @@ export function RunDetailPage() {
       }
     }
     window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
       previous?.focus?.()
     }
   }, [askOpen])
@@ -303,7 +305,7 @@ export function RunDetailPage() {
                       </div>
                       {(a.errorClass || a.errorMessage) && (
                         <div className="callout error" style={{ margin: '4px 0 0' }}>
-                          <b>{a.errorClass || 'Error'}</b>{a.errorMessage ? ` — ${a.errorMessage}` : ''}
+                          <b>{a.errorClass || 'Error'}</b>{a.errorMessage ? `: ${a.errorMessage}` : ''}
                         </div>
                       )}
                     </div>
@@ -329,10 +331,10 @@ export function RunDetailPage() {
           )}
 
           <section className="card pad">
-            <div className="tabs" style={{ marginBottom: 12 }}>
-              <button type="button" className={`tab ${detailTab === 'logs' ? 'active' : ''}`} onClick={() => setDetailTab('logs')}>Logs<span className="tab-count">{logs.length}</span></button>
-              <button type="button" className={`tab ${detailTab === 'events' ? 'active' : ''}`} onClick={() => setDetailTab('events')}>Events<span className="tab-count">{events.length}</span></button>
-              <button type="button" className={`tab ${detailTab === 'payload' ? 'active' : ''}`} onClick={() => setDetailTab('payload')}>Payload</button>
+            <div className="tabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Run details">
+              <button type="button" role="tab" aria-selected={detailTab === 'logs'} className={`tab ${detailTab === 'logs' ? 'active' : ''}`} onClick={() => setDetailTab('logs')}>Logs<span className="tab-count">{logs.length}</span></button>
+              <button type="button" role="tab" aria-selected={detailTab === 'events'} className={`tab ${detailTab === 'events' ? 'active' : ''}`} onClick={() => setDetailTab('events')}>Events<span className="tab-count">{events.length}</span></button>
+              <button type="button" role="tab" aria-selected={detailTab === 'payload'} className={`tab ${detailTab === 'payload' ? 'active' : ''}`} onClick={() => setDetailTab('payload')}>Payload</button>
             </div>
             {detailTab === 'logs' && (
               logs.length === 0 ? <EmptyState icon="terminal" title="No log lines yet" description="Worker output will appear here as attempts run." /> : (
@@ -385,7 +387,7 @@ export function RunDetailPage() {
           {isOperator && (job.status === 'failed' || job.status === 'dead_lettered') && (
             <section className="card pad">
               <h2>Replay run</h2>
-              <p className="muted" style={{ marginBottom: 10 }}>Put this run back in the ready queue with a fresh attempt budget.</p>
+              <p className="muted" style={{ marginBottom: 10 }}>Queue this run for another try. It gets a fresh set of attempts.</p>
               {replayError && <div className="callout error" role="alert">{replayError}</div>}
               <label className="field"><span>Reason</span>
                 <input className="input" value={replayReason} onChange={(e) => setReplayReason(e.target.value)} placeholder="Fixed the upstream error" />

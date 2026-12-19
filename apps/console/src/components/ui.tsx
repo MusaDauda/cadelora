@@ -85,14 +85,21 @@ const statusMap: Record<string, { tone: string; icon: IconName }> = {
   revoked: { tone: 'neutral', icon: 'stop' }, expired: { tone: 'neutral', icon: 'clock' },
   stopped: { tone: 'neutral', icon: 'stop' }, disabled: { tone: 'neutral', icon: 'stop' },
   absent: { tone: 'neutral', icon: 'clock' },
+  unknown: { tone: 'neutral', icon: 'info' }, degraded: { tone: 'retry', icon: 'alert' },
+  maintenance: { tone: 'neutral', icon: 'settings' },
+}
+
+function statusLabel(status: string) {
+  const label = status.replaceAll('_', ' ')
+  return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
 export function StatusChip({ status }: { status: string }) {
   const info = statusMap[status] ?? { tone: 'neutral', icon: 'clock' as IconName }
   return (
     <span className={`chip ${info.tone}`}>
-      <Icon name={info.icon} size={12} className={info.tone === 'running' ? 'spin' : undefined} />
-      {status.replaceAll('_', ' ')}
+      <Icon name={info.icon} size={12} className={status === 'running' ? 'spin' : undefined} />
+      {statusLabel(status)}
     </span>
   )
 }
@@ -114,7 +121,7 @@ export function formatDateTime(iso?: string) {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 export function formatDuration(start?: string, end?: string) {
@@ -159,7 +166,7 @@ export function CopyButton({ value, label = 'Copy', className = 'icon-btn' }: { 
   )
 }
 
-export function Modal({ open, onClose, title, description, children, footer, width = 480 }: {
+export function Modal({ open, onClose, title, description, children, footer, width = 480, role = 'dialog', initialFocus = 'first' }: {
   open: boolean
   onClose: () => void
   title: string
@@ -167,14 +174,20 @@ export function Modal({ open, onClose, title, description, children, footer, wid
   children?: ReactNode
   footer?: ReactNode
   width?: number
+  role?: 'dialog' | 'alertdialog'
+  initialFocus?: 'first' | 'cancel' | 'dialog'
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2)}`)
+  const descId = useRef(`modal-desc-${Math.random().toString(36).slice(2)}`)
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose()
+        onCloseRef.current()
         return
       }
       if (e.key === 'Tab' && ref.current) {
@@ -194,23 +207,34 @@ export function Modal({ open, onClose, title, description, children, footer, wid
     }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
-    window.setTimeout(() => ref.current?.focus(), 0)
+    const timer = window.setTimeout(() => {
+      const root = ref.current
+      if (!root) return
+      if (initialFocus === 'dialog') {
+        root.focus()
+        return
+      }
+      const selector = initialFocus === 'cancel' ? '[data-modal-cancel]' : 'input:not([type="hidden"]), textarea, select, button:not([data-modal-close])'
+      const target = root.querySelector<HTMLElement>(selector) ?? root
+      target.focus()
+    }, 0)
     return () => {
       document.removeEventListener('keydown', onKey)
+      window.clearTimeout(timer)
       document.body.style.overflow = ''
       previous?.focus?.()
     }
-  }, [open, onClose])
+  }, [open, initialFocus])
   if (!open) return null
   return (
-    <div className="scrim modal-scrim" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} style={{ maxWidth: width }}>
+    <div className="scrim modal-scrim" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onCloseRef.current() }}>
+      <div ref={ref} className="modal" role={role} aria-modal="true" aria-labelledby={titleId.current} aria-describedby={description ? descId.current : undefined} tabIndex={-1} style={{ maxWidth: width }}>
         <div className="modal-head">
           <div>
-            <h2>{title}</h2>
-            {description && <p className="muted">{description}</p>}
+            <h2 id={titleId.current}>{title}</h2>
+            {description && <p className="muted" id={descId.current}>{description}</p>}
           </div>
-          <button type="button" className="icon-btn" aria-label="Close dialog" onClick={onClose}><Icon name="close" size={15} /></button>
+          <button type="button" className="icon-btn" data-modal-close aria-label="Close dialog" onClick={() => onCloseRef.current()}><Icon name="close" size={15} /></button>
         </div>
         {children && <div className="modal-body">{children}</div>}
         {footer && <div className="modal-foot">{footer}</div>}
@@ -253,9 +277,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           title={options.title}
           description={options.description}
           width={440}
+          role="alertdialog"
+          initialFocus={options.requireText ? 'first' : 'cancel'}
           footer={(
             <>
-              <button type="button" className="btn" onClick={() => finish(false)}>{options.cancelLabel ?? 'Cancel'}</button>
+              <button type="button" className="btn" data-modal-cancel onClick={() => finish(false)}>{options.cancelLabel ?? 'Cancel'}</button>
               <button type="button" className={`btn ${options.tone === 'danger' ? 'danger-solid' : 'primary'}`} disabled={!ready} onClick={() => finish(true)}>
                 {options.confirmLabel ?? 'Confirm'}
               </button>
@@ -318,30 +344,58 @@ export type MenuItem = { label: string; icon?: IconName; onClick: () => void; da
 export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
+    window.setTimeout(() => {
+      menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
+    }, 0)
     return () => {
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+  function moveFocus(delta: number) {
+    const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
+    if (buttons.length === 0) return
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = (current + delta + buttons.length) % buttons.length
+    buttons[next].focus()
+  }
   if (items.length === 0) return null
   return (
-    <div className="menu-wrap" ref={ref}>
-      <button type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}>
+    <div className="menu-wrap" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button ref={triggerRef} type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}>
         <Icon name="more" size={16} />
       </button>
       {open && (
-        <div className="menu" role="menu">
-          {items.map((item, index) => (
+        <div
+          ref={menuRef}
+          className="menu"
+          role="menu"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(1) }
+            if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(-1) }
+            if (e.key === 'Home') { e.preventDefault(); moveFocus(999) }
+            if (e.key === 'End') { e.preventDefault(); moveFocus(-999) }
+            if (e.key === 'Tab') setOpen(false)
+          }}
+        >
+          {items.map((item) => (
             <button
-              key={index}
+              key={item.label}
               type="button"
               role="menuitem"
               className={`menu-item ${item.danger ? 'danger' : ''}`}
@@ -390,7 +444,7 @@ export function useTheme() {
   function toggle() {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
-    window.localStorage.setItem('cadelora-theme', next)
+    try { window.localStorage.setItem('cadelora-theme', next) } catch { /* storage unavailable */ }
     setTheme(next)
   }
   return { theme, toggle }

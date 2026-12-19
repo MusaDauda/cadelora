@@ -43,17 +43,15 @@ export function RunsPage() {
       const next = query.trim()
       setSearch(next)
       setPage(0)
-      const current = searchParams.get('q') ?? ''
-      if (next !== current) {
-        const params = new URLSearchParams(searchParams)
+      setSearchParams((prev) => {
+        const params = new URLSearchParams(prev)
         if (next) params.set('q', next)
         else params.delete('q')
-        setSearchParams(params, { replace: true })
-      }
+        return params
+      }, { replace: true })
     }, 250)
     return () => window.clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query])
+  }, [query, setSearchParams])
 
   useEffect(() => {
     let active = true
@@ -99,8 +97,8 @@ export function RunsPage() {
 
   async function cancelJob(job: Job) {
     const ok = await confirm({
-      title: 'Cancel this run?',
-      description: <>Work that has not finished will stop. The run keeps its logs and attempts.</>,
+      title: `Cancel run ${shortId(job.id)}?`,
+      description: <>Work that hasn't finished will stop. The run keeps its logs and attempts, and it can't be resumed.</>,
       confirmLabel: 'Cancel run',
       tone: 'danger',
     })
@@ -136,7 +134,7 @@ export function RunsPage() {
         method: 'POST',
         body: JSON.stringify({ queueId, task: task.trim(), payload: parsedPayload }),
       })
-      toast('Run admitted')
+      toast('Run started')
       setCreateOpen(false)
       setTask('')
       setPayload('{}')
@@ -165,13 +163,13 @@ export function RunsPage() {
           <span className="stat-icon"><Icon name="activity" size={15} /></span>
           <div className="label">Running now</div>
           <div className="value">{counts.running}</div>
-          <div className="muted">active leases</div>
+          <div className="muted">in progress now</div>
         </div>
         <div className="stat">
           <span className="stat-icon"><Icon name="alert" size={15} /></span>
           <div className="label">Needs attention</div>
           <div className="value">{counts.attention}</div>
-          <div className="muted">failed, held or dead lettered</div>
+          <div className="muted">failed, held or gave up</div>
         </div>
         <div className="stat">
           <span className="stat-icon"><Icon name="check" size={15} /></span>
@@ -186,9 +184,9 @@ export function RunsPage() {
           <div className="muted">in this workspace</div>
         </div>
       </div>
-      <div className="tabs">
+      <div className="tabs" role="tablist" aria-label="Filter runs by status">
         {tabs.map((t) => (
-          <button type="button" key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
+          <button type="button" role="tab" aria-selected={tab === t.id} key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
             {t.label}<span className="tab-count">{t.count}</span>
           </button>
         ))}
@@ -261,7 +259,7 @@ export function RunsPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Run a task"
-        description="Admit a new run into one of your queues."
+        description="Start a new run in one of your queues."
         width={480}
         footer={(
           <>
@@ -271,7 +269,7 @@ export function RunsPage() {
         )}
       >
         <form id="create-run-form" className="field-wide" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void submitCreate(e)}>
-          {createError && <div className="callout error" role="alert">{createError}</div>}
+          {createError && <div className="callout error" role="alert" id="create-run-error">{createError}</div>}
           <label className="field"><span>Queue</span>
             <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
               {queues.map((q) => <option key={q.id} value={q.id}>{q.name}{q.paused ? ' (paused)' : ''}</option>)}
@@ -281,7 +279,7 @@ export function RunsPage() {
             <input className="input" value={task} onChange={(e) => setTask(e.target.value)} placeholder="echo" required autoFocus />
           </label>
           <label className="field"><span>Payload (JSON object)</span>
-            <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} />
+            <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} aria-invalid={Boolean(createError)} aria-describedby={createError ? 'create-run-error' : undefined} />
           </label>
         </form>
       </Modal>

@@ -45,7 +45,7 @@ export function SandboxesPage() {
       setConfigured(data.configured !== false)
       setLoaded(true)
     } catch (e) {
-      if (!silent) setError(e instanceof Error ? e.message : 'Could not load sandboxes.')
+      if (!silent) setError(e instanceof Error ? e.message : "Couldn\'t load sandboxes.")
     } finally {
       if (!silent) setLoading(false)
     }
@@ -74,7 +74,7 @@ export function SandboxesPage() {
       setName('')
       await load(true)
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Could not create sandbox.')
+      setCreateError(err instanceof Error ? err.message : "Couldn\'t create sandbox.")
     } finally {
       setCreating(false)
     }
@@ -89,7 +89,7 @@ export function SandboxesPage() {
       toast(`Sandbox ${verb === 'pause' ? 'paused' : verb === 'resume' ? 'resumed' : 'stopped'}`)
       await load(true)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not update sandbox.', 'error')
+      toast(e instanceof Error ? e.message : "Couldn\'t update sandbox.", 'error')
     } finally {
       setBusy('')
     }
@@ -102,7 +102,7 @@ export function SandboxesPage() {
       const data = await apiFetch<{ usage: SandboxUsage }>(`/api/v1/sandboxes/${id}/usage`, token)
       setUsage((prev) => ({ ...prev, [id]: data.usage }))
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not load usage.', 'error')
+      toast(e instanceof Error ? e.message : "Couldn\'t load usage.", 'error')
     } finally {
       setBusy('')
     }
@@ -121,7 +121,7 @@ export function SandboxesPage() {
       setExecResults((prev) => ({ ...prev, [sb.id]: data.exec }))
       setCommand('')
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not run command.', 'error')
+      toast(e instanceof Error ? e.message : "Couldn\'t run command.", 'error')
     } finally {
       setExecBusy('')
     }
@@ -130,7 +130,7 @@ export function SandboxesPage() {
   async function remove(sb: Sandbox) {
     const ok = await confirm({
       title: `Delete ${sb.name}?`,
-      description: 'The sandbox and its disk are permanently removed. This cannot be undone.',
+      description: "The sandbox and its files are permanently removed. This can't be undone.",
       confirmLabel: 'Delete sandbox',
       tone: 'danger',
     })
@@ -142,7 +142,7 @@ export function SandboxesPage() {
       toast('Sandbox deleted')
       await load(true)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not delete sandbox.', 'error')
+      toast(e instanceof Error ? e.message : "Couldn\'t delete sandbox.", 'error')
     } finally {
       setBusy('')
     }
@@ -188,7 +188,7 @@ export function SandboxesPage() {
         </div>
       </div>
       {!configured ? (
-        <div className="card"><EmptyState icon="sandboxes" title="Sandboxes are not configured" description="Add ARCHIL_API_KEY to enable isolated sandboxes for this deployment." /></div>
+        <div className="card"><EmptyState icon="sandboxes" title="Sandboxes are not configured" description="Ask a workspace admin to configure a sandbox provider for this deployment." /></div>
       ) : loading && !loaded ? (
         <div className="card"><EmptyState icon="sandboxes" title="Loading sandboxes…" /></div>
       ) : sandboxes.length === 0 ? (
@@ -277,7 +277,7 @@ export function SandboxesPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="New sandbox"
-        description="Choose a public Linux image and resources. The disk persists across pause and stop."
+        description="Choose a public Linux image and resources. Files persist across pause and stop."
         width={520}
         footer={(
           <>

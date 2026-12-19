@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
+import { CopyButton, EmptyState, Icon, relativeTime, shortId } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 type Tab = 'all' | 'pending' | 'resolved'
@@ -69,7 +70,7 @@ export function ActionsPage() {
   return (
     <>
       <PageHeader title="Actions" subtitle="External actions that need a person to confirm what happened.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh actions" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {message && <div className="callout success">{message}</div>}
       {error && <div className="callout error" role="alert">{error}</div>}
@@ -86,31 +87,39 @@ export function ActionsPage() {
       </div>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading actions…</div>
-          : visible.length === 0 ? (error ? null : <div className="empty">{actions.length === 0 ? 'No actions need a check.' : 'No actions match this filter.'}</div>)
+          : visible.length === 0 ? (error ? null : (
+            <EmptyState
+              icon="actions"
+              title={actions.length === 0 ? 'No actions need a check' : 'No actions match this filter'}
+              description={actions.length === 0 ? 'When a run pauses for a person, the action appears here for review.' : 'Try a different tab.'}
+            />
+          ))
           : (
-            <table>
-              <thead><tr><th>Action</th><th>Run</th><th>Summary</th><th>Status</th><th>Decision</th></tr></thead>
-              <tbody>
-                {visible.map((a) => (
-                  <tr key={a.id}>
-                    <td className="mono">{a.id.slice(0, 8)}</td>
-                    <td><Link className="mono" to={`/runs/${a.jobId}`}>{a.jobId.slice(0, 8)}</Link></td>
-                    <td>{a.summary || a.kind}</td>
-                    <td><StatusChip status={a.status} /></td>
-                    <td>
-                      {a.status === 'pending' ? (isOperator ? (
-                        <div className="decision">
-                          <input className="input" aria-label="Resolution reason" placeholder="Reason (required)" value={reasons[a.id] || ''} onChange={(e) => setReasons({ ...reasons, [a.id]: e.target.value })} />
-                          <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'applied')}>It happened</button>
-                          <button className="btn" disabled={busy === a.id} onClick={() => void resolve(a, 'absent')}>It didn't happen, replay</button>
-                          {rowErrors[a.id] && <div className="field-error">{rowErrors[a.id]}</div>}
-                        </div>
-                      ) : <span className="muted">Needs an operator</span>) : <span className="muted">{a.resolvedBy ? `by ${a.resolvedBy}` : 'resolved'}</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Action</th><th>Run</th><th>Summary</th><th>Status</th><th>Decision</th></tr></thead>
+                <tbody>
+                  {visible.map((a) => (
+                    <tr key={a.id}>
+                      <td><span className="cell-main"><span className="mono">{shortId(a.id)}</span><CopyButton value={a.id} label="Copy action ID" /></span></td>
+                      <td><Link className="mono" to={`/runs/${a.jobId}`}>{shortId(a.jobId)}</Link></td>
+                      <td><span className="cell-strong">{a.summary || a.kind}</span><div className="cell-sub">{a.createdAt ? relativeTime(a.createdAt) : ''}</div></td>
+                      <td><StatusChip status={a.status} /></td>
+                      <td>
+                        {a.status === 'pending' ? (isOperator ? (
+                          <div className="decision">
+                            <input className="input" aria-label="Resolution reason" placeholder="Reason (required)" value={reasons[a.id] || ''} onChange={(e) => setReasons({ ...reasons, [a.id]: e.target.value })} />
+                            <button type="button" className="btn sm" disabled={busy === a.id} onClick={() => void resolve(a, 'applied')}>It happened</button>
+                            <button type="button" className="btn sm" disabled={busy === a.id} onClick={() => void resolve(a, 'absent')}>It didn't happen, replay</button>
+                            {rowErrors[a.id] && <div className="field-error">{rowErrors[a.id]}</div>}
+                          </div>
+                        ) : <span className="muted">Needs an operator</span>) : <span className="muted">{a.resolvedBy ? `by ${a.resolvedBy}` : 'resolved'}{a.resolvedAt ? ` · ${relativeTime(a.resolvedAt)}` : ''}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
       </div>
     </>

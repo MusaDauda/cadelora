@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { EmptyState, Icon, relativeTime } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function QueuesPage() {
@@ -52,7 +53,7 @@ export function QueuesPage() {
   return (
     <>
       <PageHeader title="Queues" subtitle="Waiting, running and failed work by queue.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh queues" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
@@ -61,8 +62,8 @@ export function QueuesPage() {
         <div className="stat"><div className="label">Running now</div><div className="value">{running}</div><div className="muted">across all queues</div></div>
         <div className="stat"><div className="label">Needs a check</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div><div className="muted">pending actions</div></div>
       </div>
-      {loading && !loaded ? <div className="empty">Loading queues…</div>
-        : queues.length === 0 ? (error ? null : <div className="card"><div className="empty">No queues yet.</div></div>)
+      {loading && !loaded ? <div className="card"><EmptyState icon="queues" title="Loading queues…" /></div>
+        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState icon="queues" title="No queues yet" description="Queues are created with each workspace." /></div>)
         : (
           <div className="queue-grid">
             {queues.map((q) => (
@@ -72,7 +73,7 @@ export function QueuesPage() {
                     <div className="queue-name">{q.name}</div>
                     <div className="muted mono">{q.id}</div>
                   </div>
-                  {q.paused ? <span className="chip retry">paused</span> : <span className="chip succeeded">active</span>}
+                  <StatusChip status={q.paused ? 'paused' : 'active'} />
                 </div>
                 <div className="queue-stats">
                   <div><div className="queue-value">{q.ready + q.retryWait}</div><div className="muted small">Waiting</div></div>

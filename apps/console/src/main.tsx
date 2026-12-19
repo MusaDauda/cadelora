@@ -7,15 +7,22 @@ import { ConfirmProvider, ToastProvider } from './components/ui'
 import './styles.css'
 
 const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
-const storedTheme = window.localStorage.getItem('cadelora-theme')
-document.documentElement.dataset.theme = storedTheme === 'light' ? 'light' : 'dark'
+try {
+  const storedTheme = window.localStorage.getItem('cadelora-theme')
+  document.documentElement.dataset.theme = storedTheme === 'light' ? 'light' : 'dark'
+} catch {
+  document.documentElement.dataset.theme = 'dark'
+}
 
 function Root() {
   if (!key) {
     return (
-      <div style={{ padding: 40, color: '#FAFAFA' }}>
-        <h1>Cadelora</h1>
-        <p>Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> to enable Clerk authentication.</p>
+      <div className="auth-screen">
+        <div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div>
+        <div className="card pad">
+          <h1>Console is not configured</h1>
+          <p className="muted">Set <code className="code-inline">VITE_CLERK_PUBLISHABLE_KEY</code> to enable sign-in.</p>
+        </div>
       </div>
     )
   }

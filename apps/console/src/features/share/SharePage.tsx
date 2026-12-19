@@ -41,7 +41,7 @@ export function SharePage() {
             <div className="stat-grid share-stats">
               <div className="stat"><div className="label">Status</div><div className="value">{run.status.replaceAll('_', ' ')}</div></div>
               <div className="stat"><div className="label">Attempts</div><div className="value">{run.attemptCount} of {run.maxAttempts}</div></div>
-              <div className="stat"><div className="label">Started</div><div className="value share-date">{new Date(run.createdAt).toLocaleString()}</div></div>
+              <div className="stat"><div className="label">Created</div><div className="value share-date">{new Date(run.createdAt).toLocaleString()}</div></div>
               <div className="stat"><div className="label">Updated</div><div className="value share-date">{new Date(run.updatedAt).toLocaleString()}</div></div>
             </div>
             <section className="card pad">

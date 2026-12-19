@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Artifact } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { EmptyState, Icon, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -18,6 +19,8 @@ function formatBytes(n: number) {
 export function ArtifactsPage() {
   const { getToken } = useAuth()
   const { canOperate } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
   const [artifacts, setArtifacts] = useState<Artifact[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -77,6 +80,7 @@ export function ArtifactsPage() {
       }
       setName('')
       setFile(null)
+      toast('File uploaded')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed.')
@@ -109,14 +113,22 @@ export function ArtifactsPage() {
   }
 
   async function remove(a: Artifact) {
+    const ok = await confirm({
+      title: `Delete ${a.name}?`,
+      description: 'The file is removed from storage and can no longer be downloaded.',
+      confirmLabel: 'Delete file',
+      tone: 'danger',
+    })
+    if (!ok) return
     setBusy(a.id)
     setError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/artifacts/${a.id}`, token, { method: 'DELETE' })
+      toast('File deleted')
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete artifact.')
+      setError(e instanceof Error ? e.message : 'Could not delete file.')
     } finally {
       setBusy('')
     }
@@ -127,18 +139,18 @@ export function ArtifactsPage() {
 
   return (
     <>
-      <PageHeader title="Artifacts" subtitle="Files attached to runs, verified by SHA-256 on upload.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+      <PageHeader title="Files" subtitle="Uploaded files attached to runs, checked for integrity on upload.">
+        <button type="button" className="icon-btn" aria-label="Refresh files" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
-        <div className="stat"><div className="label">Ready</div><div className="value">{ready}</div><div className="muted">verified artifacts</div></div>
+        <div className="stat"><div className="label">Ready</div><div className="value">{ready}</div><div className="muted">ready to download</div></div>
         <div className="stat"><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
-        <div className="stat"><div className="label">Max size</div><div className="value">10 MiB</div><div className="muted">per artifact</div></div>
+        <div className="stat"><div className="label">Max size</div><div className="value">10 MiB</div><div className="muted">per file</div></div>
         <div className="stat"><div className="label">Integrity</div><div className="value">SHA-256</div><div className="muted">checked on upload</div></div>
       </div>
       {canOperate && <form className="card pad form-card" onSubmit={(e) => void upload(e)}>
-        <h2>Upload artifact</h2>
+        <h2>Upload a file</h2>
         <div className="form-grid">
           <label className="field"><span>Name (optional)</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="invoice.pdf" /></label>
           <label className="field"><span>File (max 10 MiB)</span><input className="input" type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} required /></label>
@@ -146,27 +158,31 @@ export function ArtifactsPage() {
         </div>
       </form>}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading artifacts…</div>
-          : artifacts.length === 0 ? (error ? null : <div className="empty">No artifacts yet.</div>)
+        {loading && !loaded ? <div className="empty">Loading files…</div>
+          : artifacts.length === 0 ? (error ? null : <EmptyState icon="artifacts" title="No files yet" description="Upload a file up to 10 MiB to attach it to this workspace." />)
           : (
-            <table>
-              <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>State</th><th>Created</th><th></th></tr></thead>
-              <tbody>
-                {artifacts.map((a) => (
-                  <tr key={a.id}>
-                    <td>{a.name}</td>
-                    <td className="muted">{a.mediaType}</td>
-                    <td>{formatBytes(a.byteCount)}</td>
-                    <td>{a.state === 'ready' ? <span className="chip succeeded">ready</span> : <span className="chip retry">{a.state}</span>}</td>
-                    <td>{new Date(a.createdAt).toLocaleString()}</td>
-                    <td className="decision">
-                      <button className="btn" disabled={busy === a.id || a.state !== 'ready'} onClick={() => void download(a)}>Download</button>
-                      {canOperate && <button className="btn" disabled={busy === a.id} onClick={() => void remove(a)}>Delete</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>State</th><th>Created</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {artifacts.map((a) => (
+                    <tr key={a.id}>
+                      <td><span className="cell-strong">{a.name}</span></td>
+                      <td className="muted">{a.mediaType}</td>
+                      <td className="mono">{formatBytes(a.byteCount)}</td>
+                      <td><StatusChip status={a.state} /></td>
+                      <td title={formatDateTime(a.createdAt)}>{relativeTime(a.createdAt)}</td>
+                      <td>
+                        <div className="cell-actions">
+                          <button type="button" className="btn sm" disabled={busy === a.id || a.state !== 'ready'} onClick={() => void download(a)}>Download</button>
+                          {canOperate && <button type="button" className="btn sm danger" disabled={busy === a.id} onClick={() => void remove(a)}>Delete</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
       </div>
     </>

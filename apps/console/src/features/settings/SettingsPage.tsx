@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '@clerk/react'
+import { useAuth, useOrganization } from '@clerk/react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
@@ -7,8 +7,16 @@ import { useRole } from '../../lib/role'
 
 type SettingsTab = 'keys' | 'apps' | 'members' | 'data'
 
+const scopeLabels: Record<string, string> = {
+  'mcp:read': 'Read workspace data',
+  'mcp:write': 'Start and change work',
+  'mcp:operator': 'Operate runs and share links',
+  'mcp:admin': 'Administer the workspace',
+}
+
 export function SettingsPage() {
   const { getToken } = useAuth()
+  const { organization } = useOrganization()
   const { isAdmin } = useRole()
   const confirm = useConfirm()
   const toast = useToast()
@@ -143,7 +151,7 @@ export function SettingsPage() {
 
   async function eraseWorkspace() {
     const ok = await confirm({
-      title: 'Erase this workspace?',
+      title: `Erase ${organization?.name || 'this workspace'}?`,
       description: 'This permanently deletes the workspace and all its runs, queues, schedules, files and settings. This cannot be undone.',
       confirmLabel: 'Erase workspace',
       tone: 'danger',
@@ -169,20 +177,20 @@ export function SettingsPage() {
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="pill-tabs" role="tablist" aria-label="Settings sections">
-        <button type="button" role="tab" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
-        <button type="button" role="tab" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="spark" size={13} /> Connected apps</button>
-        <button type="button" role="tab" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
-        <button type="button" role="tab" aria-selected={tab === 'data'} className={`pill-tab ${tab === 'data' ? 'active' : ''}`} onClick={() => setTab('data')}><Icon name="lock" size={13} /> Data & compliance</button>
+        <button type="button" role="tab" id="tab-keys" aria-controls="panel-keys" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
+        <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="spark" size={13} /> Connected apps</button>
+        <button type="button" role="tab" id="tab-members" aria-controls="panel-members" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
+        <button type="button" role="tab" id="tab-data" aria-controls="panel-data" aria-selected={tab === 'data'} className={`pill-tab ${tab === 'data' ? 'active' : ''}`} onClick={() => setTab('data')}><Icon name="lock" size={13} /> Data & compliance</button>
       </div>
       {loading && !loaded ? <div className="card"><EmptyState icon="settings" title="Loading settings…" /></div> : !loaded ? null : (
         <>
           {tab === 'keys' && (
-            <section className="card">
+            <section className="card" role="tabpanel" id="panel-keys" aria-labelledby="tab-keys">
               <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
                 <div className="timeline-head">
                   <div>
                     <h2 style={{ marginBottom: 4 }}>API keys</h2>
-                    <p className="muted">Use a key as <code className="code-inline">Authorization: Bearer …</code> on the API or MCP endpoint <code className="code-inline">{window.location.origin}/mcp</code>.</p>
+                    <p className="muted">Send a key as <code className="code-inline">Authorization: Bearer …</code> to the API or the MCP endpoint <code className="code-inline">{window.location.origin}/mcp</code>.</p>
                   </div>
                   {isAdmin && <button type="button" className="btn primary" onClick={() => { setKeyError(''); setKeyOpen(true) }}><Icon name="plus" size={14} /> New API key</button>}
                 </div>
@@ -200,7 +208,7 @@ export function SettingsPage() {
                         return (
                           <tr key={k.id}>
                             <td><span className="cell-strong">{k.name}</span></td>
-                            <td><span className="mono">{k.prefix ?? k.prefix}…</span></td>
+                            <td><span className="mono">{k.prefix}…</span></td>
                             <td>{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
                             <td>{k.expiresAt ? formatDateTime(k.expiresAt) : 'Never'}</td>
                             <td>{k.lastUsedAt ? relativeTime(k.lastUsedAt) : 'Never'}</td>
@@ -217,19 +225,19 @@ export function SettingsPage() {
           )}
 
           {tab === 'apps' && (
-            <section className="card">
+            <section className="card" role="tabpanel" id="panel-apps" aria-labelledby="tab-apps">
               <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
                 <h2 style={{ marginBottom: 4 }}>Connected apps</h2>
                 <p className="muted">Apps authorized through OAuth to use the MCP endpoint on your behalf.</p>
               </div>
-              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another MCP client through the OAuth consent flow and it will show up here." /> : (
+              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another MCP client. Authorized apps show up here and can be disconnected at any time." /> : (
                 <div className="sandbox-list">
                   {grants.map((g) => (
                     <div className="sandbox-row" key={g.clientId}>
                       <div className="sandbox-card-icon"><Icon name="spark" size={15} /></div>
                       <div className="sandbox-main">
                         <div className="sandbox-head"><span className="sandbox-name">{g.clientName}</span><span className="muted small">connected {relativeTime(g.createdAt)}</span></div>
-                        <div className="chip-row">{g.scopes.map((scope) => <span className="sandbox-pill" key={scope}>{scope}</span>)}</div>
+                        <div className="chip-row">{g.scopes.map((scope) => <span className="sandbox-pill" key={scope}>{scopeLabels[scope] ?? scope}</span>)}</div>
                       </div>
                       <button type="button" className="btn sm danger" disabled={busy === g.clientId} onClick={() => void disconnectApp(g)}>{busy === g.clientId ? 'Disconnecting…' : 'Disconnect'}</button>
                     </div>
@@ -240,7 +248,7 @@ export function SettingsPage() {
           )}
 
           {tab === 'members' && (
-            <section className="card">
+            <section className="card" role="tabpanel" id="panel-members" aria-labelledby="tab-members">
               <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
                 <h2 style={{ marginBottom: 4 }}>Members</h2>
                 <p className="muted">Invite people and change roles from the workspace menu. Changes apply on their next request.</p>
@@ -266,7 +274,7 @@ export function SettingsPage() {
           )}
 
           {tab === 'data' && (
-            <>
+            <div role="tabpanel" id="panel-data" aria-labelledby="tab-data">
               {isAdmin && (
                 <section className="card pad">
                   <h2>Data & compliance</h2>
@@ -282,7 +290,7 @@ export function SettingsPage() {
                 </section>
               )}
               {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only owners and admins can manage workspace data" /></div>}
-            </>
+            </div>
           )}
         </>
       )}

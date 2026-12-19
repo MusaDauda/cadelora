@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type AuditEntry } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
+import { EmptyState, Icon, formatDateTime, relativeTime, shortId } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function AuditPage() {
@@ -54,40 +55,42 @@ export function AuditPage() {
   return (
     <>
       <PageHeader title="Audit log" subtitle="Who changed what, and when.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh audit log" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      {!isAdmin ? <div className="card"><div className="empty">Only workspace owners and admins can view the audit log.</div></div> : (
+      {!isAdmin ? <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view the audit log" /></div> : (
         <>
-          <form className="card pad form-card" onSubmit={submit}>
-            <div className="form-grid">
-              <label className="field"><span>Action</span>
-                <input className="input" value={action} onChange={(e) => setAction(e.target.value)} placeholder="queue.paused" />
-              </label>
-              <label className="field"><span>Actor ID</span>
-                <input className="input" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="user_..." />
-              </label>
-              <div className="form-actions"><button className="btn primary">Filter</button></div>
+          <form className="filter-bar" onSubmit={submit}>
+            <div className="search-wrap">
+              <Icon name="search" size={14} />
+              <input className="input" value={action} onChange={(e) => setAction(e.target.value)} placeholder="Filter by action, e.g. queue.paused" aria-label="Filter by action" />
             </div>
+            <div className="search-wrap">
+              <Icon name="search" size={14} />
+              <input className="input" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="Filter by actor ID" aria-label="Filter by actor" />
+            </div>
+            <button type="submit" className="btn">Filter</button>
           </form>
           <div className="card">
             {loading && !loaded ? <div className="empty">Loading audit log…</div>
-              : entries.length === 0 ? (error ? null : <div className="empty">No matching audit entries.</div>)
+              : entries.length === 0 ? (error ? null : <EmptyState icon="audit" title="No matching audit entries" description="Try clearing the action or actor filter." />)
               : (
-                <table>
-                  <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
-                  <tbody>
-                    {entries.map((e) => (
-                      <tr key={e.id}>
-                        <td>{new Date(e.createdAt).toLocaleString()}</td>
-                        <td><div>{e.actorId || 'system'}</div><div className="muted small">{e.actorType}</div></td>
-                        <td><span className="chip ready">{e.action}</span></td>
-                        <td className="mono">{e.targetType ? `${e.targetType} ${e.targetId?.slice(0, 8) || ''}` : '—'}</td>
-                        <td className="muted small">{e.metadata && Object.keys(e.metadata as object).length > 0 ? JSON.stringify(e.metadata) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+                    <tbody>
+                      {entries.map((e) => (
+                        <tr key={e.id}>
+                          <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
+                          <td><div className="cell-strong">{e.actorId || 'system'}</div><div className="cell-sub">{e.actorType}</div></td>
+                          <td><span className="chip neutral">{e.action}</span></td>
+                          <td className="mono">{e.targetType ? `${e.targetType} ${shortId(e.targetId)}` : '—'}</td>
+                          <td className="muted small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.metadata && Object.keys(e.metadata as object).length > 0 ? JSON.stringify(e.metadata) : undefined}>{e.metadata && Object.keys(e.metadata as object).length > 0 ? JSON.stringify(e.metadata) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
           </div>
         </>

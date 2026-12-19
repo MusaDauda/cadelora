@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary, type Schedule } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { EmptyState, Icon, formatDateTime, relativeTime } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function SchedulesPage() {
@@ -91,7 +92,7 @@ export function SchedulesPage() {
   return (
     <>
       <PageHeader title="Schedules" subtitle="Recurring runs evaluated in the schedule's timezone.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh schedules" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
@@ -119,24 +120,26 @@ export function SchedulesPage() {
       </form>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading schedules…</div>
-          : schedules.length === 0 ? (error ? null : <div className="empty">No schedules yet.</div>)
+          : schedules.length === 0 ? (error ? null : <EmptyState icon="schedules" title="No schedules yet" description="Create a schedule above to run a task on a recurring cron." />)
           : (
-            <table>
-              <thead><tr><th>Name</th><th>Task</th><th>Queue</th><th>Cron</th><th>Next run</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {schedules.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.name}</td>
-                    <td>{s.task}</td>
-                    <td>{queues.find((q) => q.id === s.queueId)?.name || s.queueId.slice(0, 8)}</td>
-                    <td className="mono">{s.cron} <span className="muted">{s.timezone}</span></td>
-                    <td>{s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</td>
-                    <td>{s.enabled ? <span className="chip succeeded">active</span> : <span className="chip retry">paused</span>}</td>
-                    <td>{canOperate && <button className="btn" disabled={busy === s.id} aria-busy={busy === s.id} onClick={() => void toggle(s)}>{busy === s.id ? 'Saving…' : s.enabled ? 'Pause' : 'Resume'}</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>Task</th><th>Queue</th><th>Cron</th><th>Next run</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {schedules.map((s) => (
+                    <tr key={s.id}>
+                      <td><span className="cell-strong">{s.name}</span></td>
+                      <td>{s.task}</td>
+                      <td>{queues.find((q) => q.id === s.queueId)?.name || s.queueId.slice(0, 8)}</td>
+                      <td className="mono">{s.cron} <span className="muted">{s.timezone}</span></td>
+                      <td title={s.nextRunAt ? formatDateTime(s.nextRunAt) : undefined}>{s.nextRunAt ? relativeTime(s.nextRunAt) : '—'}</td>
+                      <td><StatusChip status={s.enabled ? 'active' : 'paused'} /></td>
+                      <td><div className="cell-actions">{canOperate && <button type="button" className="btn sm" disabled={busy === s.id} onClick={() => void toggle(s)}>{busy === s.id ? 'Saving…' : s.enabled ? 'Pause' : 'Resume'}</button>}</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
       </div>
     </>

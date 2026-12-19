@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type NotificationDelivery, type NotificationEndpoint } from '../../lib/api'
-import { PageHeader } from '../../components/Shell'
+import { PageHeader, StatusChip } from '../../components/Shell'
+import { CopyButton, EmptyState, Icon, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 const eventOptions = [
@@ -13,6 +14,8 @@ const eventOptions = [
 export function NotificationsPage() {
   const { getToken } = useAuth()
   const { isAdmin } = useRole()
+  const confirm = useConfirm()
+  const toast = useToast()
   const [endpoints, setEndpoints] = useState<NotificationEndpoint[]>([])
   const [deliveries, setDeliveries] = useState<NotificationDelivery[]>([])
   const [loading, setLoading] = useState(true)
@@ -79,14 +82,22 @@ export function NotificationsPage() {
   }
 
   async function remove(ep: NotificationEndpoint) {
+    const ok = await confirm({
+      title: `Delete ${ep.name}?`,
+      description: 'Future notifications stop for this endpoint. Delivery history stays in the log.',
+      confirmLabel: 'Delete endpoint',
+      tone: 'danger',
+    })
+    if (!ok) return
     setBusy(ep.id)
     setError('')
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/notifications/endpoints/${ep.id}`, token, { method: 'DELETE' })
+      toast('Endpoint deleted')
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete endpoint.')
+      setError(e instanceof Error ? e.message : "Couldn't delete endpoint.")
     } finally {
       setBusy('')
     }
@@ -104,16 +115,16 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader title="Notifications" subtitle="Send webhook or email alerts when runs finish or need a decision.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh notifications" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      {!isAdmin && <div className="card"><div className="empty">Only workspace owners and admins can view notification settings.</div></div>}
+      {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view notification settings" /></div>}
       {secret && (
         <div className="callout success">
           <b>Copy your webhook signing secret now.</b> It is shown only once.
           <div className="key-reveal">
             <code className="code">{secret}</code>
-            <button className="btn" onClick={() => void copySecret()}>{copied ? 'Copied' : 'Copy'}</button>
+            <CopyButton value={secret} label="Copy signing secret" className="btn sm" />
           </div>
         </div>
       )}
@@ -148,40 +159,50 @@ export function NotificationsPage() {
       {isAdmin && <>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading notifications…</div>
-          : endpoints.length === 0 ? (error ? null : <div className="empty">No notification endpoints yet.</div>)
+          : endpoints.length === 0 ? (error ? null : <EmptyState icon="notifications" title="No notification endpoints yet" description="Add a webhook or email address to get alerts when runs finish or need a decision." />)
           : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Events</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {endpoints.map((ep) => (
+                    <tr key={ep.id}>
+                      <td><span className="cell-strong">{ep.name}</span></td>
+                      <td><span className="chip neutral">{ep.kind}</span></td>
+                      <td className="mono">{ep.target}</td>
+                      <td>{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
+                      <td><div className="cell-actions">{isAdmin && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+      </div>
+      <div className="card">
+        <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 8 }}>
+          <h2 style={{ marginBottom: 2 }}>Delivery log</h2>
+          <p className="muted">Recent notification attempts and their outcome.</p>
+        </div>
+        {loading && !loaded ? <div className="empty">Loading deliveries…</div> : deliveries.length === 0 ? <EmptyState icon="notifications" title="No deliveries yet" description="Alerts appear here after a matching run event fires." /> : (
+          <div className="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Events</th><th></th></tr></thead>
+              <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th></tr></thead>
               <tbody>
-                {endpoints.map((ep) => (
-                  <tr key={ep.id}>
-                    <td>{ep.name}</td>
-                    <td><span className="chip ready">{ep.kind}</span></td>
-                    <td className="mono">{ep.target}</td>
-                    <td>{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
-                    <td>{isAdmin && <button className="btn" disabled={busy === ep.id} aria-busy={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}</td>
+                {deliveries.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.eventType.replaceAll('.', ' ')}</td>
+                    <td>{d.endpointName}</td>
+                    <td><StatusChip status={d.status} /></td>
+                    <td className="mono">{d.attempts}</td>
+                    <td className="muted">{d.lastError || '—'}</td>
+                    <td title={formatDateTime(d.createdAt)}>{relativeTime(d.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
-      </div>
-      <div className="card">
-        <table>
-          <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th></tr></thead>
-          <tbody>
-            {loading && !loaded ? <tr><td colSpan={6}><div className="empty">Loading deliveries…</div></td></tr> : deliveries.length === 0 ? <tr><td colSpan={6}><div className="empty">No deliveries yet.</div></td></tr> : deliveries.map((d) => (
-              <tr key={d.id}>
-                <td>{d.eventType.replaceAll('.', ' ')}</td>
-                <td>{d.endpointName}</td>
-                <td>{d.status === 'delivered' ? <span className="chip succeeded">delivered</span> : d.status === 'dead' ? <span className="chip failed">dead</span> : d.status === 'failed' ? <span className="chip retry">failed</span> : <span className="chip running">{d.status}</span>}</td>
-                <td>{d.attempts}</td>
-                <td className="muted">{d.lastError || '—'}</td>
-                <td>{new Date(d.createdAt).toLocaleString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          </div>
+        )}
       </div>
       </>}
     </>

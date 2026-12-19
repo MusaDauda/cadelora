@@ -6,6 +6,8 @@ import { EmptyState, Icon, formatDateTime, formatUsd, relativeTime, shortId, use
 import { useRole } from '../../lib/role'
 
 function minutes(seconds: number) { return Math.round(seconds / 60) }
+function capLabel(mode: string) { return mode === 'hard_cap' ? 'Stops at limit' : mode === 'soft_cap' ? 'Billed overage' : mode.replaceAll('_', ' ') }
+function reasonLabel(reason: string) { return reason.replaceAll('_', ' ') }
 
 export function UsageBillingPage() {
   const { getToken } = useAuth()
@@ -111,7 +113,7 @@ export function UsageBillingPage() {
               <span className="stat-icon"><Icon name="layers" size={15} /></span>
               <div className="label">Plan</div>
               <div className="value" style={{ textTransform: 'capitalize' }}>{summary.plan}</div>
-              <div className="muted">{summary.state.replaceAll('_', ' ')} · {summary.capMode.replaceAll('_', ' ')}</div>
+              <div className="muted">{summary.state.replaceAll('_', ' ')} · {capLabel(summary.capMode)}</div>
             </div>
             <div className="stat">
               <span className="stat-icon"><Icon name="clock" size={15} /></span>
@@ -164,7 +166,7 @@ export function UsageBillingPage() {
               <h2>Allowance details</h2>
               <dl className="kv">
                 <dt>Plan</dt><dd style={{ textTransform: 'capitalize' }}>{summary.plan}</dd>
-                <dt>Cap mode</dt><dd>{summary.capMode.replaceAll('_', ' ')}</dd>
+                <dt>Over limit</dt><dd>{capLabel(summary.capMode)}</dd>
                 <dt>Included</dt><dd>{minutes(summary.includedSeconds)} min</dd>
                 <dt>Used</dt><dd>{minutes(summary.usedSeconds)} min</dd>
                 <dt>Concurrency</dt><dd>{summary.maxConcurrency} runs at once</dd>
@@ -225,7 +227,7 @@ export function UsageBillingPage() {
                       <tr key={e.id}>
                         <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
                         <td className="mono">{e.jobId ? shortId(e.jobId) : e.sandboxId ? `sandbox ${shortId(e.sandboxId, 6)}` : '—'}</td>
-                        <td><span className="chip neutral">{e.reason.replaceAll('_', ' ')}</span></td>
+                        <td><span className="chip neutral">{reasonLabel(e.reason)}</span></td>
                         <td className="mono">{e.metricCode === 'sandbox_vcpu_seconds' ? `${Math.round(e.seconds / 60)} vCPU-min` : `${e.seconds}s`}</td>
                         <td>{e.costCents === 0 ? <span className="muted">Included</span> : formatUsd(e.costCents)}</td>
                       </tr>

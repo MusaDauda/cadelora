@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Batch, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { useConfirm, useToast } from '../../components/ui'
+import { EmptyState, Icon, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function BatchesPage() {
@@ -77,7 +77,7 @@ export function BatchesPage() {
   async function cancel(batch: Batch) {
     const ok = await confirm({
       title: `Cancel ${batch.name}?`,
-      description: 'Runs that have not started will be cancelled. Runs already in progress finish normally.',
+      description: "Runs that haven't started will be cancelled.",
       confirmLabel: 'Cancel batch',
       tone: 'danger',
     })
@@ -103,7 +103,7 @@ export function BatchesPage() {
   return (
     <>
       <PageHeader title="Batches" subtitle="Group related runs and cancel the whole batch safely.">
-        <button className="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" className="icon-btn" aria-label="Refresh batches" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="stat-grid">
@@ -131,8 +131,9 @@ export function BatchesPage() {
       </form>}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading batches…</div>
-          : batches.length === 0 ? (error ? null : <div className="empty">No batches yet.</div>)
+          : batches.length === 0 ? (error ? null : <EmptyState icon="batches" title="No batches yet" description="Create a batch above to run the same task across many payloads." />)
           : (
+            <div className="table-wrap">
             <table>
               <thead><tr><th>Name</th><th>Task</th><th>Status</th><th>Total</th><th>Ready</th><th>Running</th><th>Succeeded</th><th>Failed</th><th>Cancelled</th><th></th></tr></thead>
               <tbody>
@@ -147,11 +148,12 @@ export function BatchesPage() {
                     <td>{b.succeeded}</td>
                     <td>{b.failed + b.deadLettered}</td>
                     <td>{b.cancelled}</td>
-                    <td>{canOperate && b.status === 'running' && <button className="btn" disabled={busy === b.id} aria-busy={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</td>
+                    <td><div className="cell-actions">{canOperate && b.status === 'running' && <button type="button" className="btn sm danger" disabled={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</div></td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           )}
       </div>
     </>

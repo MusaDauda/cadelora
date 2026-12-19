@@ -17,7 +17,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       { label: 'Batches', path: '/batches', icon: 'batches' },
       { label: 'Queues', path: '/queues', icon: 'queues' },
       { label: 'Workers', path: '/workers', icon: 'workers' },
-      { label: 'Artifacts', path: '/artifacts', icon: 'artifacts' },
+      { label: 'Files', path: '/artifacts', icon: 'artifacts' },
       { label: 'Sandboxes', path: '/sandboxes', icon: 'sandboxes' },
     ],
   },
@@ -34,7 +34,7 @@ const groups: { label: string; items: NavItem[] }[] = [
 
 const pageTitles: [string, string][] = [
   ['/runs', 'Runs'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
-  ['/artifacts', 'Artifacts'], ['/sandboxes', 'Sandboxes'], ['/queues', 'Queues'], ['/workers', 'Workers'],
+  ['/artifacts', 'Files'], ['/sandboxes', 'Sandboxes'], ['/queues', 'Queues'], ['/workers', 'Workers'],
   ['/notifications', 'Notifications'], ['/usage-billing', 'Usage & billing'], ['/settings', 'Settings'],
   ['/audit', 'Audit log'],
 ]
@@ -65,6 +65,13 @@ export function Shell() {
   }, [location.pathname])
 
   useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [navOpen])
+
+  useEffect(() => {
     const params = new URLSearchParams(location.search)
     if (location.pathname === '/') setQuery(params.get('q') ?? '')
   }, [location.pathname, location.search])
@@ -88,7 +95,8 @@ export function Shell() {
 
   return (
     <div className="app">
-      <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <aside className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Sidebar">
         <div className="brand">
           <span className="brand-mark">C</span>
           <span className="brand-word">cadelora</span>
@@ -128,7 +136,7 @@ export function Shell() {
             <span>Docs</span>
             <Icon name="external" size={11} className="nav-ext" />
           </a>
-          <button type="button" className="nav-item subtle nav-button" onClick={toggle}>
+          <button type="button" className="nav-item subtle nav-button" aria-pressed={theme === 'light'} onClick={toggle}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
             <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
           </button>
@@ -137,7 +145,7 @@ export function Shell() {
       {navOpen && <div className="nav-scrim" role="presentation" onClick={() => setNavOpen(false)} />}
       <div className="main">
         <header className="topbar">
-          <button type="button" className="icon-btn mobile-menu" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+          <button type="button" className="icon-btn mobile-menu" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
             <Icon name="menu" size={16} />
           </button>
           <div className="crumb">
@@ -164,7 +172,7 @@ export function Shell() {
             <UserButton />
           </div>
         </header>
-        <main className="content"><Outlet /></main>
+        <main className="content" id="main-content"><Outlet /></main>
       </div>
     </div>
   )
