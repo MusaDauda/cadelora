@@ -74,12 +74,14 @@ export function ActionsPage() {
       </PageHeader>
       {message && <div className="callout success">{message}</div>}
       {error && <div className="callout error" role="alert">{error}</div>}
+      {actions.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Needs a check</div><div className="value">{pending}</div><div className="muted">waiting for a decision</div></div>
         <div className="stat"><div className="label">Applied</div><div className="value">{applied}</div><div className="muted">completed without replay</div></div>
         <div className="stat"><div className="label">Absent</div><div className="value">{absent}</div><div className="muted">safe to replay</div></div>
         <div className="stat"><div className="label">Total</div><div className="value">{actions.length}</div><div className="muted">in this workspace</div></div>
       </div>
+      )}
       <div className="tabs">
         <button className={`tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>All<span className="tab-count">{actions.length}</span></button>
         <button className={`tab ${tab === 'pending' ? 'active' : ''}`} onClick={() => setTab('pending')}>Pending<span className="tab-count">{pending}</span></button>
@@ -88,11 +90,21 @@ export function ActionsPage() {
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading actions…</div>
           : visible.length === 0 ? (error ? null : (
-            <EmptyState
-              icon="actions"
-              title={actions.length === 0 ? 'No actions need a check' : 'No actions match this filter'}
-              description={actions.length === 0 ? 'When a run pauses for a person, the action appears here for review.' : 'Try a different tab.'}
-            />
+            actions.length === 0 ? (
+              <EmptyState
+                hero
+                icon="actions"
+                title="Nothing needs a decision"
+                description="When a run pauses for a person, it appears here so you can confirm what happened before it retries."
+                hints={[
+                  { title: 'It happened', subtitle: 'Finish the run without retrying' },
+                  { title: "It didn't happen", subtitle: 'Queue the run for another try' },
+                  { title: 'Always audited', subtitle: 'Reason and actor recorded' },
+                ]}
+              />
+            ) : (
+              <EmptyState icon="actions" title="No actions match this filter" description="Try a different tab." />
+            )
           ))
           : (
             <div className="table-wrap">

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxFile, type SandboxPort, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Menu, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForImage } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -336,12 +336,13 @@ export function SandboxesPage() {
         )}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="stat-grid">
-        <div className="stat"><span className="stat-icon"><Icon name="sandboxes" size={15} /></span><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="billing" size={15} /></span><div className="label">Estimated compute</div><div className="value">${hourlyText(hourly)}/hr</div><div className="muted">while powered on</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="box" size={15} /></span><div className="label">Default size</div><div className="value">1 vCPU</div><div className="muted">1 GiB memory</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="lock" size={15} /></span><div className="label">Limits</div><div className="value">3 active</div><div className="muted">up to 4 vCPU · 8 GiB each</div></div>
-      </div>
+      {sandboxes.length > 0 && (
+        <div className="stat-grid cols-3">
+          <div className="stat"><span className="stat-icon"><Icon name="sandboxes" size={15} /></span><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
+          <div className="stat"><span className="stat-icon"><Icon name="billing" size={15} /></span><div className="label">Estimated compute</div><div className="value">${hourlyText(hourly)}/hr</div><div className="muted">while powered on</div></div>
+          <div className="stat"><span className="stat-icon"><Icon name="lock" size={15} /></span><div className="label">Limits</div><div className="value">3 active</div><div className="muted">up to 4 vCPU · 8 GiB each</div></div>
+        </div>
+      )}
       {!configured ? (
         <div className="card"><EmptyState icon="sandboxes" title="Sandboxes are not configured" description="Ask a workspace admin to configure a sandbox provider for this deployment." /></div>
       ) : loading && !loaded ? (
@@ -349,10 +350,16 @@ export function SandboxesPage() {
       ) : sandboxes.length === 0 ? (
         <div className="card">
           <EmptyState
+            hero
             icon="sandboxes"
-            title="No sandboxes yet"
-            description="Create a sandbox to run commands, upload files, expose a port for a preview URL, and pause it when you're done."
+            title="Run code without managing a server"
+            description="Start an isolated Linux machine, run commands, upload files and share a live preview URL. Pause it when you're done and resume from the same files."
             action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New sandbox</button> : undefined}
+            hints={[
+              { title: 'Any OCI image', subtitle: 'Node, Python, Debian, Ubuntu' },
+              { title: 'Files & ports', subtitle: 'Upload files, share previews' },
+              { title: '1–4 vCPU', subtitle: 'Up to 8 GiB memory each' },
+            ]}
           />
         </div>
       ) : (
@@ -372,10 +379,8 @@ export function SandboxesPage() {
                     </div>
                     <div className="sandbox-meta">
                       <span className="sandbox-pill brand-pill"><BrandIcon name={brandForImage(sb.baseImage)} size={12} /> {sb.baseImage}</span>
-                      <span className="sandbox-pill">{sb.vcpuCount} vCPU</span>
-                      <span className="sandbox-pill">{sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span>
-                      <span className="sandbox-pill">{sb.region}</span>
-                      <span className="sandbox-usage">{formatUsd(Math.round(sb.estimatedHourlyUsd * 100))}/hr</span>
+                      <span className="sandbox-pill">{sb.vcpuCount} vCPU · {sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span>
+                      <span className="sandbox-usage" title={`${sb.region} · ${formatUsd(Math.round(sb.estimatedHourlyUsd * 100))}/hr while running`}>{formatUsd(Math.round(sb.estimatedHourlyUsd * 100))}/hr</span>
                     </div>
                     {usage[sb.id] && (
                       <div className="sandbox-usage">
@@ -386,14 +391,16 @@ export function SandboxesPage() {
                   <div className="sandbox-actions">
                     {sb.status === 'running' && (
                       <button type="button" className={`btn sm ${isOpen ? '' : 'primary'}`} onClick={() => { setOpenId(isOpen ? '' : sb.id); setTab('terminal') }}>
-                        <Icon name="terminal" size={12} /> {isOpen ? 'Close workspace' : 'Open workspace'}
+                        <Icon name="terminal" size={12} /> {isOpen ? 'Close' : 'Open'}
                       </button>
                     )}
                     {sb.status === 'running' && <button type="button" className="btn sm" disabled={busy === sb.id + 'pause'} onClick={() => void act(sb, 'pause')}><Icon name="pause" size={12} /> Pause</button>}
                     {(sb.status === 'paused' || sb.status === 'stopped') && <button type="button" className="btn sm" disabled={busy === sb.id + 'resume'} onClick={() => void act(sb, 'resume')}><Icon name="play" size={12} /> Resume</button>}
-                    {(sb.status === 'running' || sb.status === 'paused') && <button type="button" className="btn sm" disabled={busy === sb.id + 'stop'} onClick={() => void act(sb, 'stop')}><Icon name="stop" size={12} /> Stop</button>}
-                    <button type="button" className="btn sm" disabled={busy === sb.id + 'usage'} onClick={() => void showUsage(sb.id)}><Icon name="activity" size={12} /> Usage</button>
-                    {isOperator && <button type="button" className="btn sm danger" disabled={busy === sb.id + 'delete'} onClick={() => void remove(sb)}><Icon name="trash" size={12} /> Delete</button>}
+                    <Menu items={[
+                      ...(sb.status === 'running' || sb.status === 'paused' ? [{ label: 'Stop', icon: 'stop' as const, onClick: () => void act(sb, 'stop'), disabled: busy === sb.id + 'stop' }] : []),
+                      { label: 'Usage', icon: 'activity', onClick: () => void showUsage(sb.id) },
+                      ...(isOperator ? [{ label: 'Delete sandbox', icon: 'trash' as const, danger: true, onClick: () => void remove(sb), disabled: busy === sb.id + 'delete' }] : []),
+                    ]} />
                   </div>
                 </div>
                 {isOpen && sb.status === 'running' && (

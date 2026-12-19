@@ -34,15 +34,17 @@ export function WorkersPage() {
         <button type="button" className="icon-btn" aria-label="Refresh workers" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      {workers.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><span className="stat-icon"><Icon name="workers" size={15} /></span><div className="label">Workers</div><div className="value">{workers.length}</div><div className="muted">{workers.filter((w) => w.status === 'active').length} active</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="activity" size={15} /></span><div className="label">Active runs</div><div className="value">{workers.reduce((n, w) => n + w.activeLeases, 0)}</div><div className="muted">across all workers</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="runs" size={15} /></span><div className="label">Running now</div><div className="value">{workers.reduce((n, w) => n + w.running, 0)}</div><div className="muted">attempts in flight</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="check" size={15} /></span><div className="label">Attempts</div><div className="value">{workers.reduce((n, w) => n + w.totalAttempts, 0)}</div><div className="muted">{workers.reduce((n, w) => n + w.succeeded, 0)} succeeded</div></div>
       </div>
+      )}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading workers…</div>
-          : workers.length === 0 ? (error ? null : <EmptyState icon="workers" title="No workers yet" description="Start a worker to claim work from your queues. It appears here after its first run." />)
+          : workers.length === 0 ? (error ? null : <EmptyState hero icon="workers" title="No workers yet" description="Workers claim runs from your queues and report heartbeats here. Start a worker with WORKER_API_TOKEN to see it appear after its first run." hints={[{ title: 'All queues', subtitle: 'One worker serves every queue' }, { title: 'Fenced leases', subtitle: 'Stale workers cannot finish work' }, { title: 'Attempt history', subtitle: 'Success and failure counts' }]} />)
           : (
             <div className="table-wrap">
               <table>

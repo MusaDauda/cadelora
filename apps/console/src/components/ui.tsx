@@ -443,13 +443,30 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
   )
 }
 
-export function EmptyState({ icon = 'box', title, description, action }: { icon?: IconName; title: string; description?: string; action?: ReactNode }) {
+export function EmptyState({ icon = 'box', title, description, action, hero = false, hints }: {
+  icon?: IconName
+  title: string
+  description?: string
+  action?: ReactNode
+  hero?: boolean
+  hints?: { title: string; subtitle: string }[]
+}) {
   return (
-    <div className="empty-state">
-      <div className="empty-icon"><Icon name={icon} size={20} /></div>
+    <div className={`empty-state ${hero ? 'hero' : ''}`}>
+      <div className="empty-icon"><Icon name={icon} size={hero ? 24 : 20} /></div>
       <div className="empty-title">{title}</div>
       {description && <p className="empty-desc">{description}</p>}
       {action && <div className="empty-action">{action}</div>}
+      {hints && hints.length > 0 && (
+        <div className="empty-hints">
+          {hints.map((h) => (
+            <div className="empty-hint" key={h.title}>
+              <b>{h.title}</b>
+              <span>{h.subtitle}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

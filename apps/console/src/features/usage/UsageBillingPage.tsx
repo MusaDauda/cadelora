@@ -23,6 +23,7 @@ export function UsageBillingPage() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [showAllEvents, setShowAllEvents] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -109,7 +110,7 @@ export function UsageBillingPage() {
       {error && <div className="callout error" role="alert">{error}</div>}
       {loading && !loaded ? <div className="card"><EmptyState icon="billing" title="Loading usage…" /></div> : loaded && summary && (
         <>
-          <div className="stat-grid">
+          <div className="stat-grid cols-3">
             <div className="stat">
               <span className="stat-icon"><Icon name="layers" size={15} /></span>
               <div className="label">Plan</div>
@@ -120,13 +121,7 @@ export function UsageBillingPage() {
               <span className="stat-icon"><Icon name="clock" size={15} /></span>
               <div className="label">Used this month</div>
               <div className="value">{minutes(summary.usedSeconds)} min</div>
-              <div className="muted">of {minutes(summary.includedSeconds)} min included</div>
-            </div>
-            <div className="stat">
-              <span className="stat-icon"><Icon name="activity" size={15} /></span>
-              <div className="label">Remaining</div>
-              <div className="value">{minutes(summary.remainingSeconds)} min</div>
-              <div className="muted">{summary.activeReservations} of {summary.maxConcurrency} slots active</div>
+              <div className="muted">of {minutes(summary.includedSeconds)} min · {minutes(summary.remainingSeconds)} left</div>
             </div>
             <div className="stat">
               <span className="stat-icon"><Icon name="billing" size={15} /></span>
@@ -136,45 +131,33 @@ export function UsageBillingPage() {
             </div>
           </div>
 
-          <div className="detail-grid" style={{ gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr)' }}>
-            <section className="card pad">
-              <div className="timeline-head" style={{ marginBottom: 10 }}>
-                <h2 style={{ margin: 0 }}>Usage this period</h2>
-                <span className="muted small">{usedPercent}% of allowance</span>
+          <section className="card pad">
+            <div className="timeline-head" style={{ marginBottom: 10 }}>
+              <h2 style={{ margin: 0 }}>Usage this period</h2>
+              <span className="muted small">{usedPercent}% of allowance</span>
+            </div>
+            <div className="progress" role="progressbar" aria-valuenow={usedPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Monthly allowance used">
+              <div className={`bar ${barTone}`} style={{ width: `${usedPercent}%` }} />
+            </div>
+            <div className="inline-meta" style={{ marginTop: 10 }}>
+              <span>{summary.activeReservations} of {summary.maxConcurrency} slots active</span>
+              <span className="dot" />
+              <span>{summary.capMode === 'hard_cap' ? 'Stops at the monthly limit' : 'Billed overage until the spend cap'}</span>
+              {summary.sandboxSeconds ? <><span className="dot" /><span>{Math.round((summary.sandboxSeconds ?? 0) / 60)} vCPU-min · {formatUsd(summary.sandboxCostCents ?? 0)} sandbox</span></> : null}
+            </div>
+            <div className="divider" />
+            <h2>Last 14 days</h2>
+            {events.length === 0 ? <EmptyState icon="activity" title="No usage yet this month" description="Completed attempts and sandbox usage will show up here." /> : (
+              <div className="usage-chart" aria-label="Worker seconds used per day">
+                {chart.days.map((d, i) => (
+                  <div className="usage-bar-col" key={d.key} title={`${d.label}: ${minutes(d.seconds)} min`}>
+                    <div className="usage-bar" style={{ height: `${Math.max(2, Math.round((d.seconds / chart.max) * 100))}%`, opacity: d.seconds === 0 ? .18 : .85 }} />
+                    {(i % 3 === 0 || i === chart.days.length - 1) && <span className="usage-bar-label">{d.label.split(' ')[0]}</span>}
+                  </div>
+                ))}
               </div>
-              <div className="progress" role="progressbar" aria-valuenow={usedPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Monthly allowance used">
-                <div className={`bar ${barTone}`} style={{ width: `${usedPercent}%` }} />
-              </div>
-              <div className="timeline-head" style={{ marginTop: 8 }}>
-                <span className="muted small">{minutes(summary.usedSeconds)} min used</span>
-                <span className="muted small">{minutes(summary.includedSeconds)} min included</span>
-              </div>
-              <div className="divider" />
-              <h2>Last 14 days</h2>
-              {events.length === 0 ? <EmptyState icon="activity" title="No usage yet this month" description="Completed attempts and sandbox usage will show up here." /> : (
-                <div className="usage-chart" aria-label="Worker seconds used per day">
-                  {chart.days.map((d, i) => (
-                    <div className="usage-bar-col" key={d.key} title={`${d.label}: ${minutes(d.seconds)} min`}>
-                      <div className="usage-bar" style={{ height: `${Math.max(2, Math.round((d.seconds / chart.max) * 100))}%`, opacity: d.seconds === 0 ? .18 : .85 }} />
-                      {(i % 3 === 0 || i === chart.days.length - 1) && <span className="usage-bar-label">{d.label.split(' ')[0]}</span>}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="card pad">
-              <h2>Allowance details</h2>
-              <dl className="kv">
-                <dt>Plan</dt><dd style={{ textTransform: 'capitalize' }}>{summary.plan}</dd>
-                <dt>Over limit</dt><dd>{capLabel(summary.capMode)}</dd>
-                <dt>Included</dt><dd>{minutes(summary.includedSeconds)} min</dd>
-                <dt>Used</dt><dd>{minutes(summary.usedSeconds)} min</dd>
-                <dt>Concurrency</dt><dd>{summary.maxConcurrency} runs at once</dd>
-                <dt>Sandbox usage</dt><dd>{summary.sandboxSeconds ? `${Math.round((summary.sandboxSeconds ?? 0) / 60)} vCPU-min · ${formatUsd(summary.sandboxCostCents ?? 0)}` : 'None yet'}</dd>
-              </dl>
-            </section>
-          </div>
+            )}
+          </section>
 
           <section className="card pad" style={{ marginTop: 14 }}>
             <div className="timeline-head" style={{ marginBottom: 10 }}>
@@ -217,15 +200,20 @@ export function UsageBillingPage() {
 
           <section className="card" style={{ marginTop: 14 }}>
             <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 10 }}>
-              <h2 style={{ marginBottom: 2 }}>Usage events</h2>
-              <p className="muted">Recent billable and free usage recorded for this workspace.</p>
+              <div className="timeline-head">
+                <div>
+                  <h2 style={{ marginBottom: 2 }}>Usage events</h2>
+                  <p className="muted">Recent billable and free usage recorded for this workspace.</p>
+                </div>
+                {events.length > 5 && <button type="button" className="btn sm" onClick={() => setShowAllEvents((v) => !v)}>{showAllEvents ? 'Show less' : `Show all ${events.length}`}</button>}
+              </div>
             </div>
             {events.length === 0 ? <EmptyState icon="activity" title="No usage events yet" /> : (
               <div className="table-wrap">
                 <table>
                   <thead><tr><th>When</th><th>Run</th><th>Reason</th><th>Amount</th><th>Cost</th></tr></thead>
                   <tbody>
-                    {events.map((e) => (
+                    {(showAllEvents ? events : events.slice(0, 5)).map((e) => (
                       <tr key={e.id}>
                         <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
                         <td className="mono">{e.jobId ? shortId(e.jobId) : e.sandboxId ? `sandbox ${shortId(e.sandboxId, 6)}` : '—'}</td>

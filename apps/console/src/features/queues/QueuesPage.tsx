@@ -102,14 +102,16 @@ export function QueuesPage() {
         {isOperator && <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New queue</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      {queues.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Queues</div><div className="value">{queues.length}</div><div className="muted">{active} active · {queues.length - active} paused</div></div>
         <div className="stat"><div className="label">Runs waiting</div><div className="value">{waiting}</div><div className="muted">across all queues</div></div>
         <div className="stat"><div className="label">Running now</div><div className="value">{running}</div><div className="muted">across all queues</div></div>
         <div className="stat"><div className="label">Needs a check</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div><div className="muted">pending actions</div></div>
       </div>
+      )}
       {loading && !loaded ? <div className="card"><EmptyState icon="queues" title="Loading queues…" /></div>
-        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState icon="queues" title="No queues yet" description="Create a queue to group work and control when it runs." action={isOperator ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New queue</button> : undefined} /></div>)
+        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState hero icon="queues" title="Group work into queues" description="Queues let you pause intake, watch waiting and running work, and tune capacity independently." action={isOperator ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New queue</button> : undefined} hints={[{ title: 'Pause intake', subtitle: 'In-flight runs finish' }, { title: 'Live counts', subtitle: 'Waiting, running, failed' }, { title: 'Independent', subtitle: 'One queue per workflow' }]} /></div>)
         : (
           <div className="queue-grid">
             {queues.map((q) => (

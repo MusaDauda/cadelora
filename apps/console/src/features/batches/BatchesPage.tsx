@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Batch, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, Icon, Modal, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function BatchesPage() {
@@ -22,6 +22,7 @@ export function BatchesPage() {
   const [name, setName] = useState('')
   const [task, setTask] = useState('echo')
   const [payloads, setPayloads] = useState('[{"item":1},{"item":2}]')
+  const [createOpen, setCreateOpen] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -69,6 +70,8 @@ export function BatchesPage() {
         body: JSON.stringify({ queueId, name, task, payloads: parsed }),
       })
       setName('')
+      setCreateOpen(false)
+      toast('Batch created')
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create batch.')
@@ -107,38 +110,33 @@ export function BatchesPage() {
     <>
       <PageHeader title="Batches" subtitle="Group related runs and cancel the whole batch safely.">
         <button type="button" className="icon-btn" aria-label="Refresh batches" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
+        {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New batch</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      {batches.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Running</div><div className="value">{running}</div><div className="muted">batches in progress</div></div>
         <div className="stat"><div className="label">Completed</div><div className="value">{completed}</div><div className="muted">all members succeeded</div></div>
         <div className="stat"><div className="label">With failures</div><div className="value">{failed}</div><div className="muted">finished with failed runs</div></div>
         <div className="stat"><div className="label">Total batches</div><div className="value">{batches.length}</div><div className="muted">in this workspace</div></div>
       </div>
-      {canOperate && <form className="card pad form-card" onSubmit={(e) => void create(e)}>
-        <h2>New batch</h2>
-        <div className="form-grid">
-          <label className="field"><span>Queue</span>
-            <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
-              {queues.length === 0 && <option value="">No queues yet</option>}
-              {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Import November invoices" required /></label>
-          <label className="field"><span>Task</span>
-            <select className="input" value={task} onChange={(e) => setTask(e.target.value)}>
-              {tasks.filter((t) => t.enabled).map((t) => <option key={t.name} value={t.name}>{t.name}{t.builtin ? '' : ' (HTTP)'}</option>)}
-            </select>
-          </label>
-          <label className="field field-wide"><span>Payloads (JSON array of objects, one run per item)</span>
-            <textarea className="input" rows={3} value={payloads} onChange={(e) => setPayloads(e.target.value)} required />
-          </label>
-        </div>
-        <div className="form-actions"><button className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create batch'}</button></div>
-      </form>}
+      )}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading batches…</div>
-          : batches.length === 0 ? (error ? null : <EmptyState icon="batches" title="No batches yet" description="Create a batch above to run the same task across many payloads." />)
+          : batches.length === 0 ? (error ? null : (
+            <EmptyState
+              hero
+              icon="batches"
+              title="Run one task across many payloads"
+              description="Admit a batch to process a list of items together. Track progress and cancel everything that hasn't started in one click."
+              action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New batch</button> : undefined}
+              hints={[
+                { title: 'Up to 1,000 runs', subtitle: 'One payload per run' },
+                { title: 'Shared progress', subtitle: 'Live success and failure counts' },
+                { title: 'Safe cancel', subtitle: 'Stops runs before they start' },
+              ]}
+            />
+          ))
           : (
             <div className="table-wrap">
             <table>
@@ -163,6 +161,38 @@ export function BatchesPage() {
             </div>
           )}
       </div>
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New batch"
+        description="Run one task across many payloads. Each item becomes its own run."
+        width={520}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
+            <button type="submit" form="batch-form" className="btn primary" disabled={creating || !queueId}>{creating ? 'Creating…' : 'Create batch'}</button>
+          </>
+        )}
+      >
+        <form id="batch-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void create(e)}>
+          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <label className="field"><span>Queue</span>
+              <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
+                {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Task</span>
+              <select className="input" value={task} onChange={(e) => setTask(e.target.value)}>
+                {tasks.filter((t) => t.enabled).map((t) => <option key={t.name} value={t.name}>{t.name}{t.builtin ? '' : ' (HTTP)'}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Import November invoices" required autoFocus /></label>
+          <label className="field"><span>Payloads (JSON array of objects, one run per item)</span>
+            <textarea className="input mono" rows={5} value={payloads} onChange={(e) => setPayloads(e.target.value)} required />
+          </label>
+        </form>
+      </Modal>
     </>
   )
 }

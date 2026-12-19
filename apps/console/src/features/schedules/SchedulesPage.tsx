@@ -187,20 +187,28 @@ export function SchedulesPage() {
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New schedule</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
+      {schedules.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><span className="stat-icon"><Icon name="schedules" size={15} /></span><div className="label">Active</div><div className="value">{active}</div><div className="muted">firing on schedule</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="pause" size={15} /></span><div className="label">Paused</div><div className="value">{paused}</div><div className="muted">not firing</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="layers" size={15} /></span><div className="label">Total schedules</div><div className="value">{schedules.length}</div><div className="muted">in this workspace</div></div>
         <div className="stat"><span className="stat-icon"><Icon name="clock" size={15} /></span><div className="label">Next run</div><div className="value">{nextSchedule?.nextRunAt ? relativeTime(nextSchedule.nextRunAt) : '—'}</div><div className="muted">{nextSchedule?.name || 'nothing scheduled'}</div></div>
       </div>
+      )}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading schedules…</div>
           : schedules.length === 0 ? (error ? null : (
             <EmptyState
+              hero
               icon="schedules"
-              title="No schedules yet"
-              description="Run a task on a cron in any timezone. You can preview the next run times and test-run a schedule at any time."
+              title="Run tasks on a schedule"
+              description="Pick a task, queue and cron expression in any timezone. Preview the next run times and test-run a schedule before it goes live."
               action={canOperate ? <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New schedule</button> : undefined}
+              hints={[
+                { title: 'Any timezone', subtitle: 'DST-aware cron' },
+                { title: 'Next runs preview', subtitle: 'See five upcoming times' },
+                { title: 'Run now', subtitle: 'Test before it fires' },
+              ]}
             />
           ))
           : (

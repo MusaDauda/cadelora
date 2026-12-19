@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -162,12 +162,13 @@ export function RunsPage() {
           </button>
         )}
       </PageHeader>
-      <div className="stat-grid">
+      {counts.total > 0 && (
+      <div className="stat-grid cols-3">
         <div className="stat">
           <span className="stat-icon"><Icon name="activity" size={15} /></span>
           <div className="label">Running now</div>
           <div className="value">{counts.running}</div>
-          <div className="muted">in progress now</div>
+          <div className="muted">in progress</div>
         </div>
         <div className="stat">
           <span className="stat-icon"><Icon name="alert" size={15} /></span>
@@ -181,13 +182,8 @@ export function RunsPage() {
           <div className="value">{counts.succeeded}</div>
           <div className="muted">of {counts.total} runs</div>
         </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="layers" size={15} /></span>
-          <div className="label">Total runs</div>
-          <div className="value">{counts.total}</div>
-          <div className="muted">in this workspace</div>
-        </div>
       </div>
+      )}
       <div className="tabs" role="tablist" aria-label="Filter runs by status" onKeyDown={handleTabKeys}>
         {tabs.map((t) => (
           <button type="button" role="tab" id={`runs-tab-${t.id}`} aria-controls="runs-panel" aria-selected={tab === t.id} key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
@@ -208,27 +204,41 @@ export function RunsPage() {
         {loading && !loaded ? <TableSkeleton rows={7} cols={6} />
           : error && !loaded ? <div className="empty error">{error}</div>
           : jobs.length === 0 ? (
-            <EmptyState
-              icon="runs"
-              title={counts.total === 0 ? 'No runs yet' : 'No runs match these filters'}
-              description={counts.total === 0 ? 'Start a run from the API, a batch, a schedule or the button above.' : 'Try a different search or status tab.'}
-              action={counts.total === 0 && canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> Run a task</button> : <button type="button" className="btn" onClick={() => { setQuery(''); setTab('all') }}>Clear filters</button>}
-            />
+            counts.total === 0 ? (
+              <EmptyState
+                hero
+                icon="runs"
+                title="Run your first task"
+                description="Start a run from the console, API, schedule or batch. Every attempt is tracked with retries, logs and a full audit trail."
+                action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> Run a task</button> : undefined}
+                hints={[
+                  { title: 'Built-in tasks', subtitle: 'echo, sleep, webhook' },
+                  { title: 'HTTP tasks', subtitle: 'Call your own API' },
+                  { title: 'Schedules', subtitle: 'Run on a cron' },
+                ]}
+              />
+            ) : (
+              <EmptyState
+                icon="runs"
+                title="No runs match these filters"
+                description="Try a different search or status tab."
+                action={<button type="button" className="btn" onClick={() => { setQuery(''); setTab('all') }}>Clear filters</button>}
+              />
+            )
           ) : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Run</th><th>Task</th><th>Queue</th><th>Status</th><th>Attempts</th><th>Created</th><th aria-label="Actions" /></tr></thead>
+                <thead><tr><th>Run</th><th>Task</th><th>Status</th><th>Attempts</th><th>Created</th><th aria-label="Actions" /></tr></thead>
                 <tbody>
                   {jobs.map((job) => (
                     <tr key={job.id} className="clickable" onClick={() => navigate(`/runs/${job.id}`)}>
                       <td>
-                        <div className="cell-main">
-                          <Link className="mono" to={`/runs/${job.id}`} onClick={(e) => e.stopPropagation()}>{shortId(job.id)}</Link>
-                          <CopyButton value={job.id} label="Copy run ID" />
-                        </div>
+                        <Link className="mono" to={`/runs/${job.id}`} onClick={(e) => e.stopPropagation()}>{shortId(job.id)}</Link>
                       </td>
-                      <td><span className="cell-main">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}<span className="cell-strong">{job.task}</span></span></td>
-                      <td>{queueMap.get(job.queueId) || shortId(job.queueId)}</td>
+                      <td>
+                        <span className="cell-main">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}<span className="cell-strong">{job.task}</span></span>
+                        <div className="cell-sub">{queueMap.get(job.queueId) || shortId(job.queueId)}</div>
+                      </td>
                       <td><StatusChip status={job.status} /></td>
                       <td><span className="mono">{job.attemptCount} / {job.maxAttempts}</span></td>
                       <td title={formatDateTime(job.createdAt)}>{relativeTime(job.createdAt)}</td>
@@ -237,6 +247,7 @@ export function RunsPage() {
                           <Menu
                             items={[
                               { label: 'View details', icon: 'eye', onClick: () => navigate(`/runs/${job.id}`) },
+                              { label: 'Copy run ID', icon: 'copy', onClick: () => { void navigator.clipboard.writeText(job.id); toast('Run ID copied') } },
                               ...(canOperate && cancellable.includes(job.status) ? [{ label: 'Cancel run', icon: 'stop' as const, danger: true, onClick: () => void cancelJob(job) }] : []),
                             ]}
                           />

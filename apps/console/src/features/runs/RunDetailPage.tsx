@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine, type ShareLink } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Modal, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
@@ -42,6 +42,7 @@ export function RunDetailPage() {
   const [shareExpiry, setShareExpiry] = useState(24)
   const [shareBusy, setShareBusy] = useState('')
   const [shareError, setShareError] = useState('')
+  const [shareOpen, setShareOpen] = useState(false)
 
   useEffect(() => {
     setAskOpen(false)
@@ -251,30 +252,21 @@ export function RunDetailPage() {
         {canOperate && ['ready', 'retry_wait', 'leased', 'held', 'scheduled'].includes(job.status) && (
           <button type="button" className="btn" disabled={cancelBusy} onClick={() => void cancelRun()}><Icon name="stop" size={13} /> {cancelBusy ? 'Cancelling…' : 'Cancel run'}</button>
         )}
+        {isOperator && <button type="button" className="btn" onClick={() => setShareOpen(true)}><Icon name="copy" size={13} /> Share</button>}
         {canOperate && <button type="button" className="btn primary" onClick={() => setAskOpen(true)}><Icon name="spark" size={14} /> Ask Cadelora</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-
-      <div className="meta-grid">
-        <div className="meta-card">
-          <div className="label">Run ID</div>
-          <div className="meta-value mono-id">
-            <span className="mono">{shortId(job.id, 12)}</span>
-            <CopyButton value={job.id} label="Copy run ID" />
-          </div>
-        </div>
-        <div className="meta-card">
-          <div className="label">Queue</div>
-          <div className="meta-value">{shortId(job.queueId)}</div>
-        </div>
-        <div className="meta-card">
-          <div className="label">Attempts</div>
-          <div className="meta-value">{job.attemptCount} of {job.maxAttempts}</div>
-        </div>
-        <div className="meta-card">
-          <div className="label">Duration</div>
-          <div className="meta-value">{lastAttempt ? formatDuration(lastAttempt.startedAt, lastAttempt.finishedAt) : '—'}</div>
-        </div>
+      <div className="meta-line">
+        <span>Run <b className="mono">{shortId(job.id, 12)}</b></span>
+        <CopyButton value={job.id} label="Copy run ID" />
+        <span className="dot" />
+        <span>Queue <b>{shortId(job.queueId)}</b></span>
+        <span className="dot" />
+        <span>Attempts <b>{job.attemptCount} of {job.maxAttempts}</b></span>
+        <span className="dot" />
+        <span>Created <b>{relativeTime(job.createdAt)}</b></span>
+        <span className="dot" />
+        <span>Duration <b>{lastAttempt ? formatDuration(lastAttempt.startedAt, lastAttempt.finishedAt) : '—'}</b></span>
       </div>
 
       <div className="detail-grid">
@@ -401,48 +393,51 @@ export function RunDetailPage() {
             </section>
           )}
 
-          {isOperator && (
-            <section className="card pad">
-              <h2>Share link</h2>
-              <p className="muted" style={{ marginBottom: 10 }}>Create a read-only status link for this run.</p>
-              {shareError && <div className="callout error" role="alert">{shareError}</div>}
-              {shareUrl && (
-                <div className="callout success">
-                  Copy this link now. It is shown once.
-                  <div className="key-reveal">
-                    <code className="code">{shareUrl}</code>
-                    <CopyButton value={shareUrl} label="Copy share link" className="btn sm" />
-                  </div>
-                </div>
-              )}
-              <div className="share-controls">
-                <label className="field"><span>Expires</span>
-                  <select className="input" value={shareExpiry} onChange={(e) => setShareExpiry(Number(e.target.value))}>
-                    <option value={1}>1 hour</option>
-                    <option value={24}>24 hours</option>
-                    <option value={168}>7 days</option>
-                  </select>
-                </label>
-                <button type="button" className="btn primary" disabled={shareBusy === 'create'} onClick={() => void createShareLink()}>{shareBusy === 'create' ? 'Creating…' : 'Create link'}</button>
-              </div>
-              {shareLinks.length > 0 && (
-                <div className="share-list">
-                  {shareLinks.map((link) => {
-                    const revoked = Boolean(link.revokedAt)
-                    const expired = new Date(link.expiresAt).getTime() < Date.now()
-                    return (
-                      <div className="share-row" key={link.id}>
-                        <div><div className="mono">{link.prefix}…</div><div className="muted small">{revoked ? 'Revoked' : expired ? 'Expired' : `Expires ${formatDateTime(link.expiresAt)}`}</div></div>
-                        {!revoked && !expired && <button type="button" className="btn sm" disabled={shareBusy === link.id} onClick={() => void revokeShareLink(link.id)}>{shareBusy === link.id ? 'Revoking…' : 'Revoke'}</button>}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
-          )}
         </aside>
       </div>
+
+      <Modal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title="Share this run"
+        description="Create a read-only status link. Anyone with the link can view this run until it expires."
+        width={460}
+      >
+        {shareError && <div className="callout error" role="alert">{shareError}</div>}
+        {shareUrl && (
+          <div className="callout success" style={{ marginBottom: 0 }}>
+            Copy this link now. It is shown once.
+            <div className="key-reveal">
+              <code className="code">{shareUrl}</code>
+              <CopyButton value={shareUrl} label="Copy share link" className="btn sm" />
+            </div>
+          </div>
+        )}
+        <div className="share-controls">
+          <label className="field"><span>Expires</span>
+            <select className="input" value={shareExpiry} onChange={(e) => setShareExpiry(Number(e.target.value))}>
+              <option value={1}>1 hour</option>
+              <option value={24}>24 hours</option>
+              <option value={168}>7 days</option>
+            </select>
+          </label>
+          <button type="button" className="btn primary" disabled={shareBusy === 'create'} onClick={() => void createShareLink()}>{shareBusy === 'create' ? 'Creating…' : 'Create link'}</button>
+        </div>
+        {shareLinks.length > 0 && (
+          <div className="share-list" style={{ marginTop: 0 }}>
+            {shareLinks.map((link) => {
+              const revoked = Boolean(link.revokedAt)
+              const expired = new Date(link.expiresAt).getTime() < Date.now()
+              return (
+                <div className="share-row" key={link.id}>
+                  <div><div className="mono">{link.prefix}…</div><div className="muted small">{revoked ? 'Revoked' : expired ? 'Expired' : `Expires ${formatDateTime(link.expiresAt)}`}</div></div>
+                  {!revoked && !expired && <button type="button" className="btn sm" disabled={shareBusy === link.id} onClick={() => void revokeShareLink(link.id)}>{shareBusy === link.id ? 'Revoking…' : 'Revoke'}</button>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Modal>
 
       {askOpen && (
         <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">

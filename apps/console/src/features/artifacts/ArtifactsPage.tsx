@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Artifact } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -29,6 +29,7 @@ export function ArtifactsPage() {
   const [uploading, setUploading] = useState(false)
   const [name, setName] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [uploadOpen, setUploadOpen] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -80,6 +81,7 @@ export function ArtifactsPage() {
       }
       setName('')
       setFile(null)
+      setUploadOpen(false)
       toast('File uploaded')
       await load()
     } catch (e) {
@@ -141,25 +143,31 @@ export function ArtifactsPage() {
     <>
       <PageHeader title="Files" subtitle="Uploaded files attached to runs, checked for integrity on upload.">
         <button type="button" className="icon-btn" aria-label="Refresh files" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
+        {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setUploadOpen(true) }}><Icon name="upload" size={14} /> Upload file</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="stat-grid">
-        <div className="stat"><div className="label">Ready</div><div className="value">{ready}</div><div className="muted">ready to download</div></div>
-        <div className="stat"><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
-        <div className="stat"><div className="label">Max size</div><div className="value">10 MiB</div><div className="muted">per file</div></div>
-        <div className="stat"><div className="label">Integrity</div><div className="value">SHA-256</div><div className="muted">checked on upload</div></div>
-      </div>
-      {canOperate && <form className="card pad form-card" onSubmit={(e) => void upload(e)}>
-        <h2>Upload a file</h2>
-        <div className="form-grid">
-          <label className="field"><span>Name (optional)</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="invoice.pdf" /></label>
-          <label className="field"><span>File (max 10 MiB)</span><input className="input" type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} required /></label>
-          <div className="form-actions"><button className="btn primary" disabled={uploading || !file}>{uploading ? 'Uploading…' : 'Upload'}</button></div>
+      {artifacts.length > 0 && (
+        <div className="stat-grid cols-2">
+          <div className="stat"><span className="stat-icon"><Icon name="artifacts" size={15} /></span><div className="label">Ready files</div><div className="value">{ready}</div><div className="muted">verified and downloadable</div></div>
+          <div className="stat"><span className="stat-icon"><Icon name="layers" size={15} /></span><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
         </div>
-      </form>}
+      )}
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading files…</div>
-          : artifacts.length === 0 ? (error ? null : <EmptyState icon="artifacts" title="No files yet" description="Upload a file up to 10 MiB to attach it to this workspace." />)
+          : artifacts.length === 0 ? (error ? null : (
+            <EmptyState
+              hero
+              icon="artifacts"
+              title="Keep files with your workspace"
+              description="Upload files up to 10 MiB to share between runs and people. Every upload is checked for integrity before it becomes ready."
+              action={canOperate ? <button type="button" className="btn primary" onClick={() => setUploadOpen(true)}><Icon name="upload" size={14} /> Upload file</button> : undefined}
+              hints={[
+                { title: '10 MiB limit', subtitle: 'Per file' },
+                { title: 'Integrity checked', subtitle: 'SHA-256 on upload' },
+                { title: 'Org scoped', subtitle: 'Downloads require sign-in' },
+              ]}
+            />
+          ))
           : (
             <div className="table-wrap">
               <table>
@@ -185,6 +193,24 @@ export function ArtifactsPage() {
             </div>
           )}
       </div>
+      <Modal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title="Upload a file"
+        description="Files are limited to 10 MiB and become available once the upload is verified."
+        width={460}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setUploadOpen(false)}>Cancel</button>
+            <button type="submit" form="upload-file-form" className="btn primary" disabled={uploading || !file}>{uploading ? 'Uploading…' : 'Upload file'}</button>
+          </>
+        )}
+      >
+        <form id="upload-file-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void upload(e)}>
+          <label className="field"><span>File (max 10 MiB)</span><input className="input" type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} required /></label>
+          <label className="field"><span>Display name (optional)</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="invoice.pdf" /></label>
+        </form>
+      </Modal>
     </>
   )
 }

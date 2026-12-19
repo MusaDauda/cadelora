@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type NotificationDelivery, type NotificationEndpoint } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -30,6 +30,7 @@ export function NotificationsPage() {
   const [events, setEvents] = useState<string[]>(['run.dead_lettered', 'action.pending'])
   const [secret, setSecret] = useState('')
   const [copied, setCopied] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
 
   async function load() {
     if (!isAdmin) {
@@ -74,6 +75,7 @@ export function NotificationsPage() {
       setCopied(false)
       setName('')
       setTarget('')
+      setCreateOpen(false)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create endpoint.')
@@ -117,6 +119,7 @@ export function NotificationsPage() {
     <>
       <PageHeader title="Notifications" subtitle="Send webhook or email alerts when runs finish or need a decision.">
         <button type="button" className="icon-btn" aria-label="Refresh notifications" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
+        {isAdmin && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New endpoint</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view notification settings" /></div>}
@@ -129,38 +132,23 @@ export function NotificationsPage() {
           </div>
         </div>
       )}
-      {isAdmin && (<>
-        <form className="card pad form-card" onSubmit={(e) => void create(e)}>
-          <h2>New endpoint</h2>
-          <div className="form-grid">
-            <label className="field"><span>Type</span>
-              <select className="input" value={kind} onChange={(e) => setKind(e.target.value as 'webhook' | 'email')}>
-                <option value="webhook">Webhook</option>
-                <option value="email">Email</option>
-              </select>
-            </label>
-            <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="On-call alerts" required /></label>
-            <label className="field"><span>{kind === 'webhook' ? 'HTTPS URL' : 'Email address'}</span>
-              <input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={kind === 'webhook' ? 'https://example.com/hooks/cadelora' : 'ops@example.com'} required />
-            </label>
-            <div className="field field-wide"><span>Events</span>
-              <div className="check-row">
-                {eventOptions.map((ev) => (
-                  <label key={ev.id} className="check-item">
-                    <input type="checkbox" checked={events.includes(ev.id)} onChange={() => toggleEvent(ev.id)} />
-                    {ev.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="form-actions"><button className="btn primary" disabled={creating || events.length === 0}>{creating ? 'Creating…' : 'Create endpoint'}</button></div>
-        </form>
-      </>)}
       {isAdmin && <>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading notifications…</div>
-          : endpoints.length === 0 ? (error ? null : <EmptyState icon="notifications" title="No notification endpoints yet" description="Add a webhook or email address to get alerts when runs finish or need a decision." />)
+          : endpoints.length === 0 ? (error ? null : (
+            <EmptyState
+              hero
+              icon="notifications"
+              title="Get notified when runs finish"
+              description="Send a webhook or email when a run succeeds, gives up after all attempts, or needs a person to check an action."
+              action={isAdmin ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New endpoint</button> : undefined}
+              hints={[
+                { title: 'Webhooks', subtitle: 'Signed with HMAC-SHA256' },
+                { title: 'Email', subtitle: 'Sent through Resend' },
+                { title: 'Retries', subtitle: 'Backoff and delivery log' },
+              ]}
+            />
+          ))
           : (
             <div className="table-wrap">
               <table>
@@ -180,7 +168,7 @@ export function NotificationsPage() {
             </div>
           )}
       </div>
-      <div className="card">
+      {endpoints.length > 0 && <div className="card">
         <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 8 }}>
           <h2 style={{ marginBottom: 2 }}>Delivery log</h2>
           <p className="muted">Recent notification attempts and their outcome.</p>
@@ -204,8 +192,46 @@ export function NotificationsPage() {
             </table>
           </div>
         )}
-      </div>
+      </div>}
       </>}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New notification endpoint"
+        description="Choose where alerts go and which events trigger them."
+        width={480}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
+            <button type="submit" form="notif-form" className="btn primary" disabled={creating || events.length === 0}>{creating ? 'Creating…' : 'Create endpoint'}</button>
+          </>
+        )}
+      >
+        <form id="notif-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void create(e)}>
+          <div className="form-grid" style={{ gridTemplateColumns: '140px 1fr' }}>
+            <label className="field"><span>Type</span>
+              <select className="input" value={kind} onChange={(e) => setKind(e.target.value as 'webhook' | 'email')}>
+                <option value="webhook">Webhook</option>
+                <option value="email">Email</option>
+              </select>
+            </label>
+            <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="On-call alerts" required autoFocus /></label>
+          </div>
+          <label className="field"><span>{kind === 'webhook' ? 'HTTPS URL' : 'Email address'}</span>
+            <input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={kind === 'webhook' ? 'https://example.com/hooks/cadelora' : 'ops@example.com'} required />
+          </label>
+          <div className="field"><span>Events</span>
+            <div className="check-row">
+              {eventOptions.map((ev) => (
+                <label key={ev.id} className="check-item">
+                  <input type="checkbox" checked={events.includes(ev.id)} onChange={() => toggleEvent(ev.id)} />
+                  {ev.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </form>
+      </Modal>
     </>
   )
 }
