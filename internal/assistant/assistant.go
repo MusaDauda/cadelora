@@ -22,6 +22,8 @@ type Store interface {
 	QueueState(ctx context.Context, queueID string) (*postgres.QueueState, error)
 	PreviewReplay(ctx context.Context, jobID string) (*postgres.ReplayPreview, error)
 	ListActionsForJob(ctx context.Context, jobID string) ([]postgres.Action, error)
+	ListArtifacts(ctx context.Context, orgID string, limit int) ([]postgres.Artifact, error)
+	GetUsage(ctx context.Context, orgID string) (*postgres.UsageState, error)
 }
 
 type Service struct {
@@ -167,6 +169,7 @@ Do not dump raw IDs, timestamps, or log lines unless the user asks for them or t
 Do not use markdown headings, tables, or fenced code blocks. Short bold phrases or inline code are okay only when they genuinely help.
 If the run succeeded and nothing is wrong, say so clearly and do not invent a problem.
 If something needs a decision or a retry, say what to do next and why. Do not suggest destructive actions without explaining the consequence.
+You can also check the run's actions, its attached files, and the workspace's usage limits when those explain what happened.
 For follow-up questions, use the conversation so far and inspect the run again when needed.`
 
 func toolDefinitions() []fireworks.Tool {
@@ -178,6 +181,9 @@ func toolDefinitions() []fireworks.Tool {
 		{Type: "function", Function: fireworks.ToolFunction{Name: "get_queue_state", Description: "Check the queue's waiting, running and failed counts plus usage limits.", Parameters: empty}},
 		{Type: "function", Function: fireworks.ToolFunction{Name: "preview_replay", Description: "Preview what replaying this run would do without changing anything.", Parameters: empty}},
 		{Type: "function", Function: fireworks.ToolFunction{Name: "suggest_fix", Description: "Get a deterministic next-step recommendation from the run's current state.", Parameters: empty}},
+		{Type: "function", Function: fireworks.ToolFunction{Name: "get_actions", Description: "See the external actions recorded for this run and their status.", Parameters: empty}},
+		{Type: "function", Function: fireworks.ToolFunction{Name: "get_artifacts", Description: "List files attached to this run.", Parameters: empty}},
+		{Type: "function", Function: fireworks.ToolFunction{Name: "get_usage", Description: "Check the workspace's plan, used seconds, spend cap, and concurrency limit.", Parameters: empty}},
 	}
 }
 
@@ -201,6 +207,26 @@ func (s *Service) runTool(ctx context.Context, job *postgres.Job, name string, a
 		return s.Store.QueueState(ctx, job.QueueID)
 	case "preview_replay":
 		return s.Store.PreviewReplay(ctx, job.ID)
+	case "get_actions":
+		actions, err := s.Store.ListActionsForJob(ctx, job.ID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"actions": actions}, nil
+	case "get_artifacts":
+		artifacts, err := s.Store.ListArtifacts(ctx, job.OrgID, 200)
+		if err != nil {
+			return nil, err
+		}
+		attached := make([]postgres.Artifact, 0, len(artifacts))
+		for _, a := range artifacts {
+			if a.JobID == job.ID {
+				attached = append(attached, a)
+			}
+		}
+		return map[string]any{"artifacts": attached}, nil
+	case "get_usage":
+		return s.Store.GetUsage(ctx, job.OrgID)
 	case "suggest_fix":
 		return s.suggestFix(ctx, job)
 	default:

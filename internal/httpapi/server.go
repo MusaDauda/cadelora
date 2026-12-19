@@ -426,7 +426,8 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid payload")
 		return
 	}
-	resp := s.mcp.Handle(r.Context(), p.OrgID, body)
+	caller := mcp.Caller{OrgID: p.OrgID, Role: p.Role, ActorType: actorTypeFor(p), ActorID: p.UserID}
+	resp := s.mcp.Handle(r.Context(), caller, body)
 	if resp == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return

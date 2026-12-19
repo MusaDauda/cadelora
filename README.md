@@ -19,7 +19,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
 - Share links give customers a read-only status page for one run with an expiry and revocation; tokens are stored hashed and the public view omits internal fields.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
-- `POST /mcp` exposes runs, queues, actions, schedules, batches, and `run_task` to MCP clients using an API key or a signed-in developer session.
+- `POST /mcp` exposes 27 tools to MCP clients using an API key or a signed-in developer session: reads (runs, queues, workers, actions, schedules, batches, artifacts, usage), operate tools (`run_task`, `create_batch`, `create_schedule`, pause/resume queue and schedule, `cancel_batch`), operator tools (`replay_run`, `resolve_action`, share links), and admin-only reads (audit log, notification endpoints and deliveries). Tool permissions mirror the REST API.
 - Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
 - The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Notifications, Usage & billing, Settings, and Audit log.
 

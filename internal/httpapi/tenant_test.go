@@ -320,14 +320,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 
 	// MCP endpoint uses the API key and exposes the core tools.
-	mcpCall := func(body string, token string) (*httptest.ResponseRecorder, map[string]any) {
+	mcpCall := func(h http.Handler, body string, token string) (*httptest.ResponseRecorder, map[string]any) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req)
 		var out map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec, out
@@ -342,7 +342,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer mcp status = %d, want 403", rec.Code)
 	}
-	rec, out := mcpCall(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`, created.APIKey.Token)
+	rec, out := mcpCall(srv, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`, created.APIKey.Token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mcp initialize status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -350,34 +350,137 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if result["protocolVersion"] != "2025-06-18" {
 		t.Fatalf("mcp initialize = %v", out)
 	}
-	rec, _ = mcpCall(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, created.APIKey.Token)
+	rec, _ = mcpCall(srv, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, created.APIKey.Token)
 	if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
 		t.Fatalf("mcp notification status = %d body=%q", rec.Code, rec.Body.String())
 	}
-	_, out = mcpCall(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, created.APIKey.Token)
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, created.APIKey.Token)
 	tools, _ := out["result"].(map[string]any)["tools"].([]any)
 	if len(tools) < 5 {
 		t.Fatalf("mcp tools = %v", out)
 	}
-	_, out = mcpCall(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo","payload":{"from":"mcp"}}}}`, created.APIKey.Token)
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo","payload":{"from":"mcp"}}}}`, created.APIKey.Token)
 	structured, _ := out["result"].(map[string]any)["structuredContent"].(map[string]any)
 	run, _ := structured["run"].(map[string]any)
 	runID, _ := run["id"].(string)
 	if runID == "" {
 		t.Fatalf("mcp run_task = %v", out)
 	}
-	_, out = mcpCall(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"`+runID+`"}}}`, created.APIKey.Token)
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"`+runID+`"}}}`, created.APIKey.Token)
 	if out["result"].(map[string]any)["isError"] == true {
 		t.Fatalf("mcp get_run error = %v", out)
 	}
-	_, out = mcpCall(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"not-a-uuid"}}}`, created.APIKey.Token)
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"not-a-uuid"}}}`, created.APIKey.Token)
 	if out["result"].(map[string]any)["isError"] != true {
 		t.Fatalf("mcp invalid get_run = %v", out)
 	}
-	_, out = mcpCall(`{"jsonrpc":"2.0","id":6,"method":"missing"}`, created.APIKey.Token)
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":6,"method":"missing"}`, created.APIKey.Token)
 	errObj, _ := out["error"].(map[string]any)
 	if errObj == nil || errObj["code"].(float64) != -32601 {
 		t.Fatalf("mcp unknown method = %v", out)
+	}
+	// Full tool set: reads work for any MCP caller.
+	toolResult := func(out map[string]any) map[string]any {
+		t.Helper()
+		res, _ := out["result"].(map[string]any)
+		return res
+	}
+	toolErrorText := func(out map[string]any) string {
+		t.Helper()
+		res := toolResult(out)
+		if res["isError"] != true {
+			t.Fatalf("expected tool error, got %v", out)
+		}
+		sc, _ := res["structuredContent"].(map[string]any)
+		msg, _ := sc["error"].(string)
+		return msg
+	}
+	for _, tool := range []string{
+		`{"name":"get_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+		`{"name":"list_workers","arguments":{}}`,
+		`{"name":"list_artifacts","arguments":{}}`,
+		`{"name":"get_usage","arguments":{}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":`+tool+`}`, created.APIKey.Token)
+		if toolResult(out)["isError"] == true {
+			t.Fatalf("mcp read tool %s failed: %v", tool, out)
+		}
+	}
+	// Operate tools work for API keys, matching the REST surface.
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"create_batch","arguments":{"queue_id":"`+queueA+`","name":"mcp batch","task":"echo","payloads":[{"n":1},{"n":2}]}}}`, created.APIKey.Token)
+	sc, _ := toolResult(out)["structuredContent"].(map[string]any)
+	batch, _ := sc["batch"].(map[string]any)
+	batchID, _ := batch["id"].(string)
+	if batchID == "" || batch["total"].(float64) != 2 {
+		t.Fatalf("mcp create_batch = %v", out)
+	}
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_batch","arguments":{"batch_id":"`+batchID+`"}}}`, created.APIKey.Token)
+	if toolResult(out)["isError"] == true {
+		t.Fatalf("mcp get_batch failed: %v", out)
+	}
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"create_schedule","arguments":{"queue_id":"`+queueA+`","name":"mcp sched","task":"echo","cron":"5 0 * * *"}}}`, created.APIKey.Token)
+	sc, _ = toolResult(out)["structuredContent"].(map[string]any)
+	schedule, _ := sc["schedule"].(map[string]any)
+	scheduleID, _ := schedule["id"].(string)
+	if scheduleID == "" {
+		t.Fatalf("mcp create_schedule = %v", out)
+	}
+	for _, call := range []string{
+		`{"name":"pause_schedule","arguments":{"schedule_id":"` + scheduleID + `"}}`,
+		`{"name":"resume_schedule","arguments":{"schedule_id":"` + scheduleID + `"}}`,
+		`{"name":"pause_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+		`{"name":"resume_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+		`{"name":"cancel_batch","arguments":{"batch_id":"` + batchID + `"}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
+		if toolResult(out)["isError"] == true {
+			t.Fatalf("mcp operate tool %s failed: %v", call, out)
+		}
+	}
+	// Operator-only tools: API keys and developer sessions are denied at the tool level.
+	for _, call := range []string{
+		`{"name":"replay_run","arguments":{"run_id":"` + runID + `","reason":"retry after fix"}}`,
+		`{"name":"resolve_action","arguments":{"action_id":"00000000-0000-0000-0000-000000000001","resolution":"applied","reason":"checked the provider"}}`,
+		`{"name":"create_share_link","arguments":{"run_id":"` + runID + `"}}`,
+		`{"name":"list_share_links","arguments":{"run_id":"` + runID + `"}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
+		if msg := toolErrorText(out); !strings.Contains(msg, "operators and admins") {
+			t.Fatalf("mcp operator tool via api key = %q", msg)
+		}
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":`+call+`}`, "")
+		if msg := toolErrorText(out); !strings.Contains(msg, "operators and admins") {
+			t.Fatalf("mcp operator tool via developer session = %q", msg)
+		}
+	}
+	// Operator sessions can use them; replay of a non-replayable run is a clean tool error.
+	_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"replay_run","arguments":{"run_id":"`+runID+`","reason":"retry after fix"}}}`, "")
+	if msg := toolErrorText(out); !strings.Contains(msg, "failed or dead-lettered") {
+		t.Fatalf("mcp replay of non-replayable run = %q", msg)
+	}
+	_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"create_share_link","arguments":{"run_id":"`+runID+`","expires_in_hours":1}}}`, "")
+	sc, _ = toolResult(out)["structuredContent"].(map[string]any)
+	if token, _ := sc["token"].(string); !strings.HasPrefix(token, "cdlr_share_") {
+		t.Fatalf("mcp create_share_link = %v", out)
+	}
+	_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"list_share_links","arguments":{"run_id":"`+runID+`"}}}`, "")
+	if toolResult(out)["isError"] == true {
+		t.Fatalf("mcp list_share_links failed: %v", out)
+	}
+	// Admin-only tools: API keys are denied, admin sessions can read.
+	for _, call := range []string{
+		`{"name":"list_audit","arguments":{}}`,
+		`{"name":"list_notification_endpoints","arguments":{}}`,
+		`{"name":"list_notification_deliveries","arguments":{}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
+		if msg := toolErrorText(out); !strings.Contains(msg, "owners and admins") {
+			t.Fatalf("mcp admin tool via api key = %q", msg)
+		}
+		_, out = mcpCall(adminSrv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":`+call+`}`, "")
+		if toolResult(out)["isError"] == true {
+			t.Fatalf("mcp admin tool %s failed: %v", call, out)
+		}
 	}
 	req = httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	req.Header.Set("Origin", "https://evil.example")

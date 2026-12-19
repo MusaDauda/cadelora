@@ -6,17 +6,52 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
 )
+
+// Caller describes who is invoking the MCP endpoint.
+type Caller struct {
+	OrgID     string
+	Role      string
+	ActorType string // "user" or "api_key"
+	ActorID   string
+}
+
+func (c Caller) canOperate() bool {
+	switch c.Role {
+	case "owner", "admin", "developer", "operator":
+		return true
+	}
+	return false
+}
+
+func (c Caller) isOperator() bool {
+	switch c.Role {
+	case "owner", "admin", "operator":
+		return true
+	}
+	return false
+}
+
+func (c Caller) isAdmin() bool {
+	return c.Role == "owner" || c.Role == "admin"
+}
+
+func (c Caller) isAPIKey() bool {
+	return c.ActorType == "api_key"
+}
 
 type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
-	run         func(ctx context.Context, orgID string, args map[string]any) (any, error)
+	perm        func(Caller) error
+	run         func(ctx context.Context, c Caller, args map[string]any) (any, error)
 }
 
 type Server struct {
@@ -31,6 +66,27 @@ func New(store *postgres.Store) *Server {
 	return s
 }
 
+func operatePerm(c Caller) error {
+	if !c.canOperate() {
+		return errors.New("your role cannot use this tool")
+	}
+	return nil
+}
+
+func operatorPerm(c Caller) error {
+	if !c.isOperator() {
+		return errors.New("only operators and admins can use this tool")
+	}
+	return nil
+}
+
+func adminPerm(c Caller) error {
+	if c.isAPIKey() || !c.isAdmin() {
+		return errors.New("only workspace owners and admins can use this tool")
+	}
+	return nil
+}
+
 func (s *Server) register() {
 	obj := func(props map[string]any, required ...string) map[string]any {
 		schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
@@ -39,6 +95,10 @@ func (s *Server) register() {
 		}
 		return schema
 	}
+	uuidProp := func(desc string) map[string]any {
+		return map[string]any{"type": "string", "description": desc}
+	}
+
 	s.add(Tool{Name: "list_runs", Description: "List recent runs in the workspace, newest first.",
 		InputSchema: obj(map[string]any{
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
@@ -46,10 +106,16 @@ func (s *Server) register() {
 		}), run: s.listRuns})
 	s.add(Tool{Name: "get_run", Description: "Get a run with its attempts, actions, events, and logs.",
 		InputSchema: obj(map[string]any{
-			"run_id": map[string]any{"type": "string", "description": "Run UUID"},
+			"run_id": uuidProp("Run UUID"),
 		}, "run_id"), run: s.getRun})
 	s.add(Tool{Name: "list_queues", Description: "List queues with job counts and paused state.",
 		InputSchema: obj(map[string]any{}), run: s.listQueues})
+	s.add(Tool{Name: "get_queue", Description: "Get one queue's job counts, paused state, and usage limits.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+		}, "queue_id"), run: s.getQueue})
+	s.add(Tool{Name: "list_workers", Description: "List workers with online state and attempt history.",
+		InputSchema: obj(map[string]any{}), run: s.listWorkers})
 	s.add(Tool{Name: "list_actions", Description: "List external actions that need a check or were resolved.",
 		InputSchema: obj(map[string]any{
 			"status": map[string]any{"type": "string"},
@@ -58,13 +124,103 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{}), run: s.listSchedules})
 	s.add(Tool{Name: "list_batches", Description: "List batches with progress counts.",
 		InputSchema: obj(map[string]any{}), run: s.listBatches})
+	s.add(Tool{Name: "get_batch", Description: "Get one batch with its progress counts.",
+		InputSchema: obj(map[string]any{
+			"batch_id": uuidProp("Batch UUID"),
+		}, "batch_id"), run: s.getBatch})
+	s.add(Tool{Name: "list_artifacts", Description: "List uploaded files, optionally only those attached to one run.",
+		InputSchema: obj(map[string]any{
+			"run_id": uuidProp("Optional run UUID filter"),
+		}), run: s.listArtifacts})
+	s.add(Tool{Name: "get_usage", Description: "Get the workspace's plan, included allowance, used seconds, spend cap, and concurrency limit.",
+		InputSchema: obj(map[string]any{}), run: s.getUsage})
+
 	s.add(Tool{Name: "run_task", Description: "Admit a new run into a queue.",
 		InputSchema: obj(map[string]any{
-			"queue_id":        map[string]any{"type": "string", "description": "Queue UUID"},
+			"queue_id":        uuidProp("Queue UUID"),
 			"task":            map[string]any{"type": "string"},
 			"payload":         map[string]any{"type": "object"},
 			"idempotency_key": map[string]any{"type": "string"},
-		}, "queue_id", "task"), run: s.runTask})
+		}, "queue_id", "task"), perm: operatePerm, run: s.runTask})
+	s.add(Tool{Name: "create_batch", Description: "Admit many runs of the same task at once.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+			"name":     map[string]any{"type": "string"},
+			"task":     map[string]any{"type": "string"},
+			"payloads": map[string]any{"type": "array", "minItems": 1, "maxItems": 1000, "items": map[string]any{"type": "object"}},
+		}, "queue_id", "name", "task", "payloads"), perm: operatePerm, run: s.createBatch})
+	s.add(Tool{Name: "create_schedule", Description: "Create a recurring schedule that admits runs on a cron expression.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+			"name":     map[string]any{"type": "string"},
+			"task":     map[string]any{"type": "string"},
+			"cron":     map[string]any{"type": "string", "description": "Five-field cron expression"},
+			"timezone": map[string]any{"type": "string", "description": "IANA timezone, default UTC"},
+			"payload":  map[string]any{"type": "object"},
+		}, "queue_id", "name", "task", "cron"), perm: operatePerm, run: s.createSchedule})
+	s.add(Tool{Name: "pause_queue", Description: "Stop a queue from leasing new work. In-flight runs continue.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+		}, "queue_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setQueuePaused(ctx, c, args, true)
+		}})
+	s.add(Tool{Name: "resume_queue", Description: "Let a paused queue lease new work again.",
+		InputSchema: obj(map[string]any{
+			"queue_id": uuidProp("Queue UUID"),
+		}, "queue_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setQueuePaused(ctx, c, args, false)
+		}})
+	s.add(Tool{Name: "pause_schedule", Description: "Disable a recurring schedule.",
+		InputSchema: obj(map[string]any{
+			"schedule_id": uuidProp("Schedule UUID"),
+		}, "schedule_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setScheduleEnabled(ctx, c, args, false)
+		}})
+	s.add(Tool{Name: "resume_schedule", Description: "Re-enable a paused recurring schedule.",
+		InputSchema: obj(map[string]any{
+			"schedule_id": uuidProp("Schedule UUID"),
+		}, "schedule_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setScheduleEnabled(ctx, c, args, true)
+		}})
+	s.add(Tool{Name: "cancel_batch", Description: "Cancel a batch. Runs that have not started are cancelled.",
+		InputSchema: obj(map[string]any{
+			"batch_id": uuidProp("Batch UUID"),
+		}, "batch_id"), perm: operatePerm, run: s.cancelBatch})
+
+	s.add(Tool{Name: "replay_run", Description: "Requeue a failed or dead-lettered run for another attempt. Requires a reason.",
+		InputSchema: obj(map[string]any{
+			"run_id": uuidProp("Run UUID"),
+			"reason": map[string]any{"type": "string", "minLength": 4},
+		}, "run_id", "reason"), perm: operatorPerm, run: s.replayRun})
+	s.add(Tool{Name: "resolve_action", Description: "Resolve a pending external action as applied or absent. Requires a reason.",
+		InputSchema: obj(map[string]any{
+			"action_id": uuidProp("Action UUID"),
+			"resolution": map[string]any{"type": "string", "enum": []string{"applied", "absent"},
+				"description": "applied means the side effect happened; absent means it did not"},
+			"reason": map[string]any{"type": "string", "minLength": 4},
+		}, "action_id", "resolution", "reason"), perm: operatorPerm, run: s.resolveAction})
+	s.add(Tool{Name: "create_share_link", Description: "Create a read-only share link for a run's public status page. The token is shown only in this response.",
+		InputSchema: obj(map[string]any{
+			"run_id":           uuidProp("Run UUID"),
+			"expires_in_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720, "description": "Default 24"},
+		}, "run_id"), perm: operatorPerm, run: s.createShareLink})
+	s.add(Tool{Name: "list_share_links", Description: "List share links for a run with expiry and revocation state.",
+		InputSchema: obj(map[string]any{
+			"run_id": uuidProp("Run UUID"),
+		}, "run_id"), perm: operatorPerm, run: s.listShareLinks})
+
+	s.add(Tool{Name: "list_audit", Description: "Read the workspace audit log of operator and admin actions.",
+		InputSchema: obj(map[string]any{
+			"action": map[string]any{"type": "string"},
+			"actor":  map[string]any{"type": "string"},
+			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+		}), perm: adminPerm, run: s.listAudit})
+	s.add(Tool{Name: "list_notification_endpoints", Description: "List configured webhook and email notification endpoints.",
+		InputSchema: obj(map[string]any{}), perm: adminPerm, run: s.listNotificationEndpoints})
+	s.add(Tool{Name: "list_notification_deliveries", Description: "Read recent notification delivery attempts and their outcome.",
+		InputSchema: obj(map[string]any{
+			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+		}), perm: adminPerm, run: s.listNotificationDeliveries})
 }
 
 func (s *Server) add(t Tool) {
@@ -93,7 +249,7 @@ type rpcError struct {
 
 // Handle processes one JSON-RPC request. A nil response means the request was
 // a notification and needs no body.
-func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) *rpcResponse {
+func (s *Server) Handle(ctx context.Context, c Caller, raw []byte) *rpcResponse {
 	var req rpcRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return &rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: -32700, Message: "parse error"}}
@@ -140,16 +296,18 @@ func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) *rpcRespo
 			resp.Error = &rpcError{Code: -32602, Message: "unknown tool: " + params.Name}
 			break
 		}
+		if tool.perm != nil {
+			if err := tool.perm(c); err != nil {
+				resp.Result = toolError(err.Error())
+				break
+			}
+		}
 		if params.Arguments == nil {
 			params.Arguments = map[string]any{}
 		}
-		out, err := tool.run(ctx, orgID, params.Arguments)
+		out, err := tool.run(ctx, c, params.Arguments)
 		if err != nil {
-			resp.Result = map[string]any{
-				"content":           []map[string]any{{"type": "text", "text": err.Error()}},
-				"isError":           true,
-				"structuredContent": map[string]any{"error": err.Error()},
-			}
+			resp.Result = toolError(err.Error())
 			break
 		}
 		text, _ := json.Marshal(out)
@@ -163,7 +321,15 @@ func (s *Server) Handle(ctx context.Context, orgID string, raw []byte) *rpcRespo
 	return resp
 }
 
-func (s *Server) listRuns(ctx context.Context, orgID string, args map[string]any) (any, error) {
+func toolError(msg string) map[string]any {
+	return map[string]any{
+		"content":           []map[string]any{{"type": "text", "text": msg}},
+		"isError":           true,
+		"structuredContent": map[string]any{"error": msg},
+	}
+}
+
+func (s *Server) listRuns(ctx context.Context, c Caller, args map[string]any) (any, error) {
 	limit := intArg(args, "limit", 50)
 	if limit < 1 || limit > 100 {
 		return nil, errors.New("limit must be between 1 and 100")
@@ -173,7 +339,7 @@ func (s *Server) listRuns(ctx context.Context, orgID string, args map[string]any
 	if status != "" {
 		fetch = 200
 	}
-	jobs, err := s.store.ListJobs(ctx, orgID, fetch)
+	jobs, err := s.store.ListJobs(ctx, c.OrgID, fetch)
 	if err != nil {
 		return nil, errors.New("could not list runs")
 	}
@@ -192,12 +358,12 @@ func (s *Server) listRuns(ctx context.Context, orgID string, args map[string]any
 	return map[string]any{"runs": jobs}, nil
 }
 
-func (s *Server) getRun(ctx context.Context, orgID string, args map[string]any) (any, error) {
+func (s *Server) getRun(ctx context.Context, c Caller, args map[string]any) (any, error) {
 	id, _ := args["run_id"].(string)
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, errors.New("run_id must be a UUID")
 	}
-	job, err := s.store.GetJobForOrg(ctx, id, orgID)
+	job, err := s.store.GetJobForOrg(ctx, id, c.OrgID)
 	if err != nil {
 		return nil, errors.New("could not load run")
 	}
@@ -223,16 +389,45 @@ func (s *Server) getRun(ctx context.Context, orgID string, args map[string]any) 
 	return map[string]any{"run": job, "attempts": attempts, "actions": actions, "events": events, "logs": logs}, nil
 }
 
-func (s *Server) listQueues(ctx context.Context, orgID string, _ map[string]any) (any, error) {
-	queues, err := s.store.ListQueues(ctx, orgID)
+func (s *Server) listQueues(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	queues, err := s.store.ListQueues(ctx, c.OrgID)
 	if err != nil {
 		return nil, errors.New("could not list queues")
 	}
 	return map[string]any{"queues": queues}, nil
 }
 
-func (s *Server) listActions(ctx context.Context, orgID string, args map[string]any) (any, error) {
-	actions, err := s.store.ListActions(ctx, orgID)
+func (s *Server) getQueue(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["queue_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	queues, err := s.store.ListQueues(ctx, c.OrgID)
+	if err != nil {
+		return nil, errors.New("could not load queue")
+	}
+	for _, q := range queues {
+		if q.ID == id {
+			state, err := s.store.QueueState(ctx, id)
+			if err != nil {
+				return nil, errors.New("could not load queue")
+			}
+			return map[string]any{"queue": state}, nil
+		}
+	}
+	return nil, errors.New("queue not found")
+}
+
+func (s *Server) listWorkers(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	workers, err := s.store.ListWorkers(ctx, c.OrgID)
+	if err != nil {
+		return nil, errors.New("could not list workers")
+	}
+	return map[string]any{"workers": workers}, nil
+}
+
+func (s *Server) listActions(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	actions, err := s.store.ListActions(ctx, c.OrgID)
 	if err != nil {
 		return nil, errors.New("could not list actions")
 	}
@@ -248,23 +443,84 @@ func (s *Server) listActions(ctx context.Context, orgID string, args map[string]
 	return map[string]any{"actions": actions}, nil
 }
 
-func (s *Server) listSchedules(ctx context.Context, orgID string, _ map[string]any) (any, error) {
-	schedules, err := s.store.ListSchedules(ctx, orgID)
+func (s *Server) listSchedules(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	schedules, err := s.store.ListSchedules(ctx, c.OrgID)
 	if err != nil {
 		return nil, errors.New("could not list schedules")
 	}
 	return map[string]any{"schedules": schedules}, nil
 }
 
-func (s *Server) listBatches(ctx context.Context, orgID string, _ map[string]any) (any, error) {
-	batches, err := s.store.ListBatches(ctx, orgID)
+func (s *Server) listBatches(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	batches, err := s.store.ListBatches(ctx, c.OrgID)
 	if err != nil {
 		return nil, errors.New("could not list batches")
 	}
 	return map[string]any{"batches": batches}, nil
 }
 
-func (s *Server) runTask(ctx context.Context, orgID string, args map[string]any) (any, error) {
+func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["batch_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("batch_id must be a UUID")
+	}
+	batch, err := s.store.GetBatch(ctx, c.OrgID, id)
+	if err != nil {
+		return nil, errors.New("could not load batch")
+	}
+	if batch == nil {
+		return nil, errors.New("batch not found")
+	}
+	return map[string]any{"batch": batch}, nil
+}
+
+func (s *Server) listArtifacts(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	if runID != "" {
+		if _, err := uuid.Parse(runID); err != nil {
+			return nil, errors.New("run_id must be a UUID")
+		}
+	}
+	artifacts, err := s.store.ListArtifacts(ctx, c.OrgID, 200)
+	if err != nil {
+		return nil, errors.New("could not list artifacts")
+	}
+	if runID != "" {
+		filtered := artifacts[:0]
+		for _, a := range artifacts {
+			if a.JobID == runID {
+				filtered = append(filtered, a)
+			}
+		}
+		artifacts = filtered
+	}
+	return map[string]any{"artifacts": artifacts}, nil
+}
+
+func (s *Server) getUsage(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	usage, err := s.store.GetUsageSummary(ctx, c.OrgID)
+	if err != nil {
+		return nil, errors.New("could not load usage")
+	}
+	return map[string]any{"usage": usage}, nil
+}
+
+func admissionError(err error, notFound string) error {
+	switch {
+	case errors.Is(err, billing.ErrLimitReached):
+		return errors.New("monthly usage or spend limit reached")
+	case errors.Is(err, billing.ErrBlocked):
+		return errors.New("workspace cannot run work while billing is on hold")
+	case errors.Is(err, billing.ErrNoEntitlement):
+		return errors.New("workspace has no active plan")
+	case errors.Is(err, postgres.ErrNotFound):
+		return errors.New(notFound)
+	default:
+		return nil
+	}
+}
+
+func (s *Server) runTask(ctx context.Context, c Caller, args map[string]any) (any, error) {
 	queueID, _ := args["queue_id"].(string)
 	task, _ := args["task"].(string)
 	if _, err := uuid.Parse(queueID); err != nil {
@@ -274,34 +530,272 @@ func (s *Server) runTask(ctx context.Context, orgID string, args map[string]any)
 	if task == "" {
 		return nil, errors.New("task is required")
 	}
-	var payload []byte
-	if p, ok := args["payload"]; ok && p != nil {
-		if _, ok := p.(map[string]any); !ok {
-			return nil, errors.New("payload must be an object")
-		}
-		b, err := json.Marshal(p)
-		if err != nil {
-			return nil, errors.New("payload must be an object")
-		}
-		payload = b
+	payload, err := objectArg(args, "payload")
+	if err != nil {
+		return nil, err
 	}
 	idem, _ := args["idempotency_key"].(string)
-	job, err := s.store.AdmitJob(ctx, orgID, queueID, task, payload, idem)
+	job, err := s.store.AdmitJob(ctx, c.OrgID, queueID, task, payload, idem)
 	if err != nil {
-		switch {
-		case errors.Is(err, billing.ErrLimitReached):
-			return nil, errors.New("monthly usage or spend limit reached")
-		case errors.Is(err, billing.ErrBlocked):
-			return nil, errors.New("workspace cannot run work while billing is on hold")
-		case errors.Is(err, billing.ErrNoEntitlement):
-			return nil, errors.New("workspace has no active plan")
-		case errors.Is(err, postgres.ErrNotFound):
-			return nil, errors.New("queue not found")
-		default:
-			return nil, fmt.Errorf("could not admit run")
+		if msg := admissionError(err, "queue not found"); msg != nil {
+			return nil, msg
 		}
+		return nil, errors.New("could not admit run")
 	}
 	return map[string]any{"run": job}, nil
+}
+
+func (s *Server) createBatch(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	queueID, _ := args["queue_id"].(string)
+	name, _ := args["name"].(string)
+	task, _ := args["task"].(string)
+	if _, err := uuid.Parse(queueID); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	name, task = strings.TrimSpace(name), strings.TrimSpace(task)
+	if name == "" || task == "" {
+		return nil, errors.New("name and task are required")
+	}
+	rawPayloads, ok := args["payloads"].([]any)
+	if !ok || len(rawPayloads) == 0 || len(rawPayloads) > 1000 {
+		return nil, errors.New("payloads must contain between 1 and 1000 items")
+	}
+	payloads := make([][]byte, len(rawPayloads))
+	for i, item := range rawPayloads {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			return nil, errors.New("each payload must be an object")
+		}
+		b, err := json.Marshal(obj)
+		if err != nil {
+			return nil, errors.New("each payload must be an object")
+		}
+		payloads[i] = b
+	}
+	batch, err := s.store.CreateBatch(ctx, c.OrgID, queueID, name, task, payloads, c.ActorType, c.ActorID)
+	if err != nil {
+		if msg := admissionError(err, "queue not found"); msg != nil {
+			return nil, msg
+		}
+		if errors.Is(err, postgres.ErrInvalidState) {
+			return nil, errors.New("batch needs at least one member")
+		}
+		return nil, errors.New("could not create batch")
+	}
+	return map[string]any{"batch": batch}, nil
+}
+
+func (s *Server) createSchedule(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	queueID, _ := args["queue_id"].(string)
+	name, _ := args["name"].(string)
+	task, _ := args["task"].(string)
+	cron, _ := args["cron"].(string)
+	timezone, _ := args["timezone"].(string)
+	if _, err := uuid.Parse(queueID); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	name, task, cron = strings.TrimSpace(name), strings.TrimSpace(task), strings.TrimSpace(cron)
+	if name == "" || task == "" || cron == "" {
+		return nil, errors.New("name, task and cron are required")
+	}
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	if err := scheduling.Validate(cron, timezone); err != nil {
+		return nil, err
+	}
+	payload, err := objectArg(args, "payload")
+	if err != nil {
+		return nil, err
+	}
+	schedule, err := s.store.CreateSchedule(ctx, c.OrgID, queueID, name, task, cron, timezone, payload, c.ActorType, c.ActorID)
+	if err != nil {
+		if msg := admissionError(err, "queue not found"); msg != nil {
+			return nil, msg
+		}
+		return nil, errors.New("could not create schedule")
+	}
+	return map[string]any{"schedule": schedule}, nil
+}
+
+func (s *Server) setQueuePaused(ctx context.Context, c Caller, args map[string]any, paused bool) (any, error) {
+	queueID, _ := args["queue_id"].(string)
+	if _, err := uuid.Parse(queueID); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	queue, err := s.store.SetQueuePaused(ctx, c.OrgID, queueID, paused, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("queue not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not update queue")
+	}
+	return map[string]any{"queue": queue}, nil
+}
+
+func (s *Server) setScheduleEnabled(ctx context.Context, c Caller, args map[string]any, enabled bool) (any, error) {
+	scheduleID, _ := args["schedule_id"].(string)
+	if _, err := uuid.Parse(scheduleID); err != nil {
+		return nil, errors.New("schedule_id must be a UUID")
+	}
+	schedule, err := s.store.SetScheduleEnabled(ctx, c.OrgID, scheduleID, enabled, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("schedule not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not update schedule")
+	}
+	return map[string]any{"schedule": schedule}, nil
+}
+
+func (s *Server) cancelBatch(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	batchID, _ := args["batch_id"].(string)
+	if _, err := uuid.Parse(batchID); err != nil {
+		return nil, errors.New("batch_id must be a UUID")
+	}
+	batch, err := s.store.CancelBatch(ctx, c.OrgID, batchID, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("batch not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("this batch cannot be cancelled in its current state")
+	}
+	if err != nil {
+		return nil, errors.New("could not cancel batch")
+	}
+	return map[string]any{"batch": batch}, nil
+}
+
+func (s *Server) replayRun(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	reason, _ := args["reason"].(string)
+	if _, err := uuid.Parse(runID); err != nil {
+		return nil, errors.New("run_id must be a UUID")
+	}
+	if len(strings.TrimSpace(reason)) < 4 {
+		return nil, errors.New("reason is required")
+	}
+	job, err := s.store.ReplayRun(ctx, c.OrgID, runID, c.ActorID, reason)
+	if err != nil {
+		if msg := admissionError(err, "run not found"); msg != nil {
+			return nil, msg
+		}
+		if errors.Is(err, postgres.ErrInvalidState) {
+			return nil, errors.New("only failed or dead-lettered runs without pending actions can be replayed")
+		}
+		return nil, errors.New("could not replay run")
+	}
+	return map[string]any{"run": job}, nil
+}
+
+func (s *Server) resolveAction(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	actionID, _ := args["action_id"].(string)
+	resolution, _ := args["resolution"].(string)
+	reason, _ := args["reason"].(string)
+	if _, err := uuid.Parse(actionID); err != nil {
+		return nil, errors.New("action_id must be a UUID")
+	}
+	if resolution != "applied" && resolution != "absent" {
+		return nil, errors.New("resolution must be applied or absent")
+	}
+	if len(strings.TrimSpace(reason)) < 4 {
+		return nil, errors.New("reason is required")
+	}
+	action, err := s.store.ResolveAction(ctx, c.OrgID, actionID, resolution, c.ActorID, reason)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("this action cannot be resolved in its current state")
+	}
+	if err != nil {
+		return nil, errors.New("could not resolve action")
+	}
+	if action == nil {
+		return nil, errors.New("action not found")
+	}
+	return map[string]any{"action": action}, nil
+}
+
+func (s *Server) createShareLink(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	if _, err := uuid.Parse(runID); err != nil {
+		return nil, errors.New("run_id must be a UUID")
+	}
+	hours := intArg(args, "expires_in_hours", 24)
+	if hours <= 0 {
+		hours = 24
+	}
+	if hours < 1 || hours > 720 {
+		return nil, errors.New("expires_in_hours must be between 1 and 720")
+	}
+	link, err := s.store.CreateShareLink(ctx, c.OrgID, runID, c.ActorID, time.Now().UTC().Add(time.Duration(hours)*time.Hour))
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("run not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not create share link")
+	}
+	return map[string]any{"shareLink": link, "token": link.Token}, nil
+}
+
+func (s *Server) listShareLinks(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	if _, err := uuid.Parse(runID); err != nil {
+		return nil, errors.New("run_id must be a UUID")
+	}
+	links, err := s.store.ListShareLinks(ctx, c.OrgID, runID)
+	if err != nil {
+		return nil, errors.New("could not list share links")
+	}
+	return map[string]any{"shareLinks": links}, nil
+}
+
+func (s *Server) listAudit(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	limit := intArg(args, "limit", 100)
+	if limit < 1 || limit > 200 {
+		return nil, errors.New("limit must be between 1 and 200")
+	}
+	action, _ := args["action"].(string)
+	actor, _ := args["actor"].(string)
+	entries, err := s.store.ListAudit(ctx, c.OrgID, action, actor, limit)
+	if err != nil {
+		return nil, errors.New("could not read audit log")
+	}
+	return map[string]any{"entries": entries}, nil
+}
+
+func (s *Server) listNotificationEndpoints(ctx context.Context, c Caller, _ map[string]any) (any, error) {
+	endpoints, err := s.store.ListNotificationEndpoints(ctx, c.OrgID)
+	if err != nil {
+		return nil, errors.New("could not list notification endpoints")
+	}
+	return map[string]any{"endpoints": endpoints}, nil
+}
+
+func (s *Server) listNotificationDeliveries(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	limit := intArg(args, "limit", 100)
+	if limit < 1 || limit > 200 {
+		return nil, errors.New("limit must be between 1 and 200")
+	}
+	deliveries, err := s.store.ListNotificationDeliveries(ctx, c.OrgID, limit)
+	if err != nil {
+		return nil, errors.New("could not list notification deliveries")
+	}
+	return map[string]any{"deliveries": deliveries}, nil
+}
+
+func objectArg(args map[string]any, key string) ([]byte, error) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be an object", key)
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be an object", key)
+	}
+	return b, nil
 }
 
 func intArg(args map[string]any, key string, fallback int) int {

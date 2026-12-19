@@ -14,11 +14,13 @@ import (
 )
 
 type fakeStore struct {
-	job      *postgres.Job
-	attempts []postgres.Attempt
-	logs     []postgres.LogLine
-	events   []postgres.Event
-	actions  []postgres.Action
+	job       *postgres.Job
+	attempts  []postgres.Attempt
+	logs      []postgres.LogLine
+	events    []postgres.Event
+	actions   []postgres.Action
+	artifacts []postgres.Artifact
+	usage     *postgres.UsageState
 }
 
 func (f *fakeStore) GetJob(context.Context, string) (*postgres.Job, error) { return f.job, nil }
@@ -39,6 +41,15 @@ func (f *fakeStore) PreviewReplay(context.Context, string) (*postgres.ReplayPrev
 }
 func (f *fakeStore) ListActionsForJob(context.Context, string) ([]postgres.Action, error) {
 	return f.actions, nil
+}
+func (f *fakeStore) ListArtifacts(_ context.Context, _ string, _ int) ([]postgres.Artifact, error) {
+	return f.artifacts, nil
+}
+func (f *fakeStore) GetUsage(context.Context, string) (*postgres.UsageState, error) {
+	if f.usage == nil {
+		return &postgres.UsageState{}, nil
+	}
+	return f.usage, nil
 }
 
 func TestAskUsesToolsAndReturnsGroundedAnswer(t *testing.T) {
@@ -83,6 +94,47 @@ func TestAskUsesToolsAndReturnsGroundedAnswer(t *testing.T) {
 	}
 	if ans.Model != "auto" {
 		t.Fatalf("model = %q, want auto", ans.Model)
+	}
+}
+
+func TestAssistantInspectionTools(t *testing.T) {
+	job := &postgres.Job{ID: "run_1", OrgID: "org_1", QueueID: "queue_1", Task: "sync_orders", Status: "held", AttemptCount: 1, MaxAttempts: 5}
+	store := &fakeStore{
+		job:       job,
+		actions:   []postgres.Action{{ID: "act_1", JobID: "run_1", Kind: "confirm_delivery", Status: "pending"}},
+		artifacts: []postgres.Artifact{{ID: "a1", JobID: "run_1", Name: "orders.csv", State: "ready"}, {ID: "a2", JobID: "other", Name: "not-this-run.csv", State: "ready"}},
+		usage:     &postgres.UsageState{Plan: "pro", State: "active", UsedWorkerSeconds: 1200, IncludedWorkerSecs: 72000, CapMode: "soft"},
+	}
+	svc := New(store, fireworks.New("http://127.0.0.1:1", "fw_test", "auto"))
+	out, err := svc.runTool(context.Background(), job, "get_actions", json.RawMessage("{}"))
+	if err != nil {
+		t.Fatalf("get_actions: %v", err)
+	}
+	if acts := out.(map[string]any)["actions"].([]postgres.Action); len(acts) != 1 || acts[0].Status != "pending" {
+		t.Fatalf("get_actions = %+v", out)
+	}
+	out, err = svc.runTool(context.Background(), job, "get_artifacts", json.RawMessage("{}"))
+	if err != nil {
+		t.Fatalf("get_artifacts: %v", err)
+	}
+	if arts := out.(map[string]any)["artifacts"].([]postgres.Artifact); len(arts) != 1 || arts[0].Name != "orders.csv" {
+		t.Fatalf("get_artifacts = %+v", out)
+	}
+	out, err = svc.runTool(context.Background(), job, "get_usage", json.RawMessage("{}"))
+	if err != nil {
+		t.Fatalf("get_usage: %v", err)
+	}
+	if out.(*postgres.UsageState).Plan != "pro" {
+		t.Fatalf("get_usage = %+v", out)
+	}
+	defs := map[string]bool{}
+	for _, d := range toolDefinitions() {
+		defs[d.Function.Name] = true
+	}
+	for _, name := range []string{"get_run", "get_logs", "get_events", "get_queue_state", "preview_replay", "suggest_fix", "get_actions", "get_artifacts", "get_usage"} {
+		if !defs[name] {
+			t.Fatalf("tool %q missing from definitions", name)
+		}
 	}
 }
 
