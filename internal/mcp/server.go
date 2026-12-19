@@ -14,12 +14,70 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	ScopeRead     = "mcp:read"
+	ScopeWrite    = "mcp:write"
+	ScopeOperator = "mcp:operator"
+	ScopeAdmin    = "mcp:admin"
+)
+
+var AllScopes = []string{ScopeRead, ScopeWrite, ScopeOperator, ScopeAdmin}
+
 // Caller describes who is invoking the MCP endpoint.
 type Caller struct {
 	OrgID     string
 	Role      string
 	ActorType string // "user" or "api_key"
 	ActorID   string
+	OAuth     bool
+	Scopes    []string
+}
+
+func (c Caller) hasScope(scope string) bool {
+	for _, s := range c.Scopes {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowedScopes returns every scope a workspace role may grant to an OAuth client.
+func AllowedScopes(role string) []string {
+	c := Caller{Role: role}
+	out := []string{ScopeRead}
+	if c.canOperate() {
+		out = append(out, ScopeWrite)
+	}
+	if c.isOperator() {
+		out = append(out, ScopeOperator)
+	}
+	if c.isAdmin() {
+		out = append(out, ScopeAdmin)
+	}
+	return out
+}
+
+// ClampScopes intersects requested scopes with what the role may grant.
+// An empty request grants every scope the role allows.
+func ClampScopes(role string, requested []string) []string {
+	allowed := AllowedScopes(role)
+	if len(requested) == 0 {
+		return allowed
+	}
+	set := map[string]bool{}
+	for _, s := range allowed {
+		set[s] = true
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, s := range requested {
+		if set[s] && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (c Caller) canOperate() bool {
@@ -51,6 +109,7 @@ type Tool struct {
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	perm        func(Caller) error
+	scope       string
 	run         func(ctx context.Context, c Caller, args map[string]any) (any, error)
 }
 
@@ -150,14 +209,14 @@ func (s *Server) register() {
 			"task":            map[string]any{"type": "string"},
 			"payload":         map[string]any{"type": "object"},
 			"idempotency_key": map[string]any{"type": "string"},
-		}, "queue_id", "task"), perm: operatePerm, run: s.runTask})
+		}, "queue_id", "task"), perm: operatePerm, scope: ScopeWrite, run: s.runTask})
 	s.add(Tool{Name: "create_batch", Description: "Admit many runs of the same task at once.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
 			"name":     map[string]any{"type": "string"},
 			"task":     map[string]any{"type": "string"},
 			"payloads": map[string]any{"type": "array", "minItems": 1, "maxItems": 1000, "items": map[string]any{"type": "object"}},
-		}, "queue_id", "name", "task", "payloads"), perm: operatePerm, run: s.createBatch})
+		}, "queue_id", "name", "task", "payloads"), perm: operatePerm, scope: ScopeWrite, run: s.createBatch})
 	s.add(Tool{Name: "create_schedule", Description: "Create a recurring schedule that admits runs on a cron expression.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
@@ -166,73 +225,76 @@ func (s *Server) register() {
 			"cron":     map[string]any{"type": "string", "description": "Five-field cron expression"},
 			"timezone": map[string]any{"type": "string", "description": "IANA timezone, default UTC"},
 			"payload":  map[string]any{"type": "object"},
-		}, "queue_id", "name", "task", "cron"), perm: operatePerm, run: s.createSchedule})
+		}, "queue_id", "name", "task", "cron"), perm: operatePerm, scope: ScopeWrite, run: s.createSchedule})
 	s.add(Tool{Name: "pause_queue", Description: "Stop a queue from leasing new work. In-flight runs continue.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), perm: operatorPerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "queue_id"), perm: operatorPerm, scope: ScopeOperator, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setQueuePaused(ctx, c, args, true)
 		}})
 	s.add(Tool{Name: "resume_queue", Description: "Let a paused queue lease new work again.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), perm: operatorPerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "queue_id"), perm: operatorPerm, scope: ScopeOperator, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setQueuePaused(ctx, c, args, false)
 		}})
 	s.add(Tool{Name: "pause_schedule", Description: "Disable a recurring schedule.",
 		InputSchema: obj(map[string]any{
 			"schedule_id": uuidProp("Schedule UUID"),
-		}, "schedule_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "schedule_id"), perm: operatePerm, scope: ScopeWrite, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setScheduleEnabled(ctx, c, args, false)
 		}})
 	s.add(Tool{Name: "resume_schedule", Description: "Re-enable a paused recurring schedule.",
 		InputSchema: obj(map[string]any{
 			"schedule_id": uuidProp("Schedule UUID"),
-		}, "schedule_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "schedule_id"), perm: operatePerm, scope: ScopeWrite, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setScheduleEnabled(ctx, c, args, true)
 		}})
 	s.add(Tool{Name: "cancel_batch", Description: "Cancel a batch. Runs that have not started are cancelled.",
 		InputSchema: obj(map[string]any{
 			"batch_id": uuidProp("Batch UUID"),
-		}, "batch_id"), perm: operatePerm, run: s.cancelBatch})
+		}, "batch_id"), perm: operatePerm, scope: ScopeWrite, run: s.cancelBatch})
 
 	s.add(Tool{Name: "replay_run", Description: "Requeue a failed or dead-lettered run for another attempt. Requires a reason.",
 		InputSchema: obj(map[string]any{
 			"run_id": uuidProp("Run UUID"),
 			"reason": map[string]any{"type": "string", "minLength": 4},
-		}, "run_id", "reason"), perm: operatorPerm, run: s.replayRun})
+		}, "run_id", "reason"), perm: operatorPerm, scope: ScopeOperator, run: s.replayRun})
 	s.add(Tool{Name: "resolve_action", Description: "Resolve a pending external action as applied or absent. Requires a reason.",
 		InputSchema: obj(map[string]any{
 			"action_id": uuidProp("Action UUID"),
 			"resolution": map[string]any{"type": "string", "enum": []string{"applied", "absent"},
 				"description": "applied means the side effect happened; absent means it did not"},
 			"reason": map[string]any{"type": "string", "minLength": 4},
-		}, "action_id", "resolution", "reason"), perm: operatorPerm, run: s.resolveAction})
+		}, "action_id", "resolution", "reason"), perm: operatorPerm, scope: ScopeOperator, run: s.resolveAction})
 	s.add(Tool{Name: "create_share_link", Description: "Create a read-only share link for a run's public status page. The token is shown only in this response.",
 		InputSchema: obj(map[string]any{
 			"run_id":           uuidProp("Run UUID"),
 			"expires_in_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720, "description": "Default 24"},
-		}, "run_id"), perm: operatorPerm, run: s.createShareLink})
+		}, "run_id"), perm: operatorPerm, scope: ScopeOperator, run: s.createShareLink})
 	s.add(Tool{Name: "list_share_links", Description: "List share links for a run with expiry and revocation state.",
 		InputSchema: obj(map[string]any{
 			"run_id": uuidProp("Run UUID"),
-		}, "run_id"), perm: operatorPerm, run: s.listShareLinks})
+		}, "run_id"), perm: operatorPerm, scope: ScopeOperator, run: s.listShareLinks})
 
 	s.add(Tool{Name: "list_audit", Description: "Read the workspace audit log of operator and admin actions.",
 		InputSchema: obj(map[string]any{
 			"action": map[string]any{"type": "string"},
 			"actor":  map[string]any{"type": "string"},
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-		}), perm: adminPerm, run: s.listAudit})
+		}), perm: adminPerm, scope: ScopeAdmin, run: s.listAudit})
 	s.add(Tool{Name: "list_notification_endpoints", Description: "List configured webhook and email notification endpoints.",
-		InputSchema: obj(map[string]any{}), perm: adminPerm, run: s.listNotificationEndpoints})
+		InputSchema: obj(map[string]any{}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationEndpoints})
 	s.add(Tool{Name: "list_notification_deliveries", Description: "Read recent notification delivery attempts and their outcome.",
 		InputSchema: obj(map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-		}), perm: adminPerm, run: s.listNotificationDeliveries})
+		}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationDeliveries})
 }
 
 func (s *Server) add(t Tool) {
+	if t.scope == "" {
+		t.scope = ScopeRead
+	}
 	s.tools = append(s.tools, t)
 	s.byKey[t.Name] = t
 }
@@ -310,6 +372,10 @@ func (s *Server) Handle(ctx context.Context, c Caller, raw []byte) *rpcResponse 
 				resp.Result = toolError(err.Error())
 				break
 			}
+		}
+		if c.OAuth && !c.hasScope(tool.scope) {
+			resp.Result = toolError("this token does not have the " + tool.scope + " scope")
+			break
 		}
 		if params.Arguments == nil {
 			params.Arguments = map[string]any{}

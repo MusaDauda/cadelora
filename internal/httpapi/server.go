@@ -89,7 +89,8 @@ func (s *Server) console(next http.Handler) http.Handler {
 	fsys := os.DirFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" {
+		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" ||
+			strings.HasPrefix(p, "/.well-known/") || p == "/oauth/register" || p == "/oauth/token" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -124,7 +125,9 @@ func (s *Server) console(next http.Handler) http.Handler {
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" || strings.HasPrefix(path, "/api/v1/share/") {
+		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
+			strings.HasPrefix(path, "/api/v1/share/") || strings.HasPrefix(path, "/.well-known/") ||
+			path == "/oauth/register" || path == "/oauth/token" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -139,6 +142,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		if token := bearerToken(r); strings.HasPrefix(token, "cdlr_live_") {
 			key, err := s.store.ValidateAPIKey(r.Context(), token)
 			if errors.Is(err, postgres.ErrNotFound) {
+				s.setMCPChallenge(w, r)
 				writeErrorCode(w, 401, "API_KEY_INVALID", "This API key is invalid or revoked.")
 				return
 			}
@@ -150,8 +154,28 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 			return
 		}
+		if token := bearerToken(r); strings.HasPrefix(token, "cdlr_at_") {
+			if r.URL.Path != "/mcp" {
+				writeErrorCode(w, 401, "UNAUTHENTICATED", "OAuth access tokens can only call the MCP endpoint.")
+				return
+			}
+			tok, err := s.store.ValidateOAuthToken(r.Context(), token)
+			if errors.Is(err, postgres.ErrNotFound) {
+				s.setMCPChallenge(w, r)
+				writeErrorCode(w, 401, "OAUTH_TOKEN_INVALID", "This access token is invalid or expired.")
+				return
+			}
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			p := auth.Principal{UserID: "oauth:" + tok.UserID, OrgID: tok.OrgID, Role: tok.Role, Scopes: tok.Scopes}
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+			return
+		}
 		p, err := s.authn.Authenticate(r)
 		if err != nil {
+			s.setMCPChallenge(w, r)
 			writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
 			return
 		}
@@ -171,6 +195,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "service": "cadelora-api"})
 	})
+	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.oauthProtectedResource)
+	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.oauthProtectedResource)
+	s.mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.oauthAuthorizationServer)
+	s.mux.HandleFunc("POST /oauth/register", s.oauthRegister)
+	s.mux.HandleFunc("POST /oauth/token", s.oauthToken)
+	s.mux.HandleFunc("GET /api/v1/oauth/authorize", s.oauthAuthorizePreview)
+	s.mux.HandleFunc("POST /api/v1/oauth/authorize", s.oauthAuthorize)
 	s.mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{
 			"status":           "operational",
@@ -424,6 +455,13 @@ func actorTypeFor(p auth.Principal) string {
 	return "user"
 }
 
+func actorIDFor(p auth.Principal) string {
+	if strings.HasPrefix(p.UserID, "oauth:") {
+		return strings.TrimPrefix(p.UserID, "oauth:")
+	}
+	return p.UserID
+}
+
 func isAdmin(p auth.Principal) bool {
 	return p.Role == "owner" || p.Role == "admin"
 }
@@ -477,7 +515,10 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid payload")
 		return
 	}
-	caller := mcp.Caller{OrgID: p.OrgID, Role: p.Role, ActorType: actorTypeFor(p), ActorID: p.UserID}
+	caller := mcp.Caller{
+		OrgID: p.OrgID, Role: p.Role, ActorType: actorTypeFor(p), ActorID: actorIDFor(p),
+		OAuth: strings.HasPrefix(p.UserID, "oauth:"), Scopes: p.Scopes,
+	}
 	resp := s.mcp.Handle(r.Context(), caller, body)
 	if resp == nil {
 		w.WriteHeader(http.StatusAccepted)
@@ -1778,6 +1819,8 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		if r.URL.Path == "/mcp" && origin != "" && s.allowedMCPOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
+		} else if strings.HasPrefix(r.URL.Path, "/.well-known/") || r.URL.Path == "/oauth/register" || r.URL.Path == "/oauth/token" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
 		} else {
 			w.Header().Set("Access-Control-Allow-Origin", s.origin)
 		}

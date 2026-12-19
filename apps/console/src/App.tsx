@@ -14,6 +14,7 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { NotificationsPage } from './features/notifications/NotificationsPage'
 import { AuditPage } from './features/audit/AuditPage'
 import { SharePage } from './features/share/SharePage'
+import { OAuthConsentPage } from './features/oauth/OAuthConsentPage'
 
 export default function App() {
   const location = useLocation()
@@ -22,9 +23,10 @@ export default function App() {
   }
   return (
     <>
-      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div><SignIn /></div></Show>
+      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div></Show>
       <Show when="signed-in">
         <Routes>
+          <Route path="/oauth/authorize" element={<OAuthConsentPage />} />
           <Route element={<Shell />}>
             <Route path="/" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunDetailPage />} />

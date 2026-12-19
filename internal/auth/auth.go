@@ -22,6 +22,7 @@ type Principal struct {
 	Role   string
 	Email  string
 	Name   string
+	Scopes []string
 }
 
 type Authenticator interface {

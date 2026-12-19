@@ -18,6 +18,7 @@ type Config struct {
 	FireworksModel      string
 	ConsoleOrigin       string
 	ConsoleDir          string
+	PublicURL           string
 	WorkerToken         string
 	WorkerAPIURL        string
 	WorkerQueueID       string
@@ -55,6 +56,7 @@ func Load() Config {
 		FireworksModel:      env("FIREWORKS_MODEL", "auto"),
 		ConsoleOrigin:       env("CADELORA_CONSOLE_ORIGIN", "http://localhost:5174"),
 		ConsoleDir:          os.Getenv("CADELORA_CONSOLE_DIR"),
+		PublicURL:           strings.TrimRight(os.Getenv("CADELORA_PUBLIC_URL"), "/"),
 		WorkerToken:         os.Getenv("WORKER_API_TOKEN"),
 		WorkerAPIURL:        env("CADELORA_API_URL", "http://localhost:8090"),
 		WorkerQueueID:       os.Getenv("CADELORA_WORKER_QUEUE_ID"),

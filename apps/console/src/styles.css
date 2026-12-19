@@ -247,3 +247,7 @@ select.input { padding-right: 28px; }
 .share-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .share-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
 @media (max-width: 600px) { .share-title { flex-direction: column; } .share-stats { grid-template-columns: 1fr; } }
+.oauth-page .card { gap: 14px; }
+.oauth-scopes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 22px; }
+.oauth-actions { display: flex; gap: 8px; align-items: center; }
+.oauth-pick { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }

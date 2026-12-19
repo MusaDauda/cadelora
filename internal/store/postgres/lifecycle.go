@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
@@ -115,22 +116,30 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 		jobID, orgID string
 		createdAt    time.Time
 	}
-	queueClause := ""
-	if queueID != "" {
-		queueClause = "AND j.queue_id = $3::uuid"
-	}
 	cursorTime := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
 	cursorID := "00000000-0000-0000-0000-000000000000"
 	var chosen candidate
 	var lastBudgetErr error
 	found := false
+	blockedOrgs := map[string]bool{}
 
 	// Walk eligible jobs oldest-first in pages so a budget-blocked workspace
 	// cannot starve newer work in other workspaces.
 	for page := 0; page < 50 && !found; page++ {
 		args := []any{cursorTime, cursorID}
+		queueClause := ""
 		if queueID != "" {
 			args = append(args, queueID)
+			queueClause = fmt.Sprintf("AND j.queue_id = $%d::uuid", len(args))
+		}
+		orgClause := ""
+		if len(blockedOrgs) > 0 {
+			ids := make([]string, 0, len(blockedOrgs))
+			for id := range blockedOrgs {
+				ids = append(ids, id)
+			}
+			args = append(args, ids)
+			orgClause = fmt.Sprintf("AND NOT (j.org_id::text = ANY($%d::text[]))", len(args))
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT j.job_id::text, j.org_id::text, j.created_at
@@ -140,6 +149,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 			  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
 			  AND (j.created_at, j.job_id) > ($1, $2::uuid)
 			  `+queueClause+`
+			  `+orgClause+`
 			ORDER BY j.created_at, j.job_id
 			FOR UPDATE OF j SKIP LOCKED
 			LIMIT 20`, args...)
@@ -168,6 +178,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 			if err := s.Budget.ReserveForJob(ctx, tx, c.orgID, c.jobID, lease); err != nil {
 				if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
 					lastBudgetErr = err
+					blockedOrgs[c.orgID] = true
 					continue
 				}
 				return nil, err
