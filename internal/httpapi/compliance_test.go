@@ -101,6 +101,11 @@ func TestWorkspaceExportAndErasure(t *testing.T) {
 	if export.Workspace.Name != "Acme" || len(export.Jobs) != 1 || export.Jobs[0].ID != job.ID {
 		t.Fatalf("export body = %+v", export)
 	}
+	var exportAudit int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='org.exported'`, orgID).Scan(&exportAudit)
+	if exportAudit != 1 {
+		t.Fatalf("export audit count = %d", exportAudit)
+	}
 	rec = httptest.NewRecorder()
 	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/orgs/me/export", nil))
 	if rec.Code != 403 {

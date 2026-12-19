@@ -110,6 +110,23 @@ func TestAPIKeyScopesAndExpiry(t *testing.T) {
 		t.Fatalf("read-only run_task = %v", res)
 	}
 
+	// Read-only keys cannot mutate through REST.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(`{"queueId":"`+queueID+`","task":"echo"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "API_KEY_READ_ONLY") {
+		t.Fatalf("read-only REST create = %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
+	req.Header.Set("Authorization", "Bearer "+created.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("read-only REST list = %d", rec.Code)
+	}
+
 	// Invalid scopes are rejected.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"bad","scopes":["mcp:admin"]}`)))
@@ -123,7 +140,7 @@ func TestAPIKeyScopesAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil)
 	req.Header.Set("Authorization", "Bearer "+expired.Token)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)

@@ -175,6 +175,19 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeInternalError(w, err)
 				return
 			}
+			if r.URL.Path != "/mcp" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+				writeScope := false
+				for _, sc := range key.Scopes {
+					if sc == rbac.ScopeWrite {
+						writeScope = true
+						break
+					}
+				}
+				if !writeScope {
+					writeErrorCode(w, 403, "API_KEY_READ_ONLY", "This API key is read-only.")
+					return
+				}
+			}
 			p := auth.Principal{UserID: "api_key:" + key.ID, OrgID: key.OrgID, Role: "developer", Scopes: key.Scopes}
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 			return
