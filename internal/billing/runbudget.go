@@ -164,12 +164,24 @@ func (r *RunBudget) RecordUsage(ctx context.Context, tx pgx.Tx, orgID, jobID, at
 	if costCents < 0 {
 		costCents = 0
 	}
+	overageSeconds := int64(0)
 	if seconds > 0 {
 		var included int64
 		var capMode string
 		if err := tx.QueryRow(ctx, `SELECT included_worker_seconds, cap_mode FROM cadelora.org_entitlements WHERE org_id=$1::uuid`, orgID).Scan(&included, &capMode); err == nil && capMode == "soft_cap" {
-			var used int64
-			if err := tx.QueryRow(ctx, `SELECT used_worker_seconds FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID).Scan(&used); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			// Ensure the current month row exists and lock it so concurrent
+			// completions compute overage against a consistent total.
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cadelora.usage_rollups (org_id, period_month) VALUES ($1::uuid, date_trunc('month', now())::date)
+				ON CONFLICT (org_id, period_month) DO NOTHING`, orgID); err != nil {
+				return err
+			}
+			var used, prevOver, prevOverCents int64
+			if err := tx.QueryRow(ctx, `
+				SELECT used_worker_seconds, overage_seconds, overage_cost_cents
+				FROM cadelora.usage_rollups
+				WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date
+				FOR UPDATE`, orgID).Scan(&used, &prevOver, &prevOverCents); err != nil {
 				return err
 			}
 			before := used - included
@@ -180,12 +192,17 @@ func (r *RunBudget) RecordUsage(ctx context.Context, tx pgx.Tx, orgID, jobID, at
 			if after < 0 {
 				after = 0
 			}
-			if over := after - before; over > 0 {
-				cost := (over*r.overageCentsPerMinute + 59) / 60
-				if cost < 1 {
-					cost = 1
+			over := after - before
+			if over > 0 {
+				overageSeconds = over
+				totalOver := prevOver + over
+				totalDue := int64(0)
+				if r.overageCentsPerMinute > 0 {
+					totalDue = (totalOver*r.overageCentsPerMinute + 59) / 60
 				}
-				costCents += cost
+				if totalDue > prevOverCents {
+					costCents += totalDue - prevOverCents
+				}
 				if billedReason == "included_allowance" {
 					billedReason = "metered_usage"
 				}
@@ -199,12 +216,14 @@ func (r *RunBudget) RecordUsage(ctx context.Context, tx pgx.Tx, orgID, jobID, at
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO cadelora.usage_rollups (org_id, period_month, used_worker_seconds, billed_cents)
-		VALUES ($1::uuid, date_trunc('month', now())::date, $2, $3)
+		INSERT INTO cadelora.usage_rollups (org_id, period_month, used_worker_seconds, billed_cents, overage_seconds, overage_cost_cents)
+		VALUES ($1::uuid, date_trunc('month', now())::date, $2, $3, $4, $3)
 		ON CONFLICT (org_id, period_month) DO UPDATE
 		SET used_worker_seconds = cadelora.usage_rollups.used_worker_seconds + EXCLUDED.used_worker_seconds,
 		    billed_cents = cadelora.usage_rollups.billed_cents + EXCLUDED.billed_cents,
+		    overage_seconds = cadelora.usage_rollups.overage_seconds + EXCLUDED.overage_seconds,
+		    overage_cost_cents = cadelora.usage_rollups.overage_cost_cents + EXCLUDED.overage_cost_cents,
 		    updated_at = now()`,
-		orgID, seconds, costCents)
+		orgID, seconds, costCents, overageSeconds)
 	return err
 }

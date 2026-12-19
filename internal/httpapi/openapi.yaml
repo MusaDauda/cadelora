@@ -1,0 +1,546 @@
+openapi: 3.1.0
+info:
+  title: Cadelora API
+  version: 1.0.0
+  description: Durable job orchestration, queues, schedules, batches, artifacts, sandboxes, usage, and compliance.
+servers:
+  - url: https://app.cadelora.dev
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Process is alive
+  /readyz:
+    get:
+      summary: Readiness probe
+      security: []
+      responses:
+        "200":
+          description: Dependencies are ready
+        "503":
+          description: A dependency is unavailable
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      security: []
+      responses:
+        "200":
+          description: Metrics in Prometheus text format
+  /openapi.yaml:
+    get:
+      summary: This OpenAPI document
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.1 YAML
+  /api/v1/jobs:
+    get:
+      summary: List runs
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 200
+        - name: offset
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Runs page with totals
+    post:
+      summary: Admit a run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queueId, task]
+              properties:
+                queueId:
+                  type: string
+                  format: uuid
+                task:
+                  type: string
+                payload:
+                  type: object
+                idempotencyKey:
+                  type: string
+      responses:
+        "201":
+          description: Run admitted
+        "402":
+          description: Usage or spend limit reached
+  /api/v1/jobs/{id}:
+    get:
+      summary: Get a run
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Run
+        "404":
+          description: Not found
+  /api/v1/jobs/{id}/events:
+    get:
+      summary: List run events
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Events
+  /api/v1/jobs/{id}/logs:
+    get:
+      summary: List run logs
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Log lines
+  /api/v1/jobs/{id}/actions:
+    get:
+      summary: List run actions
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Actions
+  /api/v1/runs/{id}/cancel:
+    post:
+      summary: Cancel a waiting or running run
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Cancelled run
+        "409":
+          description: Run cannot be cancelled
+  /api/v1/runs/{id}/replay:
+    post:
+      summary: Replay a failed or dead-lettered run
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Replayed run
+        "409":
+          description: Run is not replayable
+  /api/v1/runs/{id}/ask:
+    post:
+      summary: Ask Cadelora about a run
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                history:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      role:
+                        type: string
+                      content:
+                        type: string
+      responses:
+        "200":
+          description: Grounded answer
+  /api/v1/actions/{id}/resolve:
+    post:
+      summary: Resolve a pending action
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution, reason]
+              properties:
+                resolution:
+                  type: string
+                  enum: [applied, absent]
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Resolved action
+  /api/v1/queues:
+    get:
+      summary: List queues
+      responses:
+        "200":
+          description: Queues with counts
+  /api/v1/queues/{id}/pause:
+    post:
+      summary: Pause a queue
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Paused queue
+  /api/v1/queues/{id}/resume:
+    post:
+      summary: Resume a queue
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Resumed queue
+  /api/v1/schedules:
+    get:
+      summary: List schedules
+      responses:
+        "200":
+          description: Schedules
+    post:
+      summary: Create a schedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queueId, name, task, cron]
+              properties:
+                queueId:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                task:
+                  type: string
+                cron:
+                  type: string
+                timezone:
+                  type: string
+                payload:
+                  type: object
+      responses:
+        "201":
+          description: Created schedule
+  /api/v1/batches:
+    get:
+      summary: List batches
+      responses:
+        "200":
+          description: Batches
+    post:
+      summary: Create a batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queueId, name, task, payloads]
+              properties:
+                queueId:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                task:
+                  type: string
+                payloads:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        "201":
+          description: Created batch
+  /api/v1/artifacts:
+    get:
+      summary: List artifacts
+      responses:
+        "200":
+          description: Artifacts
+    post:
+      summary: Create an artifact upload intent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, byteCount, sha256]
+              properties:
+                name:
+                  type: string
+                mediaType:
+                  type: string
+                byteCount:
+                  type: integer
+                sha256:
+                  type: string
+                jobId:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Artifact intent
+  /api/v1/sandboxes:
+    get:
+      summary: List sandboxes
+      responses:
+        "200":
+          description: Sandboxes with hourly cost estimate
+    post:
+      summary: Create a sandbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                baseImage:
+                  type: string
+                vcpuCount:
+                  type: integer
+                  minimum: 1
+                  maximum: 4
+                memSizeMiB:
+                  type: integer
+                  minimum: 256
+                  maximum: 8192
+      responses:
+        "201":
+          description: Created sandbox
+        "402":
+          description: Usage or spend limit reached
+        "409":
+          description: Sandbox limit reached
+  /api/v1/sandboxes/{id}:
+    get:
+      summary: Get a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Sandbox
+    delete:
+      summary: Delete a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Deleted sandbox
+  /api/v1/sandboxes/{id}/pause:
+    post:
+      summary: Pause a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Paused sandbox
+  /api/v1/sandboxes/{id}/resume:
+    post:
+      summary: Resume a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Resumed sandbox
+  /api/v1/sandboxes/{id}/stop:
+    post:
+      summary: Stop a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Stopped sandbox
+  /api/v1/sandboxes/{id}/exec:
+    post:
+      summary: Run a shell command in a sandbox
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command:
+                  type: string
+                timeoutSeconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 60
+      responses:
+        "200":
+          description: Command output and exit code
+  /api/v1/sandboxes/{id}/usage:
+    get:
+      summary: Get sandbox usage
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: vCPU-hours, GiB-hours, and provider cost
+  /api/v1/usage:
+    get:
+      summary: Get workspace usage summary
+      responses:
+        "200":
+          description: Usage summary and recent events
+  /api/v1/audit:
+    get:
+      summary: Read audit log (admin)
+      responses:
+        "200":
+          description: Audit entries
+  /api/v1/notifications/endpoints:
+    get:
+      summary: List notification endpoints (admin)
+      responses:
+        "200":
+          description: Endpoints
+  /api/v1/orgs/me/export:
+    get:
+      summary: Export workspace data (admin)
+      responses:
+        "200":
+          description: Workspace export JSON
+  /api/v1/orgs/me/erasure:
+    post:
+      summary: Erase workspace data (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm:
+                  type: string
+                  enum: [ERASE WORKSPACE]
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Erased row counts
+  /mcp:
+    post:
+      summary: MCP JSON-RPC endpoint (Streamable HTTP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc:
+                  type: string
+                id:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                method:
+                  type: string
+                params:
+                  type: object
+      responses:
+        "200":
+          description: JSON-RPC response
+        "202":
+          description: Notification accepted
+        "401":
+          description: Authentication required
+  /.well-known/oauth-protected-resource:
+    get:
+      summary: OAuth protected resource metadata
+      security: []
+      responses:
+        "200":
+          description: Protected resource metadata
+  /.well-known/oauth-authorization-server:
+    get:
+      summary: OAuth authorization server metadata
+      security: []
+      responses:
+        "200":
+          description: Authorization server metadata
+  /oauth/register:
+    post:
+      summary: Dynamic client registration
+      security: []
+      responses:
+        "201":
+          description: Registered client
+  /oauth/token:
+    post:
+      summary: Exchange an authorization code or refresh token
+      security: []
+      responses:
+        "200":
+          description: Access and refresh tokens
+  /oauth/revoke:
+    post:
+      summary: Revoke a token
+      security: []
+      responses:
+        "200":
+          description: Revoked
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API key or OAuth access token
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid

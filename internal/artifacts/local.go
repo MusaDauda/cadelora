@@ -24,6 +24,11 @@ type Store interface {
 	Delete(ctx context.Context, key string) error
 }
 
+// HealthChecker is implemented by stores that can verify their backend.
+type HealthChecker interface {
+	Health(ctx context.Context) error
+}
+
 type LocalStore struct {
 	root string
 }
@@ -33,6 +38,19 @@ func NewLocal(root string) *LocalStore {
 		root = "./data/artifacts"
 	}
 	return &LocalStore{root: root}
+}
+
+func (s *LocalStore) Health(_ context.Context) error {
+	if err := os.MkdirAll(s.root, 0o750); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(s.root, ".health-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	return os.Remove(name)
 }
 
 func (s *LocalStore) path(key string) (string, error) {

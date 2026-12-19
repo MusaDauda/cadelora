@@ -48,6 +48,7 @@ type Config struct {
 	SandboxesEnabled    bool
 	TrustProxy          bool
 	OverageCentsPerMin  int64
+	MetricsToken        string
 }
 
 func Load() Config {
@@ -93,6 +94,7 @@ func Load() Config {
 		SandboxesEnabled:    env("CADELORA_SANDBOXES_ENABLED", "true") == "true",
 		TrustProxy:          env("CADELORA_TRUST_PROXY", "false") == "true",
 		OverageCentsPerMin:  envInt("CADELORA_OVERAGE_CENTS_PER_MINUTE", 1),
+		MetricsToken:        os.Getenv("CADELORA_METRICS_TOKEN"),
 	}
 }
 

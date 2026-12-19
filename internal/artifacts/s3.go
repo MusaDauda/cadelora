@@ -56,6 +56,13 @@ func stringPtr(s string) *string {
 	return &s
 }
 
+func (s *S3Store) Health(ctx context.Context) error {
+	if _, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)}); err != nil {
+		return fmt.Errorf("s3 head bucket: %w", err)
+	}
+	return nil
+}
+
 func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, maxBytes int64) (int64, string, error) {
 	if err := validateKey(key); err != nil {
 		return 0, "", err

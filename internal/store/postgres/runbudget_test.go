@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -210,4 +211,108 @@ func TestNewOrgGetsDefaultEntitlementAndPausedQueueDoesNotDispatch(t *testing.T)
 		t.Fatalf("paused queue claim err = %v, want ErrNoWork", err)
 	}
 	_ = queueID
+}
+
+func TestRunBudgetOverageRoundingAndConcurrency(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, queueID := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=10, spend_cap_cents=0 WHERE org_id=$1::uuid`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.AdmitJob(ctx, orgID, queueID, "echo", nil, "overage-round")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(seconds int64) {
+		tx, err := s.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Budget.RecordUsage(ctx, tx, orgID, job.ID, "", "included_allowance", seconds, 0); err != nil {
+			tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(10) // fills included allowance
+	record(10) // 10s over -> ceil(10/60)=1 cent
+	record(10) // 20s total over -> still 1 cent
+	var used, billed, over, overCents int64
+	_ = s.Pool.QueryRow(ctx, `SELECT used_worker_seconds, billed_cents, overage_seconds, overage_cost_cents FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID).Scan(&used, &billed, &over, &overCents)
+	if used != 30 || billed != 1 || over != 20 || overCents != 1 {
+		t.Fatalf("split overage used=%d billed=%d over=%d overCents=%d", used, billed, over, overCents)
+	}
+	record(100) // 120s total over -> 2 cents
+	_ = s.Pool.QueryRow(ctx, `SELECT billed_cents, overage_seconds FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID).Scan(&billed, &over)
+	if billed != 2 || over != 120 {
+		t.Fatalf("continued overage billed=%d over=%d", billed, over)
+	}
+
+	// Zero rate never invents a charge.
+	zeroOrg, zeroQueue := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=0 WHERE org_id=$1::uuid`, zeroOrg); err != nil {
+		t.Fatal(err)
+	}
+	zeroJob, err := s.AdmitJob(ctx, zeroOrg, zeroQueue, "echo", nil, "zero-rate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Budget.SetOverageCentsPerMinute(0)
+	tx, _ := s.Pool.Begin(ctx)
+	if err := s.Budget.RecordUsage(ctx, tx, zeroOrg, zeroJob.ID, "", "included_allowance", 60, 0); err != nil {
+		tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var zeroBilled int64
+	_ = s.Pool.QueryRow(ctx, `SELECT billed_cents FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, zeroOrg).Scan(&zeroBilled)
+	if zeroBilled != 0 {
+		t.Fatalf("zero rate billed = %d", zeroBilled)
+	}
+
+	// Concurrent completions do not lose overage.
+	s.Budget.SetOverageCentsPerMinute(1)
+	concOrg, concQueue := seedOrgAndQueue(t, s)
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=0 WHERE org_id=$1::uuid`, concOrg); err != nil {
+		t.Fatal(err)
+	}
+	concJob, err := s.AdmitJob(ctx, concOrg, concQueue, "echo", nil, "conc-over")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tx, err := s.Pool.Begin(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if err := s.Budget.RecordUsage(ctx, tx, concOrg, concJob.ID, "", "included_allowance", 30, 0); err != nil {
+				tx.Rollback(ctx)
+				errs <- err
+				return
+			}
+			errs <- tx.Commit(ctx)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = s.Pool.QueryRow(ctx, `SELECT used_worker_seconds, billed_cents, overage_seconds FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, concOrg).Scan(&used, &billed, &over)
+	if used != 60 || over != 60 || billed != 1 {
+		t.Fatalf("concurrent overage used=%d over=%d billed=%d", used, over, billed)
+	}
 }

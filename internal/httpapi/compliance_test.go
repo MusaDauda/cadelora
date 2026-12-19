@@ -85,6 +85,13 @@ func TestWorkspaceExportAndErasure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sbID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.sandboxes (sandbox_id,org_id,provider_ref,name,vcpu_count,mem_size_mib,created_by) VALUES ($1::uuid,$2::uuid,'ref-1','agent',1,512,'user_a')`, sbID, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.SyncSandboxUsage(ctx, orgID, sbID, 3600, 25); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/orgs/me/export", nil))
@@ -100,6 +107,12 @@ func TestWorkspaceExportAndErasure(t *testing.T) {
 	}
 	if export.Workspace.Name != "Acme" || len(export.Jobs) != 1 || export.Jobs[0].ID != job.ID {
 		t.Fatalf("export body = %+v", export)
+	}
+	if !strings.Contains(rec.Body.String(), `"metricCode":"sandbox_vcpu_seconds"`) || !strings.Contains(rec.Body.String(), `"sandboxId":"`+sbID+`"`) {
+		t.Fatalf("export missing sandbox usage fields")
+	}
+	if !strings.Contains(rec.Body.String(), `"prefix":"`+key.APIKey.Prefix+`"`) || strings.Contains(rec.Body.String(), key.Token) || strings.Contains(rec.Body.String(), "keyHash") {
+		t.Fatalf("export API key metadata wrong or leaked token")
 	}
 	var exportAudit int
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='org.exported'`, orgID).Scan(&exportAudit)

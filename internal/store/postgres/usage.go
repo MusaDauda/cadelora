@@ -25,13 +25,15 @@ type UsageSummary struct {
 }
 
 type UsageEvent struct {
-	ID        int64     `json:"id"`
-	JobID     string    `json:"jobId,omitempty"`
-	AttemptID string    `json:"attemptId,omitempty"`
-	Reason    string    `json:"reason"`
-	Seconds   int64     `json:"seconds"`
-	CostCents int64     `json:"costCents"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID         int64     `json:"id"`
+	JobID      string    `json:"jobId,omitempty"`
+	AttemptID  string    `json:"attemptId,omitempty"`
+	SandboxID  string    `json:"sandboxId,omitempty"`
+	MetricCode string    `json:"metricCode,omitempty"`
+	Reason     string    `json:"reason"`
+	Seconds    int64     `json:"seconds"`
+	CostCents  int64     `json:"costCents"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 type Member struct {
@@ -80,7 +82,7 @@ func (s *Store) ListUsageEvents(ctx context.Context, orgID string, limit int) ([
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT usage_event_id, COALESCE(job_id::text, ''), COALESCE(attempt_id::text, ''),
-		       billed_reason, billable_seconds, cost_cents, created_at
+		       COALESCE(sandbox_id::text, ''), metric_code, billed_reason, billable_seconds, cost_cents, created_at
 		FROM cadelora.usage_events
 		WHERE org_id = $1::uuid AND created_at >= date_trunc('month', now())
 		ORDER BY created_at DESC
@@ -92,7 +94,7 @@ func (s *Store) ListUsageEvents(ctx context.Context, orgID string, limit int) ([
 	out := []UsageEvent{}
 	for rows.Next() {
 		var e UsageEvent
-		if err := rows.Scan(&e.ID, &e.JobID, &e.AttemptID, &e.Reason, &e.Seconds, &e.CostCents, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.JobID, &e.AttemptID, &e.SandboxID, &e.MetricCode, &e.Reason, &e.Seconds, &e.CostCents, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

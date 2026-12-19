@@ -287,9 +287,26 @@ func (s *Store) ExportWorkspace(ctx context.Context, orgID string) (*WorkspaceEx
 	}
 	rows.Close()
 
-	if out.APIKeys, err = s.ListAPIKeys(ctx, orgID); err != nil {
+	rows, err = s.Pool.Query(ctx, `
+		SELECT api_key_id::text, name, prefix, created_by, scopes, expires_at, last_used_at, revoked_at, created_at
+		FROM cadelora.api_keys WHERE org_id=$1::uuid ORDER BY created_at`, orgID)
+	if err != nil {
 		return nil, err
 	}
+	out.APIKeys = []APIKey{}
+	for rows.Next() {
+		var k APIKey
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedBy, &k.Scopes, &k.ExpiresAt, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.APIKeys = append(out.APIKeys, k)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
 	rows, err = s.Pool.Query(ctx, `
 		SELECT period_month::text, used_worker_seconds, billed_cents, sandbox_seconds, sandbox_cost_cents
 		FROM cadelora.usage_rollups WHERE org_id=$1::uuid ORDER BY period_month`, orgID)
@@ -316,7 +333,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, orgID string) (*WorkspaceEx
 	rows.Close()
 	rows, err = s.Pool.Query(ctx, `
 		SELECT usage_event_id, COALESCE(job_id::text,''), COALESCE(attempt_id::text,''),
-		       billed_reason, billable_seconds, cost_cents, created_at
+		       COALESCE(sandbox_id::text,''), metric_code, billed_reason, billable_seconds, cost_cents, created_at
 		FROM cadelora.usage_events WHERE org_id=$1::uuid ORDER BY created_at`, orgID)
 	if err != nil {
 		return nil, err
@@ -324,7 +341,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, orgID string) (*WorkspaceEx
 	out.UsageEvents = []UsageEvent{}
 	for rows.Next() {
 		var e UsageEvent
-		if err := rows.Scan(&e.ID, &e.JobID, &e.AttemptID, &e.Reason, &e.Seconds, &e.CostCents, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.JobID, &e.AttemptID, &e.SandboxID, &e.MetricCode, &e.Reason, &e.Seconds, &e.CostCents, &e.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

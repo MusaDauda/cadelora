@@ -470,4 +470,14 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	if rec.Code != 402 || !strings.Contains(rec.Body.String(), "SANDBOX_BUDGET_LIMIT") {
 		t.Fatalf("budget-blocked create = %d %s", rec.Code, rec.Body.String())
 	}
+	setFakeStatus("*", "running")
+	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes", "", "")
+	if rec.Code != 200 || len(out["sandboxes"].([]any)) == 0 {
+		t.Fatalf("list for exec budget = %d %v", rec.Code, out)
+	}
+	execID := out["sandboxes"].([]any)[0].(map[string]any)["id"].(string)
+	rec, _ = call(srv, http.MethodPost, "/api/v1/sandboxes/"+execID+"/exec", `{"command":"echo hi"}`, "")
+	if rec.Code != 402 || !strings.Contains(rec.Body.String(), "SANDBOX_BUDGET_LIMIT") {
+		t.Fatalf("budget-blocked exec = %d %s", rec.Code, rec.Body.String())
+	}
 }

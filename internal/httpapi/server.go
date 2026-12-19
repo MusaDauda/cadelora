@@ -48,6 +48,7 @@ type Server struct {
 	sandboxes     *sandbox.Service
 	encryptionKey []byte
 	limiter       *rateLimiter
+	metrics       *metricsState
 	trustProxy    bool
 	mux           *http.ServeMux
 }
@@ -74,7 +75,7 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.NewWithSandboxes(store, sandboxService),
-		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), trustProxy: cfg.TrustProxy, mux: http.NewServeMux(),
+		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), metrics: newMetricsState(), trustProxy: cfg.TrustProxy, mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
@@ -84,7 +85,7 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.securityHeaders(s.cors(s.console(s.requireAuth(s.mux))))
+	return s.metricsMiddleware(s.securityHeaders(s.cors(s.console(s.requireAuth(s.mux)))))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -114,7 +115,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 	fsys := os.DirFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" ||
+		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" || p == "/readyz" || p == "/metrics" || p == "/openapi.yaml" ||
 			strings.HasPrefix(p, "/.well-known/") || p == "/oauth/register" || p == "/oauth/token" || p == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
 			return
@@ -150,7 +151,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
+		if path == "/healthz" || path == "/readyz" || path == "/metrics" || path == "/openapi.yaml" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
 			strings.HasPrefix(path, "/api/v1/share/") || strings.HasPrefix(path, "/.well-known/") ||
 			path == "/oauth/register" || path == "/oauth/token" || path == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
@@ -239,6 +240,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "service": "cadelora-api", "version": s.cfg.Version})
 	})
+	s.mux.HandleFunc("GET /readyz", s.readyz)
+	s.mux.HandleFunc("GET /metrics", s.metricsEndpoint)
+	s.mux.HandleFunc("GET /openapi.yaml", s.openapiSpec)
 	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.oauthProtectedResource)
 	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.oauthProtectedResource)
 	s.mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.oauthAuthorizationServer)

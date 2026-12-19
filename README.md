@@ -18,6 +18,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries and a delivery log.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
 - Runs can be cancelled while waiting or running (attempts stop and budget reservations release; runs with pending actions must be resolved first) from the run page, REST, or MCP.
+- Ops endpoints: `/readyz` checks Postgres and artifact storage, `/metrics` exposes Prometheus counters and DB gauges (optional `CADELORA_METRICS_TOKEN`), and `/openapi.yaml` serves the OpenAPI 3.1 contract.
 - Share links give customers a read-only status page for one run with an expiry and revocation; tokens are stored hashed and the public view omits internal fields.
 - OAuth access is rechecked against current workspace membership and role on every request and refresh, so removing or demoting a member cuts off connected apps; users can disconnect apps from Settings or via `POST /oauth/revoke`.
 - Sensitive endpoints have per-IP or per-workspace rate limits, responses carry standard security headers, direct-TLS Postgres connections verify certificates, and production startup requires a public URL and strong worker token.

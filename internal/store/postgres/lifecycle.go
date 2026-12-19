@@ -521,7 +521,7 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 			SELECT attempt_no, started_at IS NOT NULL
 			FROM cadelora.attempts
 			WHERE attempt_id=$1::uuid AND status IN ('leased', 'running') AND lease_expires_at < now()
-			FOR UPDATE`, c.attemptID).Scan(&e.attemptNo, &e.started)
+			FOR UPDATE SKIP LOCKED`, c.attemptID).Scan(&e.attemptNo, &e.started)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
