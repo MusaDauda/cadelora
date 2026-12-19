@@ -76,6 +76,7 @@ export type UsageEvent = {
 export type Member = { userId: string; email: string; name?: string; role: string; createdAt: string }
 export type APIKey = {
   id: string; name: string; prefix: string; createdBy: string
+  scopes?: string[]; expiresAt?: string
   lastUsedAt?: string; revokedAt?: string; createdAt: string
 }
 export type CreatedAPIKey = APIKey & { token: string }

@@ -21,6 +21,8 @@ type APIKey struct {
 	Name       string     `json:"name"`
 	Prefix     string     `json:"prefix"`
 	CreatedBy  string     `json:"createdBy"`
+	Scopes     []string   `json:"scopes"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -37,6 +39,10 @@ func hashAPIKey(token string) string {
 }
 
 func (s *Store) CreateAPIKey(ctx context.Context, orgID, name, createdBy string) (*CreatedAPIKey, error) {
+	return s.CreateAPIKeyWithOptions(ctx, orgID, name, createdBy, []string{"mcp:read", "mcp:write"}, nil)
+}
+
+func (s *Store) CreateAPIKeyWithOptions(ctx context.Context, orgID, name, createdBy string, scopes []string, expiresAt *time.Time) (*CreatedAPIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 100 {
 		return nil, ErrInvalidState
@@ -54,12 +60,12 @@ func (s *Store) CreateAPIKey(ctx context.Context, orgID, name, createdBy string)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO cadelora.api_keys (api_key_id, org_id, name, prefix, key_hash, created_by)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)`,
-		keyID, orgID, name, prefix, hashAPIKey(token), createdBy); err != nil {
+		INSERT INTO cadelora.api_keys (api_key_id, org_id, name, prefix, key_hash, created_by, scopes, expires_at)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8)`,
+		keyID, orgID, name, prefix, hashAPIKey(token), createdBy, scopes, expiresAt); err != nil {
 		return nil, err
 	}
-	meta, err := json.Marshal(map[string]string{"name": name})
+	meta, err := json.Marshal(map[string]any{"name": name, "scopes": scopes})
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +77,10 @@ func (s *Store) CreateAPIKey(ctx context.Context, orgID, name, createdBy string)
 	}
 	var created CreatedAPIKey
 	if err := tx.QueryRow(ctx, `
-		SELECT api_key_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		SELECT api_key_id::text, name, prefix, created_by, scopes, expires_at, last_used_at, revoked_at, created_at
 		FROM cadelora.api_keys WHERE api_key_id=$1::uuid`, keyID).Scan(
 		&created.ID, &created.Name, &created.Prefix, &created.CreatedBy,
-		&created.LastUsedAt, &created.RevokedAt, &created.CreatedAt); err != nil {
+		&created.Scopes, &created.ExpiresAt, &created.LastUsedAt, &created.RevokedAt, &created.CreatedAt); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -86,7 +92,7 @@ func (s *Store) CreateAPIKey(ctx context.Context, orgID, name, createdBy string)
 
 func (s *Store) ListAPIKeys(ctx context.Context, orgID string) ([]APIKey, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT api_key_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		SELECT api_key_id::text, name, prefix, created_by, scopes, expires_at, last_used_at, revoked_at, created_at
 		FROM cadelora.api_keys
 		WHERE org_id = $1::uuid
 		ORDER BY created_at DESC
@@ -98,7 +104,7 @@ func (s *Store) ListAPIKeys(ctx context.Context, orgID string) ([]APIKey, error)
 	out := []APIKey{}
 	for rows.Next() {
 		var k APIKey
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedBy, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedBy, &k.Scopes, &k.ExpiresAt, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -136,10 +142,10 @@ func (s *Store) ValidateAPIKey(ctx context.Context, token string) (*APIKey, erro
 	}
 	var k APIKey
 	err := s.Pool.QueryRow(ctx, `
-		SELECT api_key_id::text, org_id::text, name, prefix, created_by, last_used_at, revoked_at, created_at
+		SELECT api_key_id::text, org_id::text, name, prefix, created_by, scopes, expires_at, last_used_at, revoked_at, created_at
 		FROM cadelora.api_keys
-		WHERE key_hash = $1 AND revoked_at IS NULL`,
-		hashAPIKey(token)).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.CreatedBy, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt)
+		WHERE key_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`,
+		hashAPIKey(token)).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.CreatedBy, &k.Scopes, &k.ExpiresAt, &k.LastUsedAt, &k.RevokedAt, &k.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

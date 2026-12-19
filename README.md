@@ -20,6 +20,8 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Share links give customers a read-only status page for one run with an expiry and revocation; tokens are stored hashed and the public view omits internal fields.
 - OAuth access is rechecked against current workspace membership and role on every request and refresh, so removing or demoting a member cuts off connected apps; users can disconnect apps from Settings or via `POST /oauth/revoke`.
 - Sensitive endpoints have per-IP or per-workspace rate limits, responses carry standard security headers, direct-TLS Postgres connections verify certificates, and production startup requires a public URL and strong worker token.
+- API keys can be read-only or read/write and optionally expire; read-only keys cannot run writes through MCP.
+- Admins can export a workspace JSON copy and erase a workspace with a typed confirmation. Erasure deletes tenant rows through database cascades.
 - Sandboxes run isolated Linux VMs through Archil's control plane: create, list, pause, resume, stop, delete, run shell commands, and usage. Each workspace can keep up to 3 active sandboxes (up to 4 vCPU and 8 GiB each), every action is audited, and the console and MCP tools show an hourly cost estimate. Deleting requires an operator.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` supports MCP OAuth 2.1 for Claude/ChatGPT web connectors: protected-resource and authorization-server discovery, dynamic client registration, authorization-code + PKCE (S256), rotating refresh tokens, and a console consent page. API keys and Clerk sessions still work with a bearer header.

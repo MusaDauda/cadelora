@@ -16,6 +16,8 @@ export function SettingsPage() {
   const [busy, setBusy] = useState('')
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  const [keyAccess, setKeyAccess] = useState('readwrite')
+  const [keyExpiry, setKeyExpiry] = useState(0)
   const [newKey, setNewKey] = useState<CreatedAPIKey | null>(null)
   const [grants, setGrants] = useState<OAuthGrant[]>([])
   const [copied, setCopied] = useState(false)
@@ -55,8 +57,9 @@ export function SettingsPage() {
     setCreating(true)
     try {
       const token = await getToken()
+      const scopes = keyAccess === 'read' ? ['mcp:read'] : ['mcp:read', 'mcp:write']
       const data = await apiFetch<{ apiKey: CreatedAPIKey }>('/api/v1/api-keys', token, {
-        method: 'POST', body: JSON.stringify({ name }),
+        method: 'POST', body: JSON.stringify({ name, scopes, expiresInDays: keyExpiry }),
       })
       setNewKey(data.apiKey)
       setCopied(false)
@@ -80,6 +83,39 @@ export function SettingsPage() {
       setError(e instanceof Error ? e.message : 'Could not revoke API key.')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function exportWorkspace() {
+    setError('')
+    try {
+      const token = await getToken()
+      const response = await fetch('/api/v1/orgs/me/export', { headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) throw new Error('Could not export workspace data.')
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'cadelora-workspace-export.json'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not export workspace data.')
+    }
+  }
+
+  async function eraseWorkspace() {
+    const typed = window.prompt('This permanently deletes the workspace and all its runs, queues, schedules, files and settings. Type ERASE WORKSPACE to continue.')
+    if (typed !== 'ERASE WORKSPACE') return
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch('/api/v1/orgs/me/erasure', token, { method: 'POST', body: JSON.stringify({ confirm: typed }) })
+      window.location.href = '/'
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not erase workspace.')
     }
   }
 
@@ -135,20 +171,46 @@ export function SettingsPage() {
               </div>
             ))}
           </section>
+          {isAdmin && (
+            <section className="card pad">
+              <h2>Data and compliance</h2>
+              <p className="muted">Download a JSON copy of workspace data, or permanently erase this workspace.</p>
+              <div className="form-actions">
+                <button className="btn" onClick={() => void exportWorkspace()}>Export workspace data</button>
+                <button className="btn" onClick={() => void eraseWorkspace()}>Erase workspace</button>
+              </div>
+            </section>
+          )}
           {isAdmin ? <section className="card pad form-card">
             <h2>API keys</h2>
             <form className="form-grid" onSubmit={(e) => void create(e)}>
               <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required /></label>
+              <label className="field"><span>Access</span>
+                <select className="input" value={keyAccess} onChange={(e) => setKeyAccess(e.target.value)}>
+                  <option value="readwrite">Read and write</option>
+                  <option value="read">Read only</option>
+                </select>
+              </label>
+              <label className="field"><span>Expires</span>
+                <select className="input" value={keyExpiry} onChange={(e) => setKeyExpiry(Number(e.target.value))}>
+                  <option value={0}>Never</option>
+                  <option value={30}>30 days</option>
+                  <option value={90}>90 days</option>
+                  <option value={365}>1 year</option>
+                </select>
+              </label>
               <div className="form-actions"><button className="btn primary" disabled={creating}>{creating ? 'Creating…' : 'Create API key'}</button></div>
             </form>
             <p className="muted">MCP endpoint: <code className="code">{window.location.origin}/mcp</code>. Send an API key as <code>Authorization: Bearer …</code>, or connect Claude or ChatGPT through OAuth.</p>
             <table>
-              <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Name</th><th>Key</th><th>Access</th><th>Expires</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
               <tbody>
-                {keys.length === 0 ? <tr><td colSpan={6}><div className="empty">No API keys yet.</div></td></tr> : keys.map((k) => (
+                {keys.length === 0 ? <tr><td colSpan={8}><div className="empty">No API keys yet.</div></td></tr> : keys.map((k) => (
                   <tr key={k.id}>
                     <td>{k.name}</td>
                     <td className="mono">{k.prefix}…</td>
+                    <td>{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
+                    <td>{k.expiresAt ? new Date(k.expiresAt).toLocaleDateString() : 'Never'}</td>
                     <td>{new Date(k.createdAt).toLocaleDateString()}</td>
                     <td>{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : 'Never'}</td>
                     <td>{k.revokedAt ? <span className="chip failed">revoked</span> : <span className="chip succeeded">active</span>}</td>

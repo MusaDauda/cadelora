@@ -174,7 +174,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeInternalError(w, err)
 				return
 			}
-			p := auth.Principal{UserID: "api_key:" + key.ID, OrgID: key.OrgID, Role: "developer"}
+			p := auth.Principal{UserID: "api_key:" + key.ID, OrgID: key.OrgID, Role: "developer", Scopes: key.Scopes}
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 			return
 		}
@@ -255,6 +255,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/artifacts/{id}/content", s.uploadArtifact)
 	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.downloadArtifact)
 	s.mux.HandleFunc("DELETE /api/v1/artifacts/{id}", s.deleteArtifact)
+	s.mux.HandleFunc("GET /api/v1/orgs/me/export", s.exportWorkspace)
+	s.mux.HandleFunc("POST /api/v1/orgs/me/erasure", s.eraseWorkspace)
 	s.mux.HandleFunc("GET /api/v1/audit", s.listAudit)
 	s.mux.HandleFunc("GET /api/v1/notifications/endpoints", s.listNotificationEndpoints)
 	s.mux.HandleFunc("POST /api/v1/notifications/endpoints", s.createNotificationEndpoint)
@@ -549,7 +551,7 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := mcp.Caller{
 		OrgID: p.OrgID, Role: p.Role, ActorType: actorTypeFor(p), ActorID: actorIDFor(p),
-		OAuth: strings.HasPrefix(p.UserID, "oauth:"), Scopes: p.Scopes,
+		Scoped: isAPIKeyPrincipal(p) || strings.HasPrefix(p.UserID, "oauth:"), Scopes: p.Scopes,
 	}
 	resp := s.mcp.Handle(r.Context(), caller, body)
 	if resp == nil {
@@ -1094,12 +1096,39 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name          string   `json:"name"`
+		Scopes        []string `json:"scopes"`
+		ExpiresInDays int      `json:"expiresInDays"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	key, err := s.store.CreateAPIKey(r.Context(), p.OrgID, req.Name, p.UserID)
+	scopes := []string{}
+	seen := map[string]bool{}
+	if len(req.Scopes) == 0 {
+		scopes = []string{rbac.ScopeRead, rbac.ScopeWrite}
+	} else {
+		for _, sc := range req.Scopes {
+			if sc != rbac.ScopeRead && sc != rbac.ScopeWrite {
+				writeError(w, 400, "scopes may only include mcp:read and mcp:write")
+				return
+			}
+			if !seen[sc] {
+				seen[sc] = true
+				scopes = append(scopes, sc)
+			}
+		}
+	}
+	var expiresAt *time.Time
+	if req.ExpiresInDays != 0 {
+		if req.ExpiresInDays < 1 || req.ExpiresInDays > 365 {
+			writeError(w, 400, "expiresInDays must be between 1 and 365")
+			return
+		}
+		t := time.Now().UTC().AddDate(0, 0, req.ExpiresInDays)
+		expiresAt = &t
+	}
+	key, err := s.store.CreateAPIKeyWithOptions(r.Context(), p.OrgID, req.Name, p.UserID, scopes, expiresAt)
 	if errors.Is(err, postgres.ErrInvalidState) {
 		writeError(w, 400, "name is required (100 characters max)")
 		return

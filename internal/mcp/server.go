@@ -31,7 +31,7 @@ type Caller struct {
 	Role      string
 	ActorType string // "user" or "api_key"
 	ActorID   string
-	OAuth     bool
+	Scoped    bool
 	Scopes    []string
 }
 
@@ -382,7 +382,7 @@ func (s *Server) Handle(ctx context.Context, c Caller, raw []byte) *rpcResponse 
 				break
 			}
 		}
-		if c.OAuth && !c.hasScope(tool.scope) {
+		if c.Scoped && !c.hasScope(tool.scope) {
 			resp.Result = toolError("this token does not have the " + tool.scope + " scope")
 			break
 		}
