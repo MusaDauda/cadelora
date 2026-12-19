@@ -290,6 +290,14 @@ paths:
       responses:
         "201":
           description: Created batch
+  /api/v1/batches/{id}:
+    get:
+      summary: Get a batch with its runs
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Batch summary and member runs
   /api/v1/artifacts:
     get:
       summary: List artifacts
@@ -424,6 +432,94 @@ paths:
       responses:
         "200":
           description: vCPU-hours, GiB-hours, and provider cost
+  /api/v1/workers:
+    get:
+      summary: List workers observed from attempt history
+      responses:
+        "200":
+          description: Workers
+  /api/v1/workers/claim:
+    post:
+      summary: Claim work for a worker
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workerId]
+              properties:
+                workerId:
+                  type: string
+                queueId:
+                  type: string
+                  format: uuid
+                leaseSeconds:
+                  type: integer
+      responses:
+        "200":
+          description: Claimed work or null
+  /api/v1/worker-tokens:
+    get:
+      summary: List workspace worker tokens
+      responses:
+        "200":
+          description: Worker tokens
+    post:
+      summary: Create a workspace worker token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Worker token (token shown once)
+  /api/v1/worker-tokens/{id}:
+    delete:
+      summary: Revoke a workspace worker token
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Revoked
+  /api/v1/attempts/{id}/start:
+    post:
+      summary: Start a claimed attempt
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Started
+  /api/v1/attempts/{id}/heartbeat:
+    post:
+      summary: Extend an attempt lease
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Lease expiry
+  /api/v1/attempts/{id}/logs:
+    post:
+      summary: Append a worker log line
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Logged
+  /api/v1/attempts/{id}/complete:
+    post:
+      summary: Complete an attempt
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Updated run
   /api/v1/usage:
     get:
       summary: Get workspace usage summary

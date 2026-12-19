@@ -95,7 +95,7 @@ export function WorkersPage() {
   }
 
   const active = workers.filter((w) => w.status === 'active').length
-  const command = `CADELORA_API_URL=${window.location.origin}\nWORKER_API_TOKEN=${createdToken || '<your worker token>'}\ncadelora-worker`
+  const command = `export CADELORA_API_URL=${window.location.origin}\nexport WORKER_API_TOKEN=${createdToken || '<your worker token>'}\ncadelora-worker`
 
   return (
     <>

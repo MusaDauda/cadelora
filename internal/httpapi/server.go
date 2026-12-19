@@ -324,6 +324,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/schedules/{id}/run", s.runScheduleNow)
 	s.mux.HandleFunc("GET /api/v1/batches", s.listBatches)
 	s.mux.HandleFunc("POST /api/v1/batches", s.createBatch)
+	s.mux.HandleFunc("GET /api/v1/batches/{id}", s.getBatch)
 	s.mux.HandleFunc("POST /api/v1/batches/{id}/cancel", s.cancelBatch)
 	s.mux.HandleFunc("GET /api/v1/sandboxes", s.listSandboxes)
 	s.mux.HandleFunc("POST /api/v1/sandboxes", s.createSandbox)
@@ -1343,6 +1344,30 @@ func (s *Server) listBatches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"batches": batches})
 }
 
+func (s *Server) getBatch(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid batch id")
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	b, err := s.store.GetBatch(r.Context(), p.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "batch not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	jobs, err := s.store.ListBatchJobs(r.Context(), p.OrgID, id, 500)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"batch": b, "jobs": jobs})
+}
+
 func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		QueueID  string            `json:"queueId"`
@@ -1649,12 +1674,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
-	if !s.workerCanAccessAttempt(r) {
-		writeError(w, 404, "attempt not found")
-		return
-	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
+		return
+	}
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
 		return
 	}
 	var req struct {
@@ -1680,12 +1705,12 @@ func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
-	if !s.workerCanAccessAttempt(r) {
-		writeError(w, 404, "attempt not found")
-		return
-	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
+		return
+	}
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
 		return
 	}
 	var req struct {
@@ -1716,12 +1741,12 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) attemptLog(w http.ResponseWriter, r *http.Request) {
-	if !s.workerCanAccessAttempt(r) {
-		writeError(w, 404, "attempt not found")
-		return
-	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
+		return
+	}
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
 		return
 	}
 	var req struct {
@@ -1749,12 +1774,12 @@ func (s *Server) attemptLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
-	if !s.workerCanAccessAttempt(r) {
-		writeError(w, 404, "attempt not found")
-		return
-	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
+		return
+	}
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
 		return
 	}
 	var req struct {

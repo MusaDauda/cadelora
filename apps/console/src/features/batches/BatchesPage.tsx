@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Batch, type QueueSummary, type TaskDefinition } from '../../lib/api'
+import { Link } from 'react-router-dom'
+import { apiFetch, type Batch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, Icon, Modal, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
@@ -23,6 +24,10 @@ export function BatchesPage() {
   const [task, setTask] = useState('echo')
   const [payloads, setPayloads] = useState('[{"item":1},{"item":2}]')
   const [createOpen, setCreateOpen] = useState(false)
+  const [detail, setDetail] = useState<Batch | null>(null)
+  const [detailJobs, setDetailJobs] = useState<Job[]>([])
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
 
   async function load() {
     setLoading(true)
@@ -47,6 +52,39 @@ export function BatchesPage() {
   }
 
   useEffect(() => { void load() }, [])
+
+  async function openBatch(batch: Batch) {
+    setDetail(batch)
+    setDetailError('')
+    setDetailLoading(true)
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ batch: Batch; jobs: Job[] }>(`/api/v1/batches/${batch.id}`, token)
+      setDetail(data.batch)
+      setDetailJobs(data.jobs ?? [])
+    } catch (e) {
+      setDetailError(e instanceof Error ? e.message : 'Could not load batch runs.')
+    } finally {
+      setDetailLoading(false)
+    }
+  }
+
+  async function refreshDetail() {
+    if (!detail) return
+    setDetailLoading(true)
+    setDetailError('')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ batch: Batch; jobs: Job[] }>(`/api/v1/batches/${detail.id}`, token)
+      setDetail(data.batch)
+      setDetailJobs(data.jobs ?? [])
+      await load()
+    } catch (e) {
+      setDetailError(e instanceof Error ? e.message : 'Could not load batch runs.')
+    } finally {
+      setDetailLoading(false)
+    }
+  }
 
   async function create(event: FormEvent) {
     event.preventDefault()
@@ -95,6 +133,7 @@ export function BatchesPage() {
       await apiFetch(`/api/v1/batches/${batch.id}/cancel`, token, { method: 'POST' })
       toast('Batch cancelled')
       await load()
+      if (detail?.id === batch.id) await refreshDetail()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not cancel batch.')
     } finally {
@@ -144,7 +183,7 @@ export function BatchesPage() {
               <tbody>
                 {batches.map((b) => (
                   <tr key={b.id}>
-                    <td>{b.name}</td>
+                    <td><button type="button" className="link-btn" onClick={() => void openBatch(b)}>{b.name}</button></td>
                     <td>{b.task}</td>
                     <td><StatusChip status={b.status} /></td>
                     <td>{b.total}</td>
@@ -161,6 +200,53 @@ export function BatchesPage() {
             </div>
           )}
       </div>
+      <Modal
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+        title={detail ? detail.name : 'Batch'}
+        description={detail ? `${detail.task} · ${detail.total} runs · created ${new Date(detail.createdAt).toLocaleString()}` : ''}
+        width={860}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => void refreshDetail()} disabled={detailLoading}>{detailLoading ? 'Refreshing…' : 'Refresh'}</button>
+            {canOperate && detail?.status === 'running' && (
+              <button type="button" className="btn danger" onClick={() => detail && void cancel(detail)}>Cancel batch</button>
+            )}
+            <button type="button" className="btn primary" onClick={() => setDetail(null)}>Done</button>
+          </>
+        )}
+      >
+        {detail && (
+          <>
+            {detailError && <div className="callout error" role="alert">{detailError}</div>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <StatusChip status={detail.status} />
+              <span className="muted">{detail.succeeded} succeeded · {detail.failed + detail.deadLettered} failed · {detail.cancelled} cancelled · {detail.ready + detail.running} pending</span>
+            </div>
+            <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={detail.total} aria-valuenow={detail.succeeded + detail.failed + detail.deadLettered + detail.cancelled} aria-label="Batch completion">
+              <div className="bar" style={{ width: `${detail.total ? Math.round(((detail.succeeded + detail.failed + detail.deadLettered + detail.cancelled) / detail.total) * 100) : 0}%` }} />
+            </div>
+            <div className="table-wrap" style={{ marginTop: 14, maxHeight: 420, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>Run</th><th>Status</th><th>Attempts</th><th>Payload</th><th>Created</th></tr></thead>
+                <tbody>
+                  {detailLoading && detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">Loading runs…</td></tr>
+                    : detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">No runs in this batch.</td></tr>
+                    : detailJobs.map((j) => (
+                      <tr key={j.id}>
+                        <td><Link className="mono" to={`/runs/${j.id}`} onClick={() => setDetail(null)}>{j.id.slice(0, 8)}</Link></td>
+                        <td><StatusChip status={j.status} /></td>
+                        <td>{j.attemptCount} / {j.maxAttempts}</td>
+                        <td><code className="mono" style={{ fontSize: 11 }}>{JSON.stringify(j.payload ?? {}).slice(0, 80)}</code></td>
+                        <td className="muted">{new Date(j.createdAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Modal>
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}

@@ -239,3 +239,27 @@ func (s *Store) CancelBatch(ctx context.Context, orgID, batchID, actorType, acto
 	}
 	return s.GetBatch(ctx, orgID, batchID)
 }
+
+func (s *Store) ListBatchJobs(ctx context.Context, orgID, batchID string, limit int) ([]Job, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT job_id::text, org_id::text, queue_id::text, task, payload, status, attempt_count, max_attempts, COALESCE(idempotency_key,''), created_at, updated_at
+		FROM cadelora.jobs
+		WHERE org_id=$1::uuid AND batch_id=$2::uuid
+		ORDER BY created_at, job_id LIMIT $3`, orgID, batchID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		var j Job
+		if err := rows.Scan(&j.ID, &j.OrgID, &j.QueueID, &j.Task, &j.Payload, &j.Status, &j.AttemptCount, &j.MaxAttempts, &j.IdempotencyKey, &j.CreatedAt, &j.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}

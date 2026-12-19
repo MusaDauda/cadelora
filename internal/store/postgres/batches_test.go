@@ -56,6 +56,13 @@ func TestBatchCreateCancel(t *testing.T) {
 			t.Fatalf("job %s status = %s", j.ID, j.Status)
 		}
 	}
+	batchJobs, err := s.ListBatchJobs(ctx, orgID, b.ID, 10)
+	if err != nil || len(batchJobs) != 3 {
+		t.Fatalf("batch jobs = %d, err %v", len(batchJobs), err)
+	}
+	if other, _ := s.ListBatchJobs(ctx, otherOrg, b.ID, 10); len(other) != 0 {
+		t.Fatalf("cross-org batch jobs = %d, want 0", len(other))
+	}
 	attempts, _ := s.ListAttempts(ctx, a.JobID)
 	if len(attempts) != 1 || attempts[0].Status != "cancelled" {
 		t.Fatalf("attempts = %+v", attempts)

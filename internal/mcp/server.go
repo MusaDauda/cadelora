@@ -648,7 +648,11 @@ func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (a
 	if batch == nil {
 		return nil, errors.New("batch not found")
 	}
-	return map[string]any{"batch": batch}, nil
+	jobs, err := s.store.ListBatchJobs(ctx, c.OrgID, id, 500)
+	if err != nil {
+		return nil, errors.New("could not list batch runs")
+	}
+	return map[string]any{"batch": batch, "runs": jobs}, nil
 }
 
 func (s *Server) listArtifacts(ctx context.Context, c Caller, args map[string]any) (any, error) {

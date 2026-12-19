@@ -195,6 +195,16 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("cross-org batch cancel status = %d, want 404", rec.Code)
 	}
 	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/batches/"+batchB, nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org batch get status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/batches/not-a-uuid", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid batch get status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/batches/not-a-uuid/cancel", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid batch cancel status = %d, want 400", rec.Code)

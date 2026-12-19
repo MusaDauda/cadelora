@@ -27,7 +27,7 @@ type WorkerToken struct {
 
 type CreatedWorkerToken struct {
 	WorkerToken
-	Token string `json:"token"`
+	Token string `json:"-"`
 }
 
 func hashWorkerToken(token string) string {
