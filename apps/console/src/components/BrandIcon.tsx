@@ -46,14 +46,18 @@ export function BrandIcon({ name, size = 16, className }: { name: BrandName; siz
     case 'linux':
       return (
         <svg {...common}>
-          <rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor" fillOpacity=".1" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M8.5 10.5l2.5 2-2.5 2M13 14.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M12 3.4c-2.4 0-4 1.8-4 4.2 0 1.2.3 2.1.3 3.2-.2 1.7-2.3 3.6-2.3 6 0 2.6 2.5 4.1 6 4.1s6-1.5 6-4.1c0-2.4-2.1-4.3-2.3-6 0-1.1.3-2 .3-3.2 0-2.4-1.6-4.2-4-4.2z" fill="currentColor" fillOpacity=".1" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+          <circle cx="10.4" cy="8.2" r=".85" fill="currentColor" />
+          <circle cx="13.6" cy="8.2" r=".85" fill="currentColor" />
+          <path d="M11.1 10.3l.9 1.1.9-1.1z" fill="#F5A623" />
+          <path d="M8.5 18.6c.9.6 2.1.9 3.5.9s2.6-.3 3.5-.9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M9.2 20.6l-.6 1.1M14.8 20.6l.6 1.1" stroke="#F5A623" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       )
     case 'openai':
       return (
         <svg {...common}>
-          <g stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round">
+          <g stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
             <path d="M12 3.2a4.3 4.3 0 014.1 3.1l3 1.7a4.3 4.3 0 01.9 5.6 4.3 4.3 0 01-3.2 4.2l-1.7 3a4.3 4.3 0 01-5.6.9 4.3 4.3 0 01-4.2-3.2l-3-1.7a4.3 4.3 0 01-.9-5.6 4.3 4.3 0 013.2-4.2l1.7-3A4.3 4.3 0 0112 3.2z" />
             <path d="M12 7.2l4.1 2.4v4.8L12 16.8l-4.1-2.4V9.6z" />
             <path d="M12 3.2v4M16.1 9.6l3.5-2M16.1 14.4l3.5 2M12 20.8v-4M7.9 14.4l-3.5 2M7.9 9.6l-3.5-2" />
@@ -63,12 +67,11 @@ export function BrandIcon({ name, size = 16, className }: { name: BrandName; siz
     case 'claude':
       return (
         <svg {...common}>
-          <g stroke="#D97757" strokeWidth="1.9" strokeLinecap="round">
-            <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
-            <path d="M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2" />
-            <path d="M8.7 2.8l1.6 5.9M15.3 21.2l-1.6-5.9M2.8 8.7l5.9 1.6M21.2 15.3l-5.9-1.6" strokeWidth="1.4" />
+          <g stroke="#D97757" strokeWidth="2" strokeLinecap="round">
+            <path d="M12 3v5M12 16v5M3 12h5M16 12h5" />
+            <path d="M5.6 5.6l3.5 3.5M14.9 14.9l3.5 3.5M18.4 5.6l-3.5 3.5M9.1 14.9l-3.5 3.5" />
+            <path d="M8.6 3.2l1.5 5.2M15.4 20.8l-1.5-5.2M3.2 8.6l5.2 1.5M20.8 15.4l-5.2-1.5" strokeWidth="1.5" />
           </g>
-          <circle cx="12" cy="12" r="2" fill="#D97757" />
         </svg>
       )
     case 'stripe':
@@ -81,14 +84,14 @@ export function BrandIcon({ name, size = 16, className }: { name: BrandName; siz
     case 'email':
       return (
         <svg {...common}>
-          <rect x="2.8" y="5" width="18.4" height="14" rx="3" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M4.5 7.5l7.5 5.5 7.5-5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="2.8" y="5" width="18.4" height="14" rx="3" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M4.5 7.5l7.5 5.5 7.5-5.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )
     case 'webhook':
       return (
         <svg {...common}>
-          <g stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round">
+          <g stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round">
             <circle cx="6.2" cy="17.5" r="2.6" />
             <circle cx="17.8" cy="17.5" r="2.6" />
             <circle cx="12" cy="6.2" r="2.6" />
@@ -99,22 +102,22 @@ export function BrandIcon({ name, size = 16, className }: { name: BrandName; siz
     case 'http':
       return (
         <svg {...common}>
-          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M3.5 12h17M12 3c2.6 2.4 4 5.5 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.5-4-9s1.4-6.6 4-9z" stroke="currentColor" strokeWidth="1.3" />
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M3.5 12h17M12 3c2.6 2.4 4 5.5 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.5-4-9s1.4-6.6 4-9z" stroke="currentColor" strokeWidth="1.6" />
         </svg>
       )
     case 'echo':
       return (
         <svg {...common}>
-          <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M8.5 12l2.4 2.4 4.6-4.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M8.5 12l2.4 2.4 4.6-4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )
     case 'sleep':
       return (
         <svg {...common}>
-          <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )
     default:

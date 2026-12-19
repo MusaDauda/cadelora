@@ -8,63 +8,74 @@ export type IconName =
   | 'stop' | 'trash' | 'alert' | 'clock' | 'lock' | 'key' | 'download' | 'arrowLeft' | 'filter'
   | 'spark' | 'box' | 'zap' | 'info' | 'layers' | 'eye' | 'upload'
 
+const iconPaths: Record<IconName, ReactNode> = {
+  runs: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></>,
+  actions: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 12l2 2 4-4" /></>,
+  schedules: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
+  batches: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5M3 16l9 5 9-5" /></>,
+  queues: <><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></>,
+  workers: <><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></>,
+  artifacts: <><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h6" /></>,
+  sandboxes: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></>,
+  notifications: <><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+  billing: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h3" /></>,
+  settings: <><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" /><circle cx="4" cy="12" r="2" /><circle cx="12" cy="10" r="2" /><circle cx="20" cy="16" r="2" /></>,
+  audit: <><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
+  bell: <><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  moon: <><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z" /></>,
+  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+  close: <><path d="M6 6l12 12M18 6L6 18" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
+  refresh: <><path d="M21 12a9 9 0 11-2.64-6.36" /><path d="M21 3v6h-6" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 012-2h9" /></>,
+  check: <><path d="M20 6L9 17l-5-5" /></>,
+  chevronDown: <><path d="M6 9l6 6 6-6" /></>,
+  chevronRight: <><path d="M9 6l6 6-6 6" /></>,
+  chevronLeft: <><path d="M15 6l-6 6 6 6" /></>,
+  more: <><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" /></>,
+  external: <><path d="M14 3h7v7M10 14L21 3" /><path d="M21 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h5" /></>,
+  book: <><path d="M4 19.5A2.5 2.5 0 016.5 17H20" /><path d="M4 19.5V5a2 2 0 012-2h12a2 2 0 012 2v12H6.5A2.5 2.5 0 004 19.5z" /><path d="M8 7h8M8 11h6" /></>,
+  activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></>,
+  play: <><path d="M8 5l11 7-11 7z" /></>,
+  pause: <><path d="M9 5v14M15 5v14" strokeWidth="2.6" /></>,
+  stop: <><rect x="6" y="6" width="12" height="12" rx="2" /></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></>,
+  alert: <><path d="M10.3 3.9L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  lock: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></>,
+  download: <><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></>,
+  arrowLeft: <><path d="M19 12H5M11 6l-6 6 6 6" /></>,
+  filter: <><path d="M3 5h18l-7 8v6l-4 2v-8z" /></>,
+  spark: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 3v4M21 5h-4" /></>,
+  box: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
+  zap: <><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
+  layers: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5M3 16l9 5 9-5" /></>,
+  eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  upload: <><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></>,
+}
+
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
-  const common = {
-    width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
-    'aria-hidden': true, className,
-  }
-  switch (name) {
-    case 'runs': return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></svg>
-    case 'actions': return <svg {...common}><path d="M12 3l9 16H3z" /><path d="M12 9v4M12 16.5h.01" /></svg>
-    case 'schedules': return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></svg>
-    case 'batches': return <svg {...common}><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5" /><path d="M3 16l9 5 9-5" /></svg>
-    case 'queues': return <svg {...common}><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-    case 'workers': return <svg {...common}><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg>
-    case 'artifacts': return <svg {...common}><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6" /></svg>
-    case 'sandboxes': return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></svg>
-    case 'notifications': return <svg {...common}><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
-    case 'billing': return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></svg>
-    case 'settings': return <svg {...common}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg>
-    case 'audit': return <svg {...common}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h6" /></svg>
-    case 'search': return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-    case 'bell': return <svg {...common}><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
-    case 'sun': return <svg {...common}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-    case 'moon': return <svg {...common}><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z" /></svg>
-    case 'menu': return <svg {...common}><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-    case 'close': return <svg {...common}><path d="M6 6l12 12M18 6L6 18" /></svg>
-    case 'plus': return <svg {...common}><path d="M12 5v14M5 12h14" /></svg>
-    case 'refresh': return <svg {...common}><path d="M21 12a9 9 0 11-2.6-6.4" /><path d="M21 3v6h-6" /></svg>
-    case 'copy': return <svg {...common}><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 012-2h9" /></svg>
-    case 'check': return <svg {...common}><path d="M20 6L9 17l-5-5" /></svg>
-    case 'chevronDown': return <svg {...common}><path d="M6 9l6 6 6-6" /></svg>
-    case 'chevronRight': return <svg {...common}><path d="M9 6l6 6-6 6" /></svg>
-    case 'chevronLeft': return <svg {...common}><path d="M15 6l-6 6 6 6" /></svg>
-    case 'more': return <svg {...common}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
-    case 'external': return <svg {...common}><path d="M14 3h7v7M10 14L21 3" /><path d="M21 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h5" /></svg>
-    case 'book': return <svg {...common}><path d="M4 5a2 2 0 012-2h14v18H6a2 2 0 01-2-2z" /><path d="M8 7h8M8 11h6" /></svg>
-    case 'activity': return <svg {...common}><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
-    case 'terminal': return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></svg>
-    case 'play': return <svg {...common}><path d="M7 4l13 8-13 8z" /></svg>
-    case 'pause': return <svg {...common}><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-    case 'stop': return <svg {...common}><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
-    case 'trash': return <svg {...common}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
-    case 'alert': return <svg {...common}><path d="M12 3l9 16H3z" /><path d="M12 9v4M12 16.5h.01" /></svg>
-    case 'clock': return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-    case 'lock': return <svg {...common}><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></svg>
-    case 'key': return <svg {...common}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></svg>
-    case 'download': return <svg {...common}><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg>
-    case 'arrowLeft': return <svg {...common}><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-    case 'filter': return <svg {...common}><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>
-    case 'spark': return <svg {...common}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>
-    case 'box': return <svg {...common}><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
-    case 'zap': return <svg {...common}><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
-    case 'info': return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-    case 'layers': return <svg {...common}><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5" /><path d="M3 16l9 5 9-5" /></svg>
-    case 'eye': return <svg {...common}><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></svg>
-    case 'upload': return <svg {...common}><path d="M12 21V9M7 14l5-5 5 5M4 3h16" /></svg>
-    default: return null
-  }
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {iconPaths[name]}
+    </svg>
+  )
 }
 
 const statusMap: Record<string, { tone: string; icon: IconName }> = {
