@@ -37,9 +37,10 @@ func testFrame(channel uint64, bodyField int, body []byte) []byte {
 	return append(f, body...)
 }
 
-func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string)) {
+func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string), func(bool)) {
 	t.Helper()
 	var mu sync.Mutex
+	execError := false
 	boxes := map[string]map[string]any{}
 	seq := 0
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
@@ -52,6 +53,20 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string)) 
 			defer ws.Close()
 			_, _, _ = ws.ReadMessage()
 			_, _, _ = ws.ReadMessage()
+			mu.Lock()
+			fail := execError
+			mu.Unlock()
+			if fail {
+				errFrame := append(testVarint(nil, 1<<3|2), byte(len("exec_failed")))
+				errFrame = append(errFrame, []byte("exec_failed")...)
+				msgBytes := []byte("command failed")
+				errFrame = append(errFrame, testVarint(nil, 2<<3|2)...)
+				errFrame = append(errFrame, byte(len(msgBytes)))
+				errFrame = append(errFrame, msgBytes...)
+				_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 8, errFrame))
+				_, _, _ = ws.ReadMessage()
+				return
+			}
 			msg := []byte("hello from sandbox\n")
 			out := []byte{0x08, 0x00, 0x12, byte(len(msg))}
 			out = append(out, msg...)
@@ -151,7 +166,12 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string)) 
 			b["status"] = status
 		}
 	}
-	return srv, setStatus
+	setExecError := func(v bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		execError = v
+	}
+	return srv, setStatus, setExecError
 }
 
 func TestSandboxEndpointsAndMCP(t *testing.T) {
@@ -207,7 +227,7 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fakeSrv, setFakeStatus := fakeArchilSandboxes(t)
+	fakeSrv, setFakeStatus, setExecError := fakeArchilSandboxes(t)
 	defer fakeSrv.Close()
 	provider := sandbox.NewArchilProvider("archil-test-key", "aws-us-east-1", fakeSrv.URL)
 	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", ArtifactDir: t.TempDir(), ArchilRegion: "aws-us-east-1", EncryptionKey: "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"}
@@ -313,6 +333,19 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(out["exec"].(map[string]any)["stdout"].(string), "hello from sandbox") {
 		t.Fatalf("exec = %d %v", rec.Code, out)
 	}
+	var execAudit int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='sandbox.exec'`, orgA).Scan(&execAudit); err != nil || execAudit < 1 {
+		t.Fatalf("exec audit count = %d err=%v", execAudit, err)
+	}
+	setExecError(true)
+	rec, out = call(srv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"false"}`, "")
+	if rec.Code != 400 {
+		t.Fatalf("failing exec = %d %v", rec.Code, out)
+	}
+	setExecError(false)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='sandbox.exec' AND metadata->>'status'='error'`, orgA).Scan(&execAudit); err != nil || execAudit < 1 {
+		t.Fatalf("failed exec audit count = %d err=%v", execAudit, err)
+	}
 	rec, _ = call(viewerSrv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"echo hello"}`, "")
 	if rec.Code != 403 {
 		t.Fatalf("viewer exec = %d", rec.Code)
@@ -362,6 +395,12 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 		if rec.Code != 201 {
 			t.Fatalf("create %s = %d %s", n, rec.Code, rec.Body.String())
 		}
+	}
+	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes", "", "")
+	stopID := out["sandboxes"].([]any)[0].(map[string]any)["id"].(string)
+	rec, _ = call(srv, http.MethodPost, "/api/v1/sandboxes/"+stopID+"/stop", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("stop before cap = %d", rec.Code)
 	}
 	rec, _ = call(srv, http.MethodPost, "/api/v1/sandboxes", `{"name":"four"}`, "")
 	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "SANDBOX_LIMIT") {

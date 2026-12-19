@@ -47,14 +47,15 @@ func FromContext(ctx context.Context) (Principal, bool) {
 var ErrUnauthenticated = errors.New("authentication required")
 
 type Clerk struct {
-	jwksURL   string
-	issuer    string
-	client    *http.Client
-	mu        sync.Mutex
-	fetchMu   sync.Mutex
-	keys      map[string]*rsa.PublicKey
-	expires   time.Time
-	lastFetch time.Time
+	jwksURL    string
+	issuer     string
+	client     *http.Client
+	mu         sync.Mutex
+	fetchMu    sync.Mutex
+	keys       map[string]*rsa.PublicKey
+	expires    time.Time
+	lastFetch  time.Time
+	lastForced time.Time
 }
 
 func NewClerk(jwksURL string) *Clerk {
@@ -148,7 +149,7 @@ func (c *Clerk) jwks(ctx context.Context, force bool) (map[string]*rsa.PublicKey
 		c.mu.Unlock()
 		return keys, nil
 	}
-	if force && c.keys != nil && time.Since(c.lastFetch) < 30*time.Second {
+	if force && c.keys != nil && time.Since(c.lastForced) < 5*time.Second {
 		keys := c.keys
 		c.mu.Unlock()
 		return keys, nil
@@ -163,7 +164,7 @@ func (c *Clerk) jwks(ctx context.Context, force bool) (map[string]*rsa.PublicKey
 		c.mu.Unlock()
 		return keys, nil
 	}
-	if force && c.keys != nil && time.Since(c.lastFetch) < 30*time.Second {
+	if force && c.keys != nil && time.Since(c.lastForced) < 5*time.Second {
 		keys := c.keys
 		c.mu.Unlock()
 		return keys, nil
@@ -219,6 +220,9 @@ func (c *Clerk) jwks(ctx context.Context, force bool) (map[string]*rsa.PublicKey
 	c.keys = keys
 	c.expires = time.Now().Add(15 * time.Minute)
 	c.lastFetch = time.Now()
+	if force {
+		c.lastForced = time.Now()
+	}
 	c.mu.Unlock()
 	return keys, nil
 }

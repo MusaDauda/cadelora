@@ -45,6 +45,7 @@ type Config struct {
 	ArchilRegion        string
 	ArchilControlURL    string
 	SandboxesEnabled    bool
+	TrustProxy          bool
 }
 
 func Load() Config {
@@ -88,6 +89,7 @@ func Load() Config {
 		ArchilRegion:        env("ARCHIL_REGION", "aws-us-east-1"),
 		ArchilControlURL:    os.Getenv("ARCHIL_CONTROL_URL"),
 		SandboxesEnabled:    env("CADELORA_SANDBOXES_ENABLED", "true") == "true",
+		TrustProxy:          env("CADELORA_TRUST_PROXY", "false") == "true",
 	}
 }
 

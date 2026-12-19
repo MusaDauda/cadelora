@@ -84,7 +84,7 @@ func TestClerkRefreshesJWKSOnUnknownKey(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		keys := []map[string]any{{"kty": "RSA", "kid": "k1", "n": base64.RawURLEncoding.EncodeToString(key1.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key1.E)).Bytes())}}
-		if calls > 1 {
+		if calls > 2 {
 			keys = append(keys, map[string]any{"kty": "RSA", "kid": "k2", "n": base64.RawURLEncoding.EncodeToString(key2.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key2.E)).Bytes())})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})

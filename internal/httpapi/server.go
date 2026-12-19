@@ -48,6 +48,7 @@ type Server struct {
 	sandboxes     *sandbox.Service
 	encryptionKey []byte
 	limiter       *rateLimiter
+	trustProxy    bool
 	mux           *http.ServeMux
 }
 
@@ -73,7 +74,7 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.NewWithSandboxes(store, sandboxService),
-		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), mux: http.NewServeMux(),
+		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), trustProxy: cfg.TrustProxy, mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
@@ -1680,7 +1681,7 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSharedRun(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, r, "share:"+clientIP(r), 120.0/60, 120) {
+	if !s.allow(w, r, "share:"+clientIP(r, s.trustProxy), 120.0/60, 120) {
 		return
 	}
 	token := r.PathValue("token")

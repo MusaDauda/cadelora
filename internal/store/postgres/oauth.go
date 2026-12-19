@@ -279,6 +279,10 @@ func (s *Store) ValidateOAuthToken(ctx context.Context, accessToken string) (*OA
 	if err != nil {
 		return nil, err
 	}
+	t.Scopes = rbac.ClampScopes(t.Role, t.Scopes)
+	if len(t.Scopes) == 0 || !rbac.CanOperate(t.Role) {
+		return nil, ErrNotFound
+	}
 	return &t, nil
 }
 

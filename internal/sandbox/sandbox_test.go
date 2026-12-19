@@ -180,3 +180,33 @@ func TestArchilExecProtocol(t *testing.T) {
 		t.Fatalf("result = %+v command=%q", res, gotCommand)
 	}
 }
+
+func TestArchilExecRejectsOffsetGap(t *testing.T) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/connections") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"endpoint": "ws://" + r.Host + "/ws", "token": "tok"}})
+			return
+		}
+		if r.URL.Path == "/ws" {
+			ws, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_, _, _ = ws.ReadMessage()
+			_, _, _ = ws.ReadMessage()
+			out := appendBytesField(appendVarintField(nil, 1, 5), 2, []byte("late"))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
+			_, _, _ = ws.ReadMessage()
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	p := NewArchilProvider("key-test", "aws-us-east-1", srv.URL)
+	if _, err := p.Exec(context.Background(), "sb-1", "echo hi", 5); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("offset gap err = %v", err)
+	}
+}

@@ -313,17 +313,25 @@ func (s *Service) Exec(ctx context.Context, orgID, actorType, actor, id, command
 		return nil, ValidationError{Message: "sandbox is not running; resume or start it first"}
 	}
 	result, err := s.Provider.Exec(ctx, row.ProviderRef, command, timeoutSeconds)
+	sum := sha256.Sum256([]byte(command))
+	meta := map[string]any{
+		"commandLength": len(command),
+		"commandSha256": hex.EncodeToString(sum[:]),
+	}
+	if err != nil {
+		meta["status"] = "error"
+		meta["error"] = err.Error()
+	} else {
+		meta["status"] = result.Status
+		meta["exitCode"] = result.ExitCode
+		meta["durationMs"] = result.DurationMs
+	}
+	auditCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.Store.RecordAudit(auditCtx, orgID, actorType, actor, "sandbox.exec", "sandbox", id, meta)
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256([]byte(command))
-	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.exec", "sandbox", id, map[string]any{
-		"commandLength": len(command),
-		"commandSha256": hex.EncodeToString(sum[:]),
-		"status":        result.Status,
-		"exitCode":      result.ExitCode,
-		"durationMs":    result.DurationMs,
-	})
 	return result, nil
 }
 

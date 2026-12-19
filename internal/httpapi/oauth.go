@@ -77,6 +77,7 @@ func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request
 		"issuer":                                base,
 		"authorization_endpoint":                base + "/oauth/authorize",
 		"token_endpoint":                        base + "/oauth/token",
+		"revocation_endpoint":                   base + "/oauth/revoke",
 		"registration_endpoint":                 base + "/oauth/register",
 		"response_types_supported":              []string{"code"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
@@ -105,7 +106,7 @@ func validRedirectURI(raw string) bool {
 }
 
 func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, r, "oauth-register:"+clientIP(r), 20.0/60, 20) {
+	if !s.allow(w, r, "oauth-register:"+clientIP(r, s.trustProxy), 20.0/60, 20) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -182,7 +183,7 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, r, "oauth-token:"+clientIP(r), 60.0/60, 60) {
+	if !s.allow(w, r, "oauth-token:"+clientIP(r, s.trustProxy), 60.0/60, 60) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -305,7 +306,7 @@ func requireOAuthSession(w http.ResponseWriter, r *http.Request) (auth.Principal
 }
 
 func (s *Server) oauthRevoke(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(w, r, "oauth-revoke:"+clientIP(r), 60.0/60, 60) {
+	if !s.allow(w, r, "oauth-revoke:"+clientIP(r, s.trustProxy), 60.0/60, 60) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)

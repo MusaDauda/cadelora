@@ -117,7 +117,15 @@ func (s *Store) AcquireOrgSandboxLock(ctx context.Context, orgID string) (func()
 		return nil, err
 	}
 	return func() {
-		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext($1)::bigint)`, key)
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock(hashtext($1)::bigint)`, key); err != nil {
+			// Dropping the connection ends the session and releases the advisory lock.
+			if c := conn.Hijack(); c != nil {
+				_ = c.Close(context.Background())
+			}
+			return
+		}
 		conn.Release()
 	}, nil
 }

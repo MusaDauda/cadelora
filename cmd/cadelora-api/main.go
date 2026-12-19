@@ -23,8 +23,8 @@ func main() {
 		if cfg.PublicURL == "" {
 			log.Fatal("CADELORA_PUBLIC_URL is required in production")
 		}
-		if cfg.WorkerToken == "" || cfg.WorkerToken == "change-me-worker-token" {
-			log.Fatal("WORKER_API_TOKEN must be set to a strong value in production")
+		if len(cfg.WorkerToken) < 32 || cfg.WorkerToken == "change-me-worker-token" {
+			log.Fatal("WORKER_API_TOKEN must be at least 32 characters in production")
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
