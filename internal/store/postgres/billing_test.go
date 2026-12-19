@@ -150,3 +150,45 @@ func TestAsyncCheckoutReactivatesCancelledOrg(t *testing.T) {
 		t.Fatalf("async activation = %+v", b)
 	}
 }
+
+func TestSetBillingCancelAtEnd(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, _ := seedOrgAndQueue(t, s)
+	otherOrg, _ := seedOrgAndQueue(t, s)
+	if _, err := s.SetBillingCancelAtEnd(ctx, orgID, true, "user", "user_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing billing err = %v, want ErrNotFound", err)
+	}
+	periodEnd := time.Now().UTC().Add(30 * 24 * time.Hour)
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{
+		OrgID: orgID, CustomerID: "cus_1", SubscriptionID: "sub_1", Plan: "team", State: "active", PeriodEnd: &periodEnd,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.SetBillingCancelAtEnd(ctx, orgID, true, "user", "user_1")
+	if err != nil || !b.CancelAtEnd || b.SubscriptionID != "sub_1" {
+		t.Fatalf("cancel billing = %+v err=%v", b, err)
+	}
+	if b, err = s.SetBillingCancelAtEnd(ctx, orgID, true, "user", "user_1"); err != nil || !b.CancelAtEnd {
+		t.Fatalf("idempotent cancel = %+v err=%v", b, err)
+	}
+	if b, err = s.SetBillingCancelAtEnd(ctx, orgID, false, "user", "user_1"); err != nil || b.CancelAtEnd {
+		t.Fatalf("resume billing = %+v err=%v", b, err)
+	}
+	if _, err := s.SetBillingCancelAtEnd(ctx, otherOrg, true, "user", "user_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org cancel err = %v", err)
+	}
+	var scheduled, resumed int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action='billing.cancel_scheduled'), count(*) FILTER (WHERE action='billing.cancel_resumed') FROM cadelora.audit_log WHERE org_id=$1::uuid`, orgID).Scan(&scheduled, &resumed); err != nil {
+		t.Fatal(err)
+	}
+	if scheduled != 2 || resumed != 1 {
+		t.Fatalf("audit scheduled=%d resumed=%d, want 2 and 1", scheduled, resumed)
+	}
+	if err := s.ApplySubscription(ctx, &billing.SubscriptionUpdate{EventType: "customer.subscription.deleted", CustomerID: "cus_1", SubscriptionID: "sub_1", State: "cancelled"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetBillingCancelAtEnd(ctx, orgID, true, "user", "user_1"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("cancelled billing err = %v, want ErrInvalidState", err)
+	}
+}

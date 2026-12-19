@@ -27,11 +27,18 @@ Cadelora is already a working durable job orchestration product. This PRD covers
 2. New runs and batch items admitted to that queue inherit the queue's max attempts.
 3. Queue settings are editable from the Queues page and via API/MCP.
 
+### FLOW-4 Billing self-service
+
+1. A workspace owner, admin, or billing user opens Usage & billing.
+2. They cancel at period end; Stripe is updated and the plan stays active until the period ends.
+3. They can resume before the period ends; Stripe and local state clear the cancellation.
+
 ## Milestones
 
 - M1: Worker presence, heartbeat, drain/stop and queue-scoped tokens.
 - M2: Notification delivery retry.
 - M3: Queue rename and per-queue max attempts.
+- M4: In-app billing cancel and resume.
 
 ## Non-goals / Backlog
 

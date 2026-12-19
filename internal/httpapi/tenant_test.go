@@ -684,6 +684,105 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("duplicate webhook = %d %s", rec.Code, rec.Body.String())
 	}
 
+	// Billing cancel/resume updates Stripe first, then local state, and is idempotent.
+	stripeCalls := 0
+	stripeFail := false
+	stripeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stripeCalls++
+		if r.URL.Path != "/v1/subscriptions/sub_a" {
+			http.Error(w, `{"error":{"message":"not found"}}`, http.StatusNotFound)
+			return
+		}
+		if stripeFail {
+			http.Error(w, `{"error":{"message":"provider down"}}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "sub_a"})
+	}))
+	defer stripeSrv.Close()
+	billingCfg := cfg
+	billingCfg.StripeSecretKey = "sk_test"
+	billingCfg.StripeAPIBase = stripeSrv.URL
+	billingSrv := NewWithAuth(billingCfg, store, orgAuth{orgID: orgA, role: "billing"}).Handler()
+	configuredAdminSrv := NewWithAuth(billingCfg, store, orgAuth{orgID: orgA, role: "admin"}).Handler()
+	configuredOrgBSrv := NewWithAuth(billingCfg, store, orgAuth{orgID: orgB, role: "admin"}).Handler()
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured cancel status = %d, want 503", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer cancel status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"billing-key"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create billing test key = %d %s", rec.Code, rec.Body.String())
+	}
+	var billingKey struct {
+		APIKey struct {
+			Token string `json:"token"`
+		} `json:"apiKey"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &billingKey); err != nil || billingKey.APIKey.Token == "" {
+		t.Fatalf("billing test key = %+v err=%v", billingKey, err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil)
+	req.Header.Set("Authorization", "Bearer "+billingKey.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("api key cancel status = %d, want 403", rec.Code)
+	}
+	stripeFail = true
+	rec = httptest.NewRecorder()
+	configuredAdminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("provider failure cancel status = %d, want 502", rec.Code)
+	}
+	var cancelFlag bool
+	if err := pool.QueryRow(ctx, `SELECT cancel_at_period_end FROM cadelora.org_billing WHERE org_id=$1::uuid`, orgA).Scan(&cancelFlag); err != nil || cancelFlag {
+		t.Fatalf("local cancel flag after provider failure = %v err=%v", cancelFlag, err)
+	}
+	stripeFail = false
+	rec = httptest.NewRecorder()
+	billingSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cancelAtPeriodEnd":true`) {
+		t.Fatalf("cancel subscription = %d %s", rec.Code, rec.Body.String())
+	}
+	if stripeCalls != 2 {
+		t.Fatalf("stripe calls after cancel = %d, want 2", stripeCalls)
+	}
+	rec = httptest.NewRecorder()
+	billingSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cancelAtPeriodEnd":true`) {
+		t.Fatalf("idempotent cancel = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	billingSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/resume", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cancelAtPeriodEnd":false`) {
+		t.Fatalf("resume subscription = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	billingSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/resume", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cancelAtPeriodEnd":false`) {
+		t.Fatalf("idempotent resume = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	configuredOrgBSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/cancel", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "NO_ACTIVE_SUBSCRIPTION") {
+		t.Fatalf("no-subscription cancel = %d %s", rec.Code, rec.Body.String())
+	}
+	var cancelAudit, resumeAudit int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action='billing.cancel_scheduled'), count(*) FILTER (WHERE action='billing.cancel_resumed') FROM cadelora.audit_log WHERE org_id=$1::uuid`, orgA).Scan(&cancelAudit, &resumeAudit); err != nil {
+		t.Fatal(err)
+	}
+	if cancelAudit != 2 || resumeAudit != 2 {
+		t.Fatalf("billing cancel audit=%d resume=%d, want 2 each", cancelAudit, resumeAudit)
+	}
+
 	// Notification endpoints: admins manage and view them, secrets are shown once.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"ops","target":"https://example.com/hook","events":["run.succeeded","action.pending"]}`)))

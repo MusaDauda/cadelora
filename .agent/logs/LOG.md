@@ -3,12 +3,20 @@
 `Current Status`
 =================
 **Last Updated:** 2026-12-19
-**Tasks Completed:** 4 of 4
-**Current Task:** TASK-4 complete
+**Tasks Completed:** 5 of 5
+**Current Task:** TASK-5 complete
 
 ----------------------------------------------
 
 ## Session Log
+
+### 2026-12-19 — TASK-5: In-app billing cancel and resume
+
+- Added Stripe SetSubscriptionCancelAtPeriodEnd and store SetBillingCancelAtEnd with row lock, DB updated_at, audit and provider-first ordering.
+- Added POST /api/v1/billing/cancel and /resume with billing-role guard, unconfigured/no-subscription/provider error mapping, idempotent behavior, OpenAPI.
+- Added Cancel at period end / Resume subscription controls in Usage & billing with confirm and toast errors.
+- Review fixes: always audit after provider success (webhook race), no stale idempotent response, clearer cancel copy, DB updated_at.
+- Evidence: go vet/build, full go test against cadelora_test, console build.
 
 ### 2026-12-19 — TASK-4: Queue rename and per-queue max attempts
 

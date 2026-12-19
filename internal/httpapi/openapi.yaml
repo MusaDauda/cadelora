@@ -589,6 +589,22 @@ paths:
       responses:
         "200":
           description: Updated run
+  /api/v1/billing/cancel:
+    post:
+      summary: Cancel the active subscription at period end (billing role)
+      responses:
+        "200":
+          description: Updated billing state
+        "502":
+          description: Stripe rejected the update
+  /api/v1/billing/resume:
+    post:
+      summary: Resume a subscription scheduled to cancel (billing role)
+      responses:
+        "200":
+          description: Updated billing state
+        "502":
+          description: Stripe rejected the update
   /api/v1/usage:
     get:
       summary: Get workspace usage summary

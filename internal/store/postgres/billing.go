@@ -161,6 +161,50 @@ func (s *Store) ApplySubscription(ctx context.Context, u *billing.SubscriptionUp
 	return tx.Commit(ctx)
 }
 
+// SetBillingCancelAtEnd updates the local cancellation flag after Stripe accepted the change.
+func (s *Store) SetBillingCancelAtEnd(ctx context.Context, orgID string, cancel bool, actorType, actor string) (*Billing, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var b Billing
+	err = tx.QueryRow(ctx, `
+		SELECT org_id::text, COALESCE(stripe_customer_id, ''), COALESCE(stripe_subscription_id, ''),
+		       plan, status, current_period_end, cancel_at_period_end, updated_at
+		FROM cadelora.org_billing WHERE org_id = $1::uuid FOR UPDATE`, orgID).Scan(
+		&b.OrgID, &b.CustomerID, &b.SubscriptionID, &b.Plan, &b.Status,
+		&b.PeriodEnd, &b.CancelAtEnd, &b.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b.SubscriptionID == "" || (b.Status != "active" && b.Status != "past_due_grace") {
+		return nil, ErrInvalidState
+	}
+	action := "billing.cancel_resumed"
+	if cancel {
+		action = "billing.cancel_scheduled"
+	}
+	if err := tx.QueryRow(ctx, `
+		UPDATE cadelora.org_billing SET cancel_at_period_end=$2, updated_at=now()
+		WHERE org_id=$1::uuid RETURNING updated_at`, orgID, cancel).Scan(&b.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, action, "billing", orgID, map[string]any{
+		"subscriptionId": b.SubscriptionID, "cancelAtPeriodEnd": cancel,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	b.CancelAtEnd = cancel
+	return &b, nil
+}
+
 func (s *Store) StartStripeEvent(ctx context.Context, eventID, eventType string, payload []byte) (bool, error) {
 	tag, err := s.Pool.Exec(ctx, `
 		INSERT INTO cadelora.stripe_events (event_id, event_type, payload)

@@ -305,6 +305,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
 	s.mux.HandleFunc("POST /api/v1/billing/checkout", s.createCheckout)
 	s.mux.HandleFunc("POST /api/v1/billing/portal", s.createPortal)
+	s.mux.HandleFunc("POST /api/v1/billing/cancel", s.cancelSubscription)
+	s.mux.HandleFunc("POST /api/v1/billing/resume", s.resumeSubscription)
 	s.mux.HandleFunc("POST /api/v1/billing/webhook", s.stripeWebhook)
 	s.mux.HandleFunc("GET /api/v1/usage", s.getUsage)
 	s.mux.HandleFunc("GET /api/v1/members", s.listMembers)
@@ -1190,6 +1192,50 @@ func (s *Server) createPortal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"url": url})
+}
+
+func (s *Server) setSubscriptionCancel(w http.ResponseWriter, r *http.Request, cancel bool) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !canManageBilling(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners, admins or billing can manage billing.")
+		return
+	}
+	if !s.stripe.Configured() {
+		writeErrorCode(w, 503, "BILLING_NOT_CONFIGURED", "Billing is not configured yet.")
+		return
+	}
+	b, err := s.store.GetBilling(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if b == nil || b.SubscriptionID == "" || (b.Status != "active" && b.Status != "past_due_grace") {
+		writeErrorCode(w, 400, "NO_ACTIVE_SUBSCRIPTION", "There is no active subscription to change.")
+		return
+	}
+	if err := s.stripe.SetSubscriptionCancelAtPeriodEnd(r.Context(), b.SubscriptionID, cancel); err != nil {
+		log.Printf("stripe subscription update failed for org %s: %v", p.OrgID, err)
+		writeErrorCode(w, 502, "BILLING_PROVIDER_ERROR", "Could not update the subscription. Please try again.")
+		return
+	}
+	updated, err := s.store.SetBillingCancelAtEnd(r.Context(), p.OrgID, cancel, actorTypeFor(p), p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 400, "NO_ACTIVE_SUBSCRIPTION", "There is no active subscription to change.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"billing": updated})
+}
+
+func (s *Server) cancelSubscription(w http.ResponseWriter, r *http.Request) {
+	s.setSubscriptionCancel(w, r, true)
+}
+
+func (s *Server) resumeSubscription(w http.ResponseWriter, r *http.Request) {
+	s.setSubscriptionCancel(w, r, false)
 }
 
 func (s *Server) stripeWebhook(w http.ResponseWriter, r *http.Request) {

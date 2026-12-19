@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, formatDateTime, formatUsd, relativeTime, shortId, useToast } from '../../components/ui'
+import { EmptyState, Icon, formatDateTime, formatUsd, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -13,6 +13,7 @@ function reasonLabel(reason: string) { return reason.replaceAll('_', ' ') }
 export function UsageBillingPage() {
   const { getToken } = useAuth()
   const { canBill } = useRole()
+  const confirm = useConfirm()
   const toast = useToast()
   const [summary, setSummary] = useState<UsageSummary | null>(null)
   const [events, setEvents] = useState<UsageEvent[]>([])
@@ -60,6 +61,44 @@ export function UsageBillingPage() {
       window.location.assign(data.url)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not start checkout.', 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function cancelSubscription() {
+    if (!billing) return
+    const ok = await confirm({
+      title: 'Cancel at period end?',
+      description: billing.currentPeriodEnd
+        ? `Your plan stays active until ${formatDateTime(billing.currentPeriodEnd)}. After that, runs stop until you choose a plan. You can resume before then.`
+        : 'Your plan stays active until the end of the current billing period. After that, runs stop until you choose a plan. You can resume before then.',
+      confirmLabel: 'Cancel at period end',
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy('cancel')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ billing: Billing }>('/api/v1/billing/cancel', token, { method: 'POST' })
+      setBilling(data.billing)
+      toast('Subscription will end at period end')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not cancel the subscription.', 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function resumeSubscription() {
+    setBusy('resume')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ billing: Billing }>('/api/v1/billing/resume', token, { method: 'POST' })
+      setBilling(data.billing)
+      toast('Subscription resumed')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not resume the subscription.', 'error')
     } finally {
       setBusy('')
     }
@@ -169,6 +208,15 @@ export function UsageBillingPage() {
                 <BrandIcon name="stripe" size={14} />
                 <StatusChip status={billing.status === 'active' ? 'active' : billing.status} />
                 {billing.currentPeriodEnd && <span className="muted">{billing.cancelAtPeriodEnd ? 'Ends' : 'Renews'} {formatDateTime(billing.currentPeriodEnd)}</span>}
+              </div>
+            )}
+            {billing?.subscriptionId && canBill && (billing.status === 'active' || billing.status === 'past_due_grace') && (
+              <div className="cell-actions" style={{ marginBottom: 10 }}>
+                {billing.cancelAtPeriodEnd ? (
+                  <button type="button" className="btn sm" disabled={busy === 'resume'} onClick={() => void resumeSubscription()}>{busy === 'resume' ? 'Resuming…' : 'Resume subscription'}</button>
+                ) : (
+                  <button type="button" className="btn sm danger" disabled={busy === 'cancel'} onClick={() => void cancelSubscription()}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel at period end'}</button>
+                )}
               </div>
             )}
             {!canBill && <p className="muted">Only workspace owners, admins or billing can change the plan.</p>}

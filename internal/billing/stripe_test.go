@@ -81,6 +81,43 @@ func TestStripeClientCheckoutAndPortal(t *testing.T) {
 	}
 }
 
+func TestStripeClientCancelSubscription(t *testing.T) {
+	var gotPath, gotMethod, gotBody string
+	fail := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotMethod = r.Method
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if fail {
+			http.Error(w, `{"error":{"message":"subscription cannot be updated"}}`, 400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "sub_123", "cancel_at_period_end": true})
+	}))
+	defer srv.Close()
+	c := NewStripeClient("sk_test_123", srv.URL)
+	if err := c.SetSubscriptionCancelAtPeriodEnd(t.Context(), "sub_123", true); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/subscriptions/sub_123" || gotMethod != http.MethodPost || gotBody != "cancel_at_period_end=true" {
+		t.Fatalf("path=%s method=%s body=%s", gotPath, gotMethod, gotBody)
+	}
+	if err := c.SetSubscriptionCancelAtPeriodEnd(t.Context(), "sub_123", false); err != nil {
+		t.Fatal(err)
+	}
+	if gotBody != "cancel_at_period_end=false" {
+		t.Fatalf("resume body = %q", gotBody)
+	}
+	fail = true
+	if err := c.SetSubscriptionCancelAtPeriodEnd(t.Context(), "sub_123", true); err == nil || !strings.Contains(err.Error(), "subscription cannot be updated") {
+		t.Fatalf("provider failure err = %v", err)
+	}
+	if err := c.SetSubscriptionCancelAtPeriodEnd(t.Context(), "", true); err == nil {
+		t.Fatal("empty subscription id accepted")
+	}
+}
+
 func TestParseSubscriptionEvents(t *testing.T) {
 	evt := StripeEvent{ID: "evt_1", Type: "checkout.session.completed"}
 	evt.Data.Object = map[string]any{

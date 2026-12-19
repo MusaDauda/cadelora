@@ -50,5 +50,19 @@
     ],
     "specFilePath": ".agent/tasks/TASK-4.json",
     "passes": true
+  },
+  {
+    "id": "TASK-5",
+    "title": "Billing admins can cancel at period end and resume a subscription in-app",
+    "category": "feature",
+    "milestone": "M4",
+    "flows": [
+      "FLOW-4"
+    ],
+    "dependencies": [
+      "TASK-1"
+    ],
+    "specFilePath": ".agent/tasks/TASK-5.json",
+    "passes": true
   }
 ]

@@ -31,7 +31,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - First sign-in creates the workspace, its default queue, and the member row from the Clerk organization. Settings shows members, Clerk roles, and hashed `cdlr_live_` API keys.
 - `POST /mcp` supports MCP OAuth 2.1 for Claude/ChatGPT web connectors: protected-resource and authorization-server discovery, dynamic client registration, authorization-code + PKCE (S256), rotating refresh tokens, and a console consent page. API keys and Clerk sessions still work with a bearer header.
 - `POST /mcp` exposes 53 tools to MCP clients using an API key or a signed-in developer session: reads (runs, queues, workers, actions, tasks, schedules, batches, files, sandboxes, sandbox files and ports, usage, `wait_for_run`, `preview_schedule`), operate tools (`run_task`, `cancel_run`, `create_batch`, `create_schedule`, pause/resume queue and schedule, `cancel_batch`, sandbox create/pause/resume/stop and `run_in_sandbox`), operator tools (`replay_run`, `resolve_action`, share links, `delete_sandbox`), and `run_in_sandbox`, and admin-only reads (audit log, notification endpoints and deliveries). Tool permissions mirror the REST API.
-- Stripe Checkout, Billing Portal, and signed webhooks keep plans and limits in sync.
+- Stripe Checkout, Billing Portal, signed webhooks, and in-app cancel/resume keep plans and limits in sync.
 - The console covers Runs, run detail, Actions, Queues, Workers, Schedules, Batches, Artifacts, Notifications, Usage & billing, Settings, and Audit log.
 
 ## Local setup

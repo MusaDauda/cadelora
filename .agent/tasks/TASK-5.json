@@ -1,0 +1,69 @@
+{
+  "id": "TASK-5",
+  "title": "Billing admins can cancel at period end and resume a subscription in-app",
+  "category": "feature",
+  "milestone": "M4",
+  "flows": [
+    "FLOW-4"
+  ],
+  "description": "Covers FLOW-4. Workspace owners, admins, or billing users can schedule cancellation at the end of the current billing period and resume it before it ends, without leaving the console. Stripe is updated first, then local billing state and audit are written.",
+  "acceptanceCriteria": [
+    "Stripe client SetSubscriptionCancelAtPeriodEnd posts cancel_at_period_end=true/false to /v1/subscriptions/{id} and handles provider errors",
+    "Store SetBillingCancelAtEnd updates org_billing.cancel_at_period_end, audits billing.cancel_scheduled or billing.cancel_resumed, and returns the updated Billing",
+    "POST /api/v1/billing/cancel and POST /api/v1/billing/resume require owner/admin/billing session auth (API keys and other roles 403), return 503 when Stripe is not configured, 400 when there is no active subscription, 502 on provider failure, and are idempotent when already in the requested state",
+    "Console Usage & billing shows Cancel at period end when subscribed and not cancelling, Resume subscription when cancelling, with confirmation for cancel, busy state and toast errors",
+    "OpenAPI documents both endpoints",
+    "Stripe client, store, and HTTP tests cover success, idempotency, permissions, provider failure and audit"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Stripe client",
+      "details": "Add SetSubscriptionCancelAtPeriodEnd(ctx, subscriptionID, cancel) in internal/billing/stripe.go with path escaping and form body; add client test.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Store update",
+      "details": "Add SetBillingCancelAtEnd in internal/store/postgres/billing.go with row lock, subscription/status guard, update, audit and return Billing.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "HTTP routes",
+      "details": "Add POST /api/v1/billing/cancel and /resume handlers with role/config/subscription checks, idempotency, Stripe call, store update, error mapping and OpenAPI entries.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Console UI",
+      "details": "Add cancel/resume actions in UsageBillingPage with confirm dialog, busy states, refresh and error handling.",
+      "pass": true
+    },
+    {
+      "step": 5,
+      "description": "Tests",
+      "details": "Add Stripe client, store and HTTP/tenant tests for cancel, resume, idempotency, permissions, unconfigured, provider failure and audit.",
+      "pass": true
+    },
+    {
+      "step": 6,
+      "description": "Quality gates",
+      "details": "Run go vet ./..., go build ./..., full go test against cadelora_test and npm --prefix apps/console run build.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-1"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
+  "estimatedComplexity": "medium",
+  "technicalNotes": [
+    "Call Stripe before local DB update so local state never claims cancellation when the provider rejected it.",
+    "Local webhook handling remains the source of truth for subscription state transitions."
+  ]
+}

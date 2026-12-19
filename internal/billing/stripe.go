@@ -111,6 +111,18 @@ func (c *StripeClient) CreatePortalSession(ctx context.Context, customerID, retu
 	return u, nil
 }
 
+// SetSubscriptionCancelAtPeriodEnd schedules or clears cancellation at the end of the current period.
+func (c *StripeClient) SetSubscriptionCancelAtPeriodEnd(ctx context.Context, subscriptionID string, cancel bool) error {
+	subscriptionID = strings.TrimSpace(subscriptionID)
+	if subscriptionID == "" {
+		return errors.New("subscription id is required")
+	}
+	form := url.Values{}
+	form.Set("cancel_at_period_end", strconv.FormatBool(cancel))
+	_, err := c.post(ctx, "/v1/subscriptions/"+url.PathEscape(subscriptionID), form)
+	return err
+}
+
 // VerifyStripeSignature validates the Stripe-Signature header against the raw
 // request body and rejects timestamps older than five minutes.
 func VerifyStripeSignature(header string, payload []byte, secret string, now time.Time) error {
