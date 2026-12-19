@@ -3,12 +3,20 @@
 `Current Status`
 =================
 **Last Updated:** 2026-12-19
-**Tasks Completed:** 3 of 4
-**Current Task:** TASK-3 complete
+**Tasks Completed:** 4 of 4
+**Current Task:** TASK-4 complete
 
 ----------------------------------------------
 
 ## Session Log
+
+### 2026-12-19 — TASK-4: Queue rename and per-queue max attempts
+
+- Added migration 0024 (queues.max_attempts default 5, check 1..50).
+- QueueSummary exposes maxAttempts; UpdateQueue validates/audits/conflicts; AdmitJob, CreateBatch, due schedules and schedule run-now inherit queue max attempts.
+- PUT /api/v1/queues/{id} (operator), MCP update_queue, OpenAPI, Queues page Edit modal + max attempts display.
+- Tests cover bounds, duplicate names, cross-org 404, audit, and inheritance across runs, batches and schedules.
+- Evidence: go vet/build, full go test against cadelora_test, console build, subagent review PASS.
 
 ### 2026-12-19 — TASK-3: Retry failed or dead notification deliveries
 

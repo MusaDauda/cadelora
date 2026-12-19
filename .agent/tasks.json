@@ -49,6 +49,6 @@
       "TASK-1"
     ],
     "specFilePath": ".agent/tasks/TASK-4.json",
-    "passes": false
+    "passes": true
   }
 ]

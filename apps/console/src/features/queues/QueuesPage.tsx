@@ -19,6 +19,11 @@ export function QueuesPage() {
   const [newName, setNewName] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [editing, setEditing] = useState<QueueSummary | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editMaxAttempts, setEditMaxAttempts] = useState('5')
+  const [editError, setEditError] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -52,6 +57,45 @@ export function QueuesPage() {
       setCreateError(err instanceof Error ? err.message : "Couldn't create queue.")
     } finally {
       setCreating(false)
+    }
+  }
+
+  function openEdit(q: QueueSummary) {
+    setEditError('')
+    setEditing(q)
+    setEditName(q.name)
+    setEditMaxAttempts(String(q.maxAttempts))
+  }
+
+  function closeEdit() {
+    setEditing(null)
+    setEditError('')
+    setSavingEdit(false)
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault()
+    if (!editing) return
+    const attempts = Number(editMaxAttempts)
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 50) {
+      setEditError('Max attempts must be a whole number between 1 and 50.')
+      return
+    }
+    setEditError('')
+    setSavingEdit(true)
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/queues/${editing.id}`, token, {
+        method: 'PUT',
+        body: JSON.stringify({ name: editName.trim(), maxAttempts: attempts }),
+      })
+      toast('Queue updated')
+      setEditing(null)
+      await load()
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Couldn't update queue.")
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -130,9 +174,10 @@ export function QueuesPage() {
                   <div><div className="queue-value">{q.failed + q.deadLettered}</div><div className="muted small">Failed</div></div>
                 </div>
                 <div className="queue-foot">
-                  <span className="muted small">{q.pendingActions > 0 ? `${q.pendingActions} waiting for a check` : q.paused ? 'Paused' : 'No pending actions'}</span>
+                  <span className="muted small">Max {q.maxAttempts} attempts · {q.pendingActions > 0 ? `${q.pendingActions} waiting for a check` : q.paused ? 'Paused' : 'No pending actions'}</span>
                   {isOperator && (
                     <div className="cell-actions">
+                      <button type="button" className="btn sm" aria-label={`Edit queue ${q.name}`} onClick={() => openEdit(q)}>Edit</button>
                       <button type="button" className="btn sm danger" disabled={busy === q.id + 'delete'} onClick={() => void deleteQueue(q)}>{busy === q.id + 'delete' ? 'Deleting…' : 'Delete'}</button>
                       <button type="button" className="btn sm" disabled={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>
                     </div>
@@ -142,6 +187,32 @@ export function QueuesPage() {
             ))}
           </div>
         )}
+      <Modal
+        open={editing !== null}
+        onClose={closeEdit}
+        title="Edit queue"
+        description="Rename the queue and choose how many attempts new runs get."
+        width={420}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={closeEdit}>Cancel</button>
+            <button type="submit" form="queue-edit-form" className="btn primary" disabled={savingEdit || !editName.trim()}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
+          </>
+        )}
+      >
+        {editing && (
+          <form id="queue-edit-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void saveEdit(e)}>
+            {editError && <div className="callout error" role="alert">{editError}</div>}
+            <label className="field"><span>Name</span>
+              <input className="input" value={editName} onChange={(e) => setEditName(e.target.value)} required autoFocus />
+            </label>
+            <label className="field"><span>Max attempts per run</span>
+              <input className="input" type="number" min={1} max={50} step={1} value={editMaxAttempts} onChange={(e) => setEditMaxAttempts(e.target.value)} required />
+            </label>
+            <p className="muted small" style={{ margin: 0 }}>New runs admitted to this queue use this limit. Existing runs keep their current limit.</p>
+          </form>
+        )}
+      </Modal>
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}

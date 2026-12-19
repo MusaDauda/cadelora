@@ -79,12 +79,12 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 			return nil, err
 		}
 	}
-	var queueExists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&queueExists); err != nil {
+	var queueMaxAttempts int
+	if err := tx.QueryRow(ctx, `SELECT max_attempts FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID).Scan(&queueMaxAttempts); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
-	}
-	if !queueExists {
-		return nil, ErrNotFound
 	}
 	if err := s.Budget.CheckAdmissionTx(ctx, tx, orgID); err != nil {
 		return nil, err
@@ -95,11 +95,11 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 	}
 	id := uuid.NewString()
 	j, err := scanJobRow(tx.QueryRow(ctx, `
-		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config)
-		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''), $7, $8::jsonb)
+		INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config, max_attempts)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', NULLIF($6, ''), $7, $8::jsonb, $9)
 		ON CONFLICT (org_id, idempotency_key) DO NOTHING
 		RETURNING `+jobCols,
-		id, orgID, queueID, task, string(payload), idempotencyKey, taskKind, string(taskConfig)))
+		id, orgID, queueID, task, string(payload), idempotencyKey, taskKind, string(taskConfig), queueMaxAttempts))
 	if errors.Is(err, pgx.ErrNoRows) {
 		j, err = scanJobRow(tx.QueryRow(ctx, `SELECT `+jobCols+` FROM cadelora.jobs WHERE org_id=$1::uuid AND idempotency_key=$2`, orgID, idempotencyKey))
 		if err != nil {

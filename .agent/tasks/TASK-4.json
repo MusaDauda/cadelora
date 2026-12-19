@@ -3,7 +3,9 @@
   "title": "Queues can be renamed and set a per-queue max attempts",
   "category": "feature",
   "milestone": "M3",
-  "flows": ["FLOW-3"],
+  "flows": [
+    "FLOW-3"
+  ],
   "description": "Covers FLOW-3. Operators can edit a queue's name and max attempts. Runs admitted to that queue (single runs, batch items and scheduled runs) inherit the queue's max attempts; existing runs keep their admitted max attempts.",
   "acceptanceCriteria": [
     "Migration adds queues.max_attempts INT NOT NULL DEFAULT 5 CHECK (max_attempts BETWEEN 1 AND 50)",
@@ -15,15 +17,51 @@
     "OpenAPI documents PUT /api/v1/queues/{id}"
   ],
   "steps": [
-    { "step": 1, "description": "Migration", "details": "Create migrations/0024_queue_settings.sql adding max_attempts with default and check constraint.", "pass": false },
-    { "step": 2, "description": "Store settings and admission", "details": "Add QueueSummary.MaxAttempts, UpdateQueue method, and read queue max_attempts in AdmitJob, CreateBatch and schedule admission (RunScheduleNow); update queries/scan.", "pass": false },
-    { "step": 3, "description": "HTTP and MCP", "details": "Add PUT /api/v1/queues/{id} handler + route + OpenAPI; add MCP update_queue tool.", "pass": false },
-    { "step": 4, "description": "Console UI", "details": "Add maxAttempts to QueueSummary type, show Max attempts column, add Edit modal with name + number input (1-50) and save/error handling.", "pass": false },
-    { "step": 5, "description": "Tests", "details": "Add store/http tests for update validation, inheritance across runs/batches/schedules, cross-org isolation and audit.", "pass": false },
-    { "step": 6, "description": "Quality gates", "details": "Run go vet ./..., go build ./..., full go test against cadelora_test and npm --prefix apps/console run build.", "pass": false }
+    {
+      "step": 1,
+      "description": "Migration",
+      "details": "Create migrations/0024_queue_settings.sql adding max_attempts with default and check constraint.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Store settings and admission",
+      "details": "Add QueueSummary.MaxAttempts, UpdateQueue method, and read queue max_attempts in AdmitJob, CreateBatch and schedule admission (RunScheduleNow); update queries/scan.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "HTTP and MCP",
+      "details": "Add PUT /api/v1/queues/{id} handler + route + OpenAPI; add MCP update_queue tool.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Console UI",
+      "details": "Add maxAttempts to QueueSummary type, show Max attempts column, add Edit modal with name + number input (1-50) and save/error handling.",
+      "pass": true
+    },
+    {
+      "step": 5,
+      "description": "Tests",
+      "details": "Add store/http tests for update validation, inheritance across runs/batches/schedules, cross-org isolation and audit.",
+      "pass": true
+    },
+    {
+      "step": 6,
+      "description": "Quality gates",
+      "details": "Run go vet ./..., go build ./..., full go test against cadelora_test and npm --prefix apps/console run build.",
+      "pass": true
+    }
   ],
-  "dependencies": ["TASK-1"],
-  "prerequisites": ["P-1", "P-2", "P-3"],
+  "dependencies": [
+    "TASK-1"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
   "estimatedComplexity": "medium",
   "technicalNotes": [
     "Existing jobs keep their admitted max_attempts; changing the queue only affects future admissions.",

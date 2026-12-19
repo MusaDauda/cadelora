@@ -16,6 +16,7 @@ type QueueSummary struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`
 	Paused         bool      `json:"paused"`
+	MaxAttempts    int       `json:"maxAttempts"`
 	Ready          int       `json:"ready"`
 	Leased         int       `json:"leased"`
 	Running        int       `json:"running"`
@@ -42,7 +43,7 @@ type WorkerSummary struct {
 }
 
 const queueSummaryQuery = `
-SELECT q.queue_id::text, q.name, q.paused, q.created_at,
+SELECT q.queue_id::text, q.name, q.paused, q.max_attempts, q.created_at,
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'ready'),
   (SELECT count(*) FROM cadelora.jobs j WHERE j.queue_id = q.queue_id AND j.status = 'leased'),
   (SELECT count(*) FROM cadelora.attempts a JOIN cadelora.jobs j ON j.job_id = a.job_id
@@ -58,7 +59,7 @@ WHERE q.org_id = $1::uuid`
 
 func scanQueue(row pgx.Row) (*QueueSummary, error) {
 	var q QueueSummary
-	err := row.Scan(&q.ID, &q.Name, &q.Paused, &q.CreatedAt, &q.Ready, &q.Leased, &q.Running,
+	err := row.Scan(&q.ID, &q.Name, &q.Paused, &q.MaxAttempts, &q.CreatedAt, &q.Ready, &q.Leased, &q.Running,
 		&q.RetryWait, &q.Succeeded, &q.Failed, &q.DeadLettered, &q.PendingActions)
 	if err != nil {
 		return nil, err
@@ -102,6 +103,47 @@ func (s *Store) SetQueuePaused(ctx context.Context, orgID, queueID string, pause
 		action = "queue.paused"
 	}
 	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, action, "queue", queueID, map[string]any{"name": queueName}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	q, err := scanQueue(s.Pool.QueryRow(ctx, queueSummaryQuery+` AND q.queue_id = $2::uuid`, orgID, queueID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return q, err
+}
+
+func (s *Store) UpdateQueue(ctx context.Context, orgID, queueID, name string, maxAttempts int, actorType, actor string) (*QueueSummary, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 || maxAttempts < 1 || maxAttempts > 50 {
+		return nil, ErrInvalidState
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var oldName string
+	var oldMax int
+	err = tx.QueryRow(ctx, `SELECT name, max_attempts FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid FOR UPDATE`, queueID, orgID).Scan(&oldName, &oldMax)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cadelora.queues SET name=$3, max_attempts=$4 WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID, name, maxAttempts); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, "queue.updated", "queue", queueID, map[string]any{
+		"name": name, "previousName": oldName, "maxAttempts": maxAttempts, "previousMaxAttempts": oldMax,
+	}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

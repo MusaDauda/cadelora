@@ -1,0 +1,2 @@
+ALTER TABLE cadelora.queues
+  ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 5 CHECK (max_attempts BETWEEN 1 AND 50);

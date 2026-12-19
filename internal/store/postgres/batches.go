@@ -95,12 +95,12 @@ func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task stri
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var queueExists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&queueExists); err != nil {
+	var queueMaxAttempts int
+	if err := tx.QueryRow(ctx, `SELECT max_attempts FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid`, queueID, orgID).Scan(&queueMaxAttempts); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
-	}
-	if !queueExists {
-		return nil, ErrNotFound
 	}
 	if err := s.Budget.CheckAdmissionTx(ctx, tx, orgID); err != nil {
 		return nil, err
@@ -121,9 +121,9 @@ func (s *Store) CreateBatch(ctx context.Context, orgID, queueID, name, task stri
 			payload = []byte("{}")
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, batch_id, task_kind, task_config)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6::uuid, $7, $8::jsonb)`,
-			uuid.NewString(), orgID, queueID, task, string(payload), batchID, taskKind, string(taskConfig)); err != nil {
+			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, batch_id, task_kind, task_config, max_attempts)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6::uuid, $7, $8::jsonb, $9)`,
+			uuid.NewString(), orgID, queueID, task, string(payload), batchID, taskKind, string(taskConfig), queueMaxAttempts); err != nil {
 			return nil, err
 		}
 	}

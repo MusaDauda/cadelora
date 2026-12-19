@@ -346,6 +346,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/ports", s.exposeSandboxPort)
 	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}/ports/{port}", s.unexposeSandboxPort)
 	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
+	s.mux.HandleFunc("PUT /api/v1/queues/{id}", s.updateQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
 	s.mux.HandleFunc("GET /api/v1/workers", s.listWorkers)
@@ -1601,6 +1602,44 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"queues": queues})
+}
+
+func (s *Server) updateQueue(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot edit queues.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid queue id")
+		return
+	}
+	var req struct {
+		Name        string `json:"name"`
+		MaxAttempts int    `json:"maxAttempts"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	q, err := s.store.UpdateQueue(r.Context(), p.OrgID, id, req.Name, req.MaxAttempts, actorTypeFor(p), p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrConflict) {
+		writeError(w, 409, "a queue with this name already exists")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name is required (80 characters max) and maxAttempts must be between 1 and 50")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"queue": q})
 }
 
 func (s *Server) setQueuePaused(w http.ResponseWriter, r *http.Request, paused bool) {

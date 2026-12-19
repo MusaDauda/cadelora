@@ -178,6 +178,36 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("invalid queue pause status = %d, want 400", rec.Code)
 	}
 	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/queues/"+queueA, strings.NewReader(`{"name":"qa-renamed","maxAttempts":4}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"qa-renamed"`) || !strings.Contains(rec.Body.String(), `"maxAttempts":4`) {
+		t.Fatalf("update queue = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(`{"queueId":"`+queueA+`","task":"echo","payload":{},"idempotencyKey":"queue-max-4"}`)))
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"maxAttempts":4`) {
+		t.Fatalf("job inherits queue max attempts = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/queues/"+queueA, strings.NewReader(`{"name":"dev","maxAttempts":4}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer update queue status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/queues/"+queueA, strings.NewReader(`{"name":"qa","maxAttempts":0}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid queue max attempts status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/queues/"+queueB, strings.NewReader(`{"name":"qa","maxAttempts":4}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-org queue update status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/queues/not-a-uuid", strings.NewReader(`{"name":"qa","maxAttempts":4}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid queue update id status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
 	operatorSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/queues/"+queueA+"/pause", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("own queue pause status = %d, want 200", rec.Code)
@@ -808,6 +838,11 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit?action=api_key.created&actor=user_a", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "api_key.created") {
 		t.Fatalf("audit filter status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit?action=queue.updated", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "queue.updated") {
+		t.Fatalf("queue audit filter status = %d: %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/audit?action=does.not.exist", nil))

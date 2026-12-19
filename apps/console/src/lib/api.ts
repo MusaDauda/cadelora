@@ -44,7 +44,7 @@ function extractError(err: unknown): string {
 }
 
 export type QueueSummary = {
-  id: string; name: string; paused: boolean
+  id: string; name: string; paused: boolean; maxAttempts: number
   ready: number; leased: number; running: number; retryWait: number
   succeeded: number; failed: number; deadLettered: number; pendingActions: number
   createdAt: string

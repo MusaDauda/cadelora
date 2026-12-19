@@ -212,6 +212,30 @@ paths:
       responses:
         "200":
           description: Queues with counts
+  /api/v1/queues/{id}:
+    put:
+      summary: Update a queue name and max attempts (operator)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, maxAttempts]
+              properties:
+                name:
+                  type: string
+                maxAttempts:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+      responses:
+        "200":
+          description: Updated queue
+        "409":
+          description: Queue name already exists
   /api/v1/queues/{id}/pause:
     post:
       summary: Pause a queue

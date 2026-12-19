@@ -239,13 +239,17 @@ func (s *Store) runSchedule(ctx context.Context, scheduleID string, now time.Tim
 			return false, err
 		}
 	} else {
+		var queueMaxAttempts int
+		if err := tx.QueryRow(ctx, `SELECT max_attempts FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid`, sc.QueueID, sc.OrgID).Scan(&queueMaxAttempts); err != nil {
+			return false, err
+		}
 		var jobID string
 		err := tx.QueryRow(ctx, `
-			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6, $7, $8::jsonb)
+			INSERT INTO cadelora.jobs (job_id, org_id, queue_id, task, payload, status, idempotency_key, task_kind, task_config, max_attempts)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, 'ready', $6, $7, $8::jsonb, $9)
 			ON CONFLICT (org_id, idempotency_key) DO NOTHING
 			RETURNING job_id::text`,
-			uuid.NewString(), sc.OrgID, sc.QueueID, sc.Task, string(sc.Payload), idempotencyKey, taskKind, string(taskConfig)).Scan(&jobID)
+			uuid.NewString(), sc.OrgID, sc.QueueID, sc.Task, string(sc.Payload), idempotencyKey, taskKind, string(taskConfig), queueMaxAttempts).Scan(&jobID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Already admitted for this occurrence; just advance.
 		} else if err != nil {

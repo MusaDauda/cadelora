@@ -378,6 +378,12 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"name": map[string]any{"type": "string"},
 		}, "name"), perm: operatorPerm, scope: ScopeOperator, run: s.createQueue})
+	s.add(Tool{Name: "update_queue", Description: "Rename a queue and set its max attempts. Requires an operator.",
+		InputSchema: obj(map[string]any{
+			"queue_id":     uuidProp("Queue UUID"),
+			"name":         map[string]any{"type": "string"},
+			"max_attempts": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+		}, "queue_id", "name", "max_attempts"), perm: operatorPerm, scope: ScopeOperator, run: s.updateQueue})
 	s.add(Tool{Name: "delete_queue", Description: "Delete an empty queue. Requires an operator.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
@@ -1490,6 +1496,32 @@ func (s *Server) createQueue(ctx context.Context, c Caller, args map[string]any)
 	}
 	if err != nil {
 		return nil, errors.New("could not create queue")
+	}
+	return map[string]any{"queue": q}, nil
+}
+
+func (s *Server) updateQueue(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["queue_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("queue_id must be a UUID")
+	}
+	name, _ := args["name"].(string)
+	maxAttempts, ok := args["max_attempts"].(float64)
+	if !ok || maxAttempts != float64(int(maxAttempts)) {
+		return nil, errors.New("max_attempts must be an integer between 1 and 50")
+	}
+	q, err := s.store.UpdateQueue(ctx, c.OrgID, id, name, int(maxAttempts), c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("queue not found")
+	}
+	if errors.Is(err, postgres.ErrConflict) {
+		return nil, errors.New("a queue with this name already exists")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("name is required (80 characters max) and max_attempts must be between 1 and 50")
+	}
+	if err != nil {
+		return nil, errors.New("could not update queue")
 	}
 	return map[string]any{"queue": q}, nil
 }
