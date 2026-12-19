@@ -37,6 +37,7 @@ export function NotificationsPage() {
   const [editEvents, setEditEvents] = useState<string[]>([])
   const [editEnabled, setEditEnabled] = useState(true)
   const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
   const [testingId, setTestingId] = useState('')
 
   async function load() {
@@ -115,6 +116,7 @@ export function NotificationsPage() {
 
   function openEdit(ep: NotificationEndpoint) {
     setError('')
+    setEditError('')
     setEditing(ep)
     setEditName(ep.name)
     setEditTarget(ep.target)
@@ -125,7 +127,7 @@ export function NotificationsPage() {
   async function saveEdit(event: FormEvent) {
     event.preventDefault()
     if (!editing) return
-    setError('')
+    setEditError('')
     setSavingEdit(true)
     try {
       const token = await getToken()
@@ -137,7 +139,7 @@ export function NotificationsPage() {
       setEditing(null)
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't update endpoint.")
+      setEditError(e instanceof Error ? e.message : "Couldn't update endpoint.")
     } finally {
       setSavingEdit(false)
     }
@@ -252,7 +254,7 @@ export function NotificationsPage() {
       </>}
       <Modal
         open={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={() => { setEditing(null); setEditError('') }}
         title="Edit endpoint"
         description={editing ? `Change where ${editing.kind === 'email' ? 'emails' : 'webhooks'} go and which events trigger them.` : ''}
         width={480}
@@ -265,6 +267,7 @@ export function NotificationsPage() {
       >
         {editing && (
           <form id="notif-edit-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void saveEdit(e)}>
+            {editError && <div className="callout error" role="alert">{editError}</div>}
             <label className="field"><span>Name</span><input className="input" value={editName} onChange={(e) => setEditName(e.target.value)} required autoFocus /></label>
             <label className="field"><span>{editing.kind === 'webhook' ? 'HTTPS URL' : 'Email address'}</span>
               <input className="input" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} required />

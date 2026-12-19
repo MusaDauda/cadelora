@@ -13,9 +13,9 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Ask Cadelora uses Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
-- Batches admit a group of jobs and cancel the whole batch, including active attempts and reservations.
+- Batches admit a group of jobs, show per-run progress and payloads, and cancel the whole batch, including active attempts and reservations.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion. Storage is provider-neutral: local filesystem by default or any S3-compatible store (Archil S3, Cloudflare R2, MinIO, AWS S3).
-- Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries and a delivery log.
+- Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries, a delivery log, endpoint editing, and test sends.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
 - Tasks are real: built-in `echo`, `sleep` and `webhook.deliver` plus custom HTTP tasks (URL, method, headers, timeout) that send the run payload as JSON with Cadelora job and idempotency headers. Runs, schedules and batches only admit known, enabled tasks.
 - Workspace worker tokens (`cdlr_worker_…`) let admins connect workers scoped to one workspace. Workers claim only that workspace's queues, cannot touch other workspaces' attempts, and stop working immediately when a token is revoked.

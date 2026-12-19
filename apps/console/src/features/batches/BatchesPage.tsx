@@ -29,6 +29,7 @@ export function BatchesPage() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const detailReq = useRef(0)
+  const detailIdRef = useRef<string | null>(null)
 
   async function load() {
     setLoading(true)
@@ -56,6 +57,7 @@ export function BatchesPage() {
 
   function closeDetail() {
     detailReq.current++
+    detailIdRef.current = null
     setDetail(null)
     setDetailJobs([])
     setDetailError('')
@@ -64,6 +66,7 @@ export function BatchesPage() {
 
   async function openBatch(batch: Batch) {
     const req = ++detailReq.current
+    detailIdRef.current = batch.id
     setDetail(batch)
     setDetailJobs([])
     setDetailError('')
@@ -144,15 +147,17 @@ export function BatchesPage() {
     if (!ok) return
     setBusy(batch.id)
     setError('')
+    const detailOpen = detailIdRef.current === batch.id
+    const reqAtStart = detailReq.current
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/batches/${batch.id}/cancel`, token, { method: 'POST' })
       toast('Batch cancelled')
       await load()
-      if (detail?.id === batch.id) await refreshDetail()
+      if (detailOpen && detailIdRef.current === batch.id && detailReq.current === reqAtStart) await refreshDetail()
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Could not cancel batch.'
-      if (detail?.id === batch.id) setDetailError(msg)
+      if (detailOpen && detailIdRef.current === batch.id && detailReq.current === reqAtStart) setDetailError(msg)
       else setError(msg)
     } finally {
       setBusy('')
