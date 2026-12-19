@@ -117,15 +117,20 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 	if queueID == "" {
 		return nil, errors.New("queue id is required")
 	}
-	return s.claimWork(ctx, queueID, workerID, lease)
+	return s.claimWork(ctx, queueID, "", workerID, lease)
 }
 
 // ClaimWorkAny leases the oldest eligible run across every non-paused queue.
 func (s *Store) ClaimWorkAny(ctx context.Context, workerID string, lease time.Duration) (*Assignment, error) {
-	return s.claimWork(ctx, "", workerID, lease)
+	return s.claimWork(ctx, "", "", workerID, lease)
 }
 
-func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease time.Duration) (*Assignment, error) {
+// ClaimWorkInOrg leases the oldest eligible run for one workspace, optionally limited to one queue.
+func (s *Store) ClaimWorkInOrg(ctx context.Context, orgID, queueID, workerID string, lease time.Duration) (*Assignment, error) {
+	return s.claimWork(ctx, queueID, orgID, workerID, lease)
+}
+
+func (s *Store) claimWork(ctx context.Context, queueID, orgID, workerID string, lease time.Duration) (*Assignment, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -153,13 +158,17 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 			queueClause = fmt.Sprintf("AND j.queue_id = $%d::uuid", len(args))
 		}
 		orgClause := ""
+		if orgID != "" {
+			args = append(args, orgID)
+			orgClause = fmt.Sprintf("AND j.org_id = $%d::uuid", len(args))
+		}
 		if len(blockedOrgs) > 0 {
 			ids := make([]string, 0, len(blockedOrgs))
 			for id := range blockedOrgs {
 				ids = append(ids, id)
 			}
 			args = append(args, ids)
-			orgClause = fmt.Sprintf("AND NOT (j.org_id::text = ANY($%d::text[]))", len(args))
+			orgClause += fmt.Sprintf(" AND NOT (j.org_id::text = ANY($%d::text[]))", len(args))
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT j.job_id::text, j.org_id::text, j.created_at

@@ -158,11 +158,30 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(path, "/api/v1/workers/") || strings.HasPrefix(path, "/api/v1/attempts/") {
-			if s.workerToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Worker-Token")), []byte(s.workerToken)) != 1 {
+			token := r.Header.Get("X-Worker-Token")
+			if token == "" {
 				writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "A valid worker token is required.")
 				return
 			}
-			next.ServeHTTP(w, r)
+			if s.workerToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.workerToken)) == 1 {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if strings.HasPrefix(token, "cdlr_worker_") {
+				wt, err := s.store.ValidateWorkerToken(r.Context(), token)
+				if errors.Is(err, postgres.ErrNotFound) {
+					writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "This worker token is invalid or revoked.")
+					return
+				}
+				if err != nil {
+					writeInternalError(w, err)
+					return
+				}
+				p := auth.Principal{UserID: "worker_token:" + wt.ID, OrgID: wt.OrgID, Role: "worker"}
+				next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+				return
+			}
+			writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "A valid worker token is required.")
 			return
 		}
 		if token := bearerToken(r); strings.HasPrefix(token, "cdlr_live_") {
@@ -326,6 +345,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
 	s.mux.HandleFunc("GET /api/v1/workers", s.listWorkers)
+	s.mux.HandleFunc("GET /api/v1/worker-tokens", s.listWorkerTokens)
+	s.mux.HandleFunc("POST /api/v1/worker-tokens", s.createWorkerToken)
+	s.mux.HandleFunc("DELETE /api/v1/worker-tokens/{id}", s.revokeWorkerToken)
 	s.mux.HandleFunc("GET /api/v1/actions", s.listActions)
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
@@ -1601,9 +1623,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if lease <= 0 {
 		lease = 60 * time.Second
 	}
+	p, _ := auth.FromContext(r.Context())
 	var a *postgres.Assignment
 	var err error
-	if req.QueueID == "" {
+	if p.Role == "worker" && p.OrgID != "" {
+		a, err = s.store.ClaimWorkInOrg(r.Context(), p.OrgID, req.QueueID, req.WorkerID, lease)
+	} else if req.QueueID == "" {
 		a, err = s.store.ClaimWorkAny(r.Context(), req.WorkerID, lease)
 	} else {
 		a, err = s.store.ClaimWork(r.Context(), req.QueueID, req.WorkerID, lease)
@@ -1624,6 +1649,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
+		return
+	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
 		return
@@ -1651,6 +1680,10 @@ func (s *Server) startAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
+		return
+	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
 		return
@@ -1683,6 +1716,10 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) attemptLog(w http.ResponseWriter, r *http.Request) {
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
+		return
+	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
 		return
@@ -1712,6 +1749,10 @@ func (s *Server) attemptLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
+	if !s.workerCanAccessAttempt(r) {
+		writeError(w, 404, "attempt not found")
+		return
+	}
 	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
 		writeError(w, 400, "invalid attempt id")
 		return
@@ -2069,6 +2110,77 @@ func (s *Server) runScheduleNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"job": job})
+}
+
+func (s *Server) workerCanAccessAttempt(r *http.Request) bool {
+	p, ok := auth.FromContext(r.Context())
+	if !ok || p.Role != "worker" || p.OrgID == "" {
+		return true
+	}
+	orgID, err := s.store.AttemptOrg(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return false
+	}
+	return orgID == p.OrgID
+}
+
+func (s *Server) listWorkerTokens(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage worker tokens.")
+		return
+	}
+	tokens, err := s.store.ListWorkerTokens(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"workerTokens": tokens})
+}
+
+func (s *Server) createWorkerToken(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage worker tokens.")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	created, err := s.store.CreateWorkerToken(r.Context(), p.OrgID, req.Name, p.UserID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name is required (100 characters max)")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"workerToken": created, "token": created.Token})
+}
+
+func (s *Server) revokeWorkerToken(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage worker tokens.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid worker token id")
+		return
+	}
+	if err := s.store.RevokeWorkerToken(r.Context(), p.OrgID, id, p.UserID); errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "worker token not found")
+		return
+	} else if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {

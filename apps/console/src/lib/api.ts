@@ -140,3 +140,8 @@ export type TaskDefinition = {
 }
 export type SandboxPort = { port: number; hostname: string }
 export type SandboxFile = { path: string; size: number }
+
+export type WorkerToken = {
+  id: string; name: string; prefix: string; createdBy: string
+  createdAt: string; lastUsedAt?: string; revokedAt?: string
+}
