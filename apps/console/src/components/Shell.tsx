@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { OrganizationSwitcher, UserButton, useOrganization } from '@clerk/react'
 import { Icon, StatusChip, useTheme, type IconName } from './ui'
+import { AssistantDrawer } from '../features/assistant/AssistantDrawer'
 
 export { StatusChip }
 
@@ -52,6 +53,8 @@ export function Shell() {
   const navigate = useNavigate()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -104,6 +107,12 @@ export function Shell() {
     const params = new URLSearchParams(location.search)
     if (location.pathname === '/') setQuery(params.get('q') ?? '')
   }, [location.pathname, location.search])
+
+  useEffect(() => {
+    function onRefresh() { setRefreshKey((k) => k + 1) }
+    window.addEventListener('cadelora:refresh', onRefresh)
+    return () => window.removeEventListener('cadelora:refresh', onRefresh)
+  }, [])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -194,6 +203,9 @@ export function Shell() {
             <kbd>⌘K</kbd>
           </form>
           <div className="topbar-right">
+            <button type="button" className="btn sm assistant-open" aria-label="Open Cadelora Assistant" onClick={() => setAssistantOpen(true)}>
+              <Icon name="spark" size={14} /><span className="assistant-open-label">Assistant</span>
+            </button>
             <NavLink to="/notifications" className="icon-btn" aria-label="Notifications">
               <Icon name="bell" size={16} />
             </NavLink>
@@ -201,8 +213,9 @@ export function Shell() {
             <UserButton />
           </div>
         </header>
-        <main className="content" id="main-content"><Outlet /></main>
+        <main className="content" id="main-content"><Outlet key={refreshKey} /></main>
       </div>
+      <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </div>
   )
 }

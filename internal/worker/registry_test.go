@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MusaDauda/cadelora/internal/config"
 )
 
 func TestRegistryEchoAndUnknownTask(t *testing.T) {
@@ -157,5 +159,108 @@ func TestHTTPTaskHandler(t *testing.T) {
 	badCfg := []byte(`{"url":"http://example.com","method":"POST"}`)
 	if err := httpTaskHandler(context.Background(), Job{TaskKind: "http", TaskConfig: badCfg}); ErrorClass(err) != "invalid_task" {
 		t.Fatalf("bad config err class = %v", ErrorClass(err))
+	}
+}
+
+func TestHTTPRequestBuiltin(t *testing.T) {
+	var gotMethod, gotBody, gotAuth string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotAuth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if r.URL.Path == "/fail" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	original := httpTaskClient
+	httpTaskClient = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	defer func() { httpTaskClient = original }()
+
+	reg := NewRegistry()
+	payload, _ := json.Marshal(map[string]any{
+		"url": srv.URL + "/ok", "method": "POST", "headers": map[string]string{"Authorization": "Bearer tok"},
+		"body": map[string]any{"order": 42},
+	})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", JobID: "j1", AttemptID: "a1", Payload: payload}); err != nil {
+		t.Fatalf("http.request: %v", err)
+	}
+	if gotMethod != "POST" || gotBody != `{"order":42}` || gotAuth != "Bearer tok" {
+		t.Fatalf("method=%q body=%q auth=%q", gotMethod, gotBody, gotAuth)
+	}
+	failPayload, _ := json.Marshal(map[string]any{"url": srv.URL + "/fail", "method": "GET"})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: failPayload}); ErrorClass(err) != "http_failed" {
+		t.Fatalf("500 err class = %v", ErrorClass(err))
+	}
+	badPayload, _ := json.Marshal(map[string]any{"url": "http://example.com"})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: badPayload}); ErrorClass(err) != "invalid_payload" {
+		t.Fatalf("bad url err class = %v", ErrorClass(err))
+	}
+	badHeader, _ := json.Marshal(map[string]any{"url": srv.URL + "/ok", "method": "POST", "headers": map[string]string{"X-Bad": "line\nbreak"}})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: badHeader}); ErrorClass(err) != "invalid_payload" {
+		t.Fatalf("bad header err class = %v", ErrorClass(err))
+	}
+	badMethod, _ := json.Marshal(map[string]any{"url": srv.URL + "/ok", "method": "TRACE"})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: badMethod}); ErrorClass(err) != "invalid_payload" {
+		t.Fatalf("bad method err class = %v", ErrorClass(err))
+	}
+	closed := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	ambPayload, _ := json.Marshal(map[string]any{"url": closedURL + "/x", "method": "POST", "body": map[string]any{"a": 1}})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: ambPayload}); ErrorClass(err) != "http_unknown" {
+		t.Fatalf("ambiguous POST err class = %v", ErrorClass(err))
+	}
+	httpTaskClient = original
+	blocked, _ := json.Marshal(map[string]any{"url": "https://127.0.0.1/status"})
+	if err := reg.Dispatch(context.Background(), Job{Task: "http.request", Payload: blocked}); ErrorClass(err) != "http_blocked" {
+		t.Fatalf("blocked err class = %v", ErrorClass(err))
+	}
+}
+
+func TestEmailSendBuiltin(t *testing.T) {
+	var gotPath, gotAuth, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if strings.Contains(gotBody, "fail@example.com") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"email_1"}`))
+	}))
+	defer srv.Close()
+	cfg := config.Config{ResendAPIKey: "re_test", ResendAPIBase: srv.URL, NotificationFrom: "Cadelora <noreply@example.com>"}
+	reg := NewRegistryWithConfig(cfg)
+	payload := json.RawMessage(`{"to":"ops@example.com","subject":"Run finished","text":"All done."}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "email.send", Payload: payload}); err != nil {
+		t.Fatalf("email.send: %v", err)
+	}
+	if gotPath != "/emails" || gotAuth != "Bearer re_test" || !strings.Contains(gotBody, `"to":["ops@example.com"]`) || !strings.Contains(gotBody, `"subject":"Run finished"`) {
+		t.Fatalf("path=%q auth=%q body=%q", gotPath, gotAuth, gotBody)
+	}
+	failPayload := json.RawMessage(`{"to":"fail@example.com","subject":"x","text":"y"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "email.send", Payload: failPayload}); ErrorClass(err) != "email_failed" {
+		t.Fatalf("provider failure class = %v", ErrorClass(err))
+	}
+	badPayload := json.RawMessage(`{"to":"not-an-email","subject":"x","text":"y"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "email.send", Payload: badPayload}); ErrorClass(err) != "invalid_payload" {
+		t.Fatalf("invalid payload class = %v", ErrorClass(err))
+	}
+	if err := NewRegistry().Dispatch(context.Background(), Job{Task: "email.send", Payload: payload}); ErrorClass(err) != "email_not_configured" {
+		t.Fatalf("unconfigured class = %v", ErrorClass(err))
+	}
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	unknownCfg := config.Config{ResendAPIKey: "re_test", ResendAPIBase: closedURL, NotificationFrom: "noreply@example.com"}
+	if err := NewRegistryWithConfig(unknownCfg).Dispatch(context.Background(), Job{Task: "email.send", Payload: payload}); ErrorClass(err) != "email_unknown" {
+		t.Fatalf("ambiguous class = %v", ErrorClass(err))
 	}
 }

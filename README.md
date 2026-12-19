@@ -10,14 +10,14 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Usage limits check monthly worker-seconds, concurrency, and spend caps before work is dispatched.
 - If a worker dies while a started webhook is in flight, the run is held and an action asks a person whether it was delivered. Marking it applied completes the run. Marking it absent makes the run safe to replay.
 - Workers send logs through the API, and run detail shows attempts, logs, events, and actions.
-- Ask Cadelora uses Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions.
+- Ask Cadelora explains any run using Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions. The dashboard Assistant is a general workspace agent that can inspect runs, admit tasks, manage schedules/batches/queues/workers, and work with sandboxes in plain English.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs, show per-run progress and payloads, and cancel the whole batch, including active attempts and reservations.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion. Storage is provider-neutral: local filesystem by default or any S3-compatible store (Archil S3, Cloudflare R2, MinIO, AWS S3).
 - Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries, a delivery log, endpoint editing, test sends, and manual retry for failed or dead deliveries.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
-- Tasks are real: built-in `echo`, `sleep` and `webhook.deliver` plus custom HTTP tasks (URL, method, headers, timeout) that send the run payload as JSON with Cadelora job and idempotency headers. Runs, schedules and batches only admit known, enabled tasks.
+- Tasks are real: built-in `echo`, `sleep`, `webhook.deliver`, `http.request` (call any HTTPS API with method, headers and JSON body), and `email.send` (plain-text email through Resend), plus custom HTTP tasks (URL, method, headers, timeout) with practical presets for API calls, health checks, Slack/Discord alerts and OpenAI. Runs, schedules and batches only admit known, enabled tasks.
 - Workspace worker tokens (`cdlr_worker_…`) let admins connect workers scoped to one workspace and optionally one queue. Workers send heartbeats, appear with live presence (active, idle, draining, stopped, offline), and operators can drain, stop or resume them. Drained or stopped workers stop claiming new runs, and revoked tokens cut access immediately.
 - Operators can create, rename, edit, and delete empty queues, and set a per-queue max attempts that new runs, batch items, and scheduled runs inherit. Schedules can be created, edited, paused, resumed, test-run immediately, deleted, and previewed for their next five run times.
 - Runs can be cancelled while waiting or running (attempts stop and budget reservations release; runs with pending actions must be resolved first) from the run page, REST, or MCP.

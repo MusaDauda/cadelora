@@ -147,6 +147,8 @@ export function brandForTask(task: string, kind?: string): BrandName | null {
     case 'echo': return 'echo'
     case 'sleep': return 'sleep'
     case 'webhook.deliver': return 'webhook'
+    case 'http.request': return 'http'
+    case 'email.send': return 'email'
     default: return null
   }
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/MusaDauda/cadelora/internal/config"
 )
 
 type Job struct {
@@ -55,10 +57,16 @@ type Registry struct {
 }
 
 func NewRegistry() *Registry {
+	return NewRegistryWithConfig(config.Config{})
+}
+
+func NewRegistryWithConfig(cfg config.Config) *Registry {
 	r := &Registry{handlers: map[string]Handler{}}
 	r.Register("echo", HandlerFunc(echoHandler))
 	r.Register("sleep", HandlerFunc(sleepHandler))
 	r.Register("webhook.deliver", HandlerFunc(webhookHandler))
+	r.Register("http.request", HandlerFunc(httpRequestHandler))
+	r.Register("email.send", emailHandler(cfg))
 	return r
 }
 

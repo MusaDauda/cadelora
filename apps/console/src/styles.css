@@ -795,3 +795,8 @@ html[data-theme="light"] .workspace-avatar { background: linear-gradient(135deg,
 .link-btn { background: none; border: 0; padding: 0; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 .link-btn:hover { color: var(--focus); text-decoration: underline; }
 .link-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+.assistant-open { gap: 6px; }
+@media (max-width: 640px) { .assistant-open-label { display: none; } .assistant-open { width: 32px; padding: 0; justify-content: center; } }
+
+.chat-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--hairline); background: var(--bg-card); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--ink-secondary); }

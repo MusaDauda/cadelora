@@ -428,6 +428,54 @@ func (s *Server) register() {
 		}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationDeliveries})
 }
 
+type ToolSpec struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+}
+
+// Specs returns the tools this caller may use, optionally filtered by name.
+func (s *Server) Specs(c Caller, allow map[string]bool) []ToolSpec {
+	out := make([]ToolSpec, 0, len(s.tools))
+	for _, t := range s.tools {
+		if allow != nil && !allow[t.Name] {
+			continue
+		}
+		if t.perm != nil && t.perm(c) != nil {
+			continue
+		}
+		if c.Scoped && !c.hasScope(t.scope) {
+			continue
+		}
+		params := t.InputSchema
+		if params == nil {
+			params = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		out = append(out, ToolSpec{Name: t.Name, Description: t.Description, Parameters: params})
+	}
+	return out
+}
+
+// Call runs one tool with the same permission and scope checks as MCP tools/call.
+func (s *Server) Call(ctx context.Context, c Caller, name string, args map[string]any) (any, error) {
+	t, ok := s.byKey[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown tool %q", name)
+	}
+	if t.perm != nil {
+		if err := t.perm(c); err != nil {
+			return nil, err
+		}
+	}
+	if c.Scoped && !c.hasScope(t.scope) {
+		return nil, errors.New("this token does not have the " + t.scope + " scope")
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	return t.run(ctx, c, args)
+}
+
 func (s *Server) add(t Tool) {
 	if t.scope == "" {
 		t.scope = ScopeRead

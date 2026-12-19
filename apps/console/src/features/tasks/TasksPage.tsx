@@ -10,6 +10,14 @@ type FormState = { id: string; name: string; description: string; method: string
 
 const blankForm: FormState = { id: '', name: '', description: '', method: 'POST', url: '', headers: '{}', timeout: 10, enabled: true }
 
+const taskPresets = [
+  { label: 'API request', name: 'api-request', description: 'Calls my API with the run payload.', method: 'POST', url: 'https://api.example.com/events', headers: '{\n  "Authorization": "Bearer <token>"\n}', timeout: 10 },
+  { label: 'Health check', name: 'health-check', description: 'Checks that my API is healthy.', method: 'GET', url: 'https://api.example.com/health', headers: '{}', timeout: 10 },
+  { label: 'Slack alert', name: 'slack-alert', description: 'Posts the run payload to a Slack webhook.', method: 'POST', url: 'https://hooks.slack.com/services/<workspace>/<channel>/<secret>', headers: '{}', timeout: 10 },
+  { label: 'Discord alert', name: 'discord-alert', description: 'Posts the run payload to a Discord webhook.', method: 'POST', url: 'https://discord.com/api/webhooks/<id>/<token>', headers: '{}', timeout: 10 },
+  { label: 'OpenAI call', name: 'openai-call', description: 'Sends the run payload to an OpenAI endpoint.', method: 'POST', url: 'https://api.openai.com/v1/chat/completions', headers: '{\n  "Authorization": "Bearer <openai-key>"\n}', timeout: 30 },
+]
+
 export function TasksPage() {
   const { getToken } = useAuth()
   const { canOperate } = useRole()
@@ -119,7 +127,7 @@ export function TasksPage() {
 
   return (
     <>
-      <PageHeader title="Tasks" subtitle="What runs can execute. Built-in tasks handle testing, delays and webhooks; HTTP tasks call your own service.">
+      <PageHeader title="Tasks" subtitle="What runs can execute. Built-in tasks handle testing, delays, API calls, email and webhooks; HTTP tasks call your own service.">
         <button type="button" className="icon-btn" aria-label="Refresh tasks" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New HTTP task</button>}
       </PageHeader>
@@ -196,6 +204,15 @@ export function TasksPage() {
       >
         <form id="task-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void save(e)}>
           {formError && <div className="callout error" role="alert">{formError}</div>}
+          {!form.id && (
+            <div className="field"><span>Start from a preset</span>
+              <div className="chip-row">
+                {taskPresets.map((preset) => (
+                  <button type="button" key={preset.label} className="btn sm" onClick={() => setForm({ ...blankForm, ...preset })}>{preset.label}</button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
             <label className="field"><span>Name</span>
               <input className="input mono" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="charge-card" disabled={Boolean(form.id)} required autoFocus />

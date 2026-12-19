@@ -783,6 +783,48 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("billing cancel audit=%d resume=%d, want 2 each", cancelAudit, resumeAudit)
 	}
 
+	// General assistant uses workspace tools with role checks and admits real work.
+	fwCalls := 0
+	fwSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fwCalls++
+		if fwCalls == 1 {
+			_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"run_task","arguments":"{\"queue_id\":\"` + queueA + `\",\"task\":\"echo\",\"payload\":{},\"idempotency_key\":\"assistant-e2e\"}"}}]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"Started an echo run on the renamed queue."}}]}`))
+	}))
+	defer fwSrv.Close()
+	aiCfg := cfg
+	aiCfg.FireworksAPIKey = "fw_test"
+	aiCfg.FireworksBaseURL = fwSrv.URL
+	aiSrv := NewWithAuth(aiCfg, store, orgAuth{orgID: orgA, role: "admin"}).Handler()
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/assistant", strings.NewReader(`{"message":"Run echo"}`)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured assistant status = %d, want 503", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	aiSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/assistant", strings.NewReader(`{"message":"Run echo on the renamed queue"}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Started an echo run") || !strings.Contains(rec.Body.String(), `"tool":"run_task"`) {
+		t.Fatalf("assistant chat = %d %s", rec.Code, rec.Body.String())
+	}
+	var assistantJob int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.jobs WHERE org_id=$1::uuid AND idempotency_key='assistant-e2e' AND task='echo'`, orgA).Scan(&assistantJob); err != nil || assistantJob != 1 {
+		t.Fatalf("assistant admitted job count=%d err=%v", assistantJob, err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/assistant", strings.NewReader(`{"message":"Run echo"}`))
+	req.Header.Set("Authorization", "Bearer "+billingKey.APIKey.Token)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("api key assistant status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	aiSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/assistant", strings.NewReader(`{"message":"  "}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty assistant message status = %d, want 400", rec.Code)
+	}
+
 	// Notification endpoints: admins manage and view them, secrets are shown once.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"ops","target":"https://example.com/hook","events":["run.succeeded","action.pending"]}`)))

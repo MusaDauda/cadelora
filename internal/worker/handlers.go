@@ -9,10 +9,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/netguard"
 	"github.com/MusaDauda/cadelora/internal/taskdef"
 )
@@ -136,23 +138,11 @@ func webhookHandler(ctx context.Context, job Job) error {
 // httpTaskClient is a variable so tests can point it at a local TLS server.
 var httpTaskClient = newWebhookClient()
 
-func httpTaskHandler(ctx context.Context, job Job) error {
-	var cfg taskdef.HTTPConfig
-	if len(job.TaskConfig) == 0 {
-		return &TaskError{Class: "invalid_task", Err: errors.New("task config is missing")}
-	}
-	if err := json.Unmarshal(job.TaskConfig, &cfg); err != nil {
-		return &TaskError{Class: "invalid_task", Err: err}
-	}
-	cfg, err := taskdef.ValidateHTTPConfig(cfg)
-	if err != nil {
-		return &TaskError{Class: "invalid_task", Err: err}
-	}
+func doHTTPRequest(ctx context.Context, job Job, cfg taskdef.HTTPConfig, payload []byte) error {
 	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(cfg.TimeoutSeconds)*time.Second)
 	defer cancel()
 	var body io.Reader
 	if cfg.Method != "GET" {
-		payload := job.Payload
 		if len(payload) == 0 || string(payload) == "null" {
 			payload = []byte("{}")
 		}
@@ -192,4 +182,90 @@ func httpTaskHandler(ctx context.Context, job Job) error {
 		return &TaskError{Class: "http_failed", Err: fmt.Errorf("upstream returned %d", resp.StatusCode)}
 	}
 	return nil
+}
+
+func httpTaskHandler(ctx context.Context, job Job) error {
+	var cfg taskdef.HTTPConfig
+	if len(job.TaskConfig) == 0 {
+		return &TaskError{Class: "invalid_task", Err: errors.New("task config is missing")}
+	}
+	if err := json.Unmarshal(job.TaskConfig, &cfg); err != nil {
+		return &TaskError{Class: "invalid_task", Err: err}
+	}
+	cfg, err := taskdef.ValidateHTTPConfig(cfg)
+	if err != nil {
+		return &TaskError{Class: "invalid_task", Err: err}
+	}
+	return doHTTPRequest(ctx, job, cfg, job.Payload)
+}
+
+func httpRequestHandler(ctx context.Context, job Job) error {
+	var payload taskdef.HTTPRequestPayload
+	if len(job.Payload) == 0 {
+		payload = taskdef.HTTPRequestPayload{}
+	} else if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return &TaskError{Class: "invalid_payload", Err: err}
+	}
+	payload, err := taskdef.ValidateHTTPRequest(payload)
+	if err != nil {
+		return &TaskError{Class: "invalid_payload", Err: err}
+	}
+	var body []byte
+	if payload.Method != "GET" {
+		body = payload.Body
+	}
+	return doHTTPRequest(ctx, job, taskdef.HTTPConfig{
+		URL: payload.URL, Method: payload.Method, Headers: payload.Headers, TimeoutSeconds: payload.TimeoutSeconds,
+	}, body)
+}
+
+var emailClient = &http.Client{Timeout: 15 * time.Second}
+
+func emailHandler(cfg config.Config) HandlerFunc {
+	return func(ctx context.Context, job Job) error {
+		if cfg.ResendAPIKey == "" {
+			return &TaskError{Class: "email_not_configured", Err: errors.New("email delivery is not configured")}
+		}
+		var payload struct {
+			To      string `json:"to"`
+			Subject string `json:"subject"`
+			Text    string `json:"text"`
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		to := strings.TrimSpace(payload.To)
+		addr, err := mail.ParseAddress(to)
+		if err != nil || addr.Address != to {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("to must be a valid email address")}
+		}
+		subject := strings.TrimSpace(payload.Subject)
+		text := strings.TrimSpace(payload.Text)
+		if subject == "" || len(subject) > 200 || text == "" || len(text) > 20000 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("subject and text are required (subject 200 chars max, text 20000 chars max)")}
+		}
+		body, _ := json.Marshal(map[string]any{
+			"from": cfg.NotificationFrom, "to": []string{addr.Address}, "subject": subject, "text": text,
+		})
+		base := strings.TrimRight(cfg.ResendAPIBase, "/")
+		if base == "" {
+			base = "https://api.resend.com"
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/emails", bytes.NewReader(body))
+		if err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		req.Header.Set("Authorization", "Bearer "+cfg.ResendAPIKey)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := emailClient.Do(req)
+		if err != nil {
+			return &TaskError{Class: "email_unknown", Err: errors.New("email delivery outcome is unknown")}
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return &TaskError{Class: "email_failed", Err: fmt.Errorf("email provider returned %d", resp.StatusCode)}
+		}
+		return nil
+	}
 }

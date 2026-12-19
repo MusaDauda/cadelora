@@ -35,22 +35,23 @@ import (
 )
 
 type Server struct {
-	cfg           config.Config
-	store         *postgres.Store
-	assistant     *assistant.Service
-	authn         auth.Authenticator
-	origin        string
-	consoleDir    string
-	workerToken   string
-	stripe        *billing.StripeClient
-	mcp           *mcp.Server
-	artifacts     artifacts.Store
-	sandboxes     *sandbox.Service
-	encryptionKey []byte
-	limiter       *rateLimiter
-	metrics       *metricsState
-	trustProxy    bool
-	mux           *http.ServeMux
+	cfg              config.Config
+	store            *postgres.Store
+	assistant        *assistant.Service
+	generalAssistant *assistant.GeneralService
+	authn            auth.Authenticator
+	origin           string
+	consoleDir       string
+	workerToken      string
+	stripe           *billing.StripeClient
+	mcp              *mcp.Server
+	artifacts        artifacts.Store
+	sandboxes        *sandbox.Service
+	encryptionKey    []byte
+	limiter          *rateLimiter
+	metrics          *metricsState
+	trustProxy       bool
+	mux              *http.ServeMux
 }
 
 func New(cfg config.Config, store *postgres.Store) *Server {
@@ -71,10 +72,12 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 		art = artifacts.NewLocal(cfg.ArtifactDir)
 	}
 	sandboxService := sandbox.NewService(store, sandboxProvider, cfg.ArchilRegion)
+	mcpServer := mcp.NewWithSandboxes(store, sandboxService)
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
-		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
-		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.NewWithSandboxes(store, sandboxService),
+		generalAssistant: assistant.NewGeneral(mcpServer, client),
+		authn:            authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
+		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcpServer,
 		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), metrics: newMetricsState(), trustProxy: cfg.TrustProxy, mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
@@ -363,6 +366,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/jobs/{id}/actions", s.createAction)
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
+	s.mux.HandleFunc("POST /api/v1/assistant", s.generalAssistantChat)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancelRun)
 	s.mux.HandleFunc("GET /api/v1/share/{token}", s.getSharedRun)
@@ -2562,6 +2566,57 @@ func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job})
+}
+
+func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "The assistant is available to signed-in workspace members.")
+		return
+	}
+	if s.cfg.FireworksAPIKey == "" {
+		writeErrorCode(w, 503, "AI_NOT_CONFIGURED", "The assistant is not configured yet.")
+		return
+	}
+	if !s.allow(w, r, "assistant:"+p.OrgID+":"+p.UserID, 30.0/60, 30) {
+		return
+	}
+	var req struct {
+		Message         string                  `json:"message"`
+		History         []assistant.ChatMessage `json:"history"`
+		ConfirmedAction *struct {
+			Tool      string         `json:"tool"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"confirmedAction"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Message) == "" && req.ConfirmedAction == nil {
+		writeError(w, 400, "message is required")
+		return
+	}
+	if len([]rune(req.Message)) > 4000 {
+		writeError(w, 400, "message must be 4000 characters or fewer")
+		return
+	}
+	caller := mcp.Caller{OrgID: p.OrgID, Role: p.Role, ActorType: actorTypeFor(p), ActorID: p.UserID}
+	var answer *assistant.GeneralAnswer
+	var err error
+	if req.ConfirmedAction != nil {
+		answer, err = s.generalAssistant.Confirm(r.Context(), caller, req.Message, req.History, req.ConfirmedAction.Tool, req.ConfirmedAction.Arguments)
+		if err != nil {
+			writeError(w, 400, err.Error())
+			return
+		}
+	} else {
+		answer, err = s.generalAssistant.Chat(r.Context(), caller, req.Message, req.History...)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	writeJSON(w, 200, answer)
 }
 
 func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {

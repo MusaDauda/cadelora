@@ -1,6 +1,7 @@
 package taskdef
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,6 +20,8 @@ var Builtins = []Builtin{
 	{Name: "echo", Kind: "builtin", Description: "Succeeds immediately. Useful for testing queues, workers and retries.", PayloadHint: `{}`},
 	{Name: "sleep", Kind: "builtin", Description: "Waits for a number of seconds between 0 and 30.", PayloadHint: `{"seconds": 2}`},
 	{Name: "webhook.deliver", Kind: "builtin", Description: "POSTs the payload body to an HTTPS URL. Holds the run for review if delivery is uncertain.", PayloadHint: `{"url":"https://example.com/hook","body":{"event":"ping"}}`},
+	{Name: "http.request", Kind: "builtin", Description: "Calls any HTTPS API with the method, headers and JSON body you pass in the payload.", PayloadHint: `{"url":"https://api.example.com/status","method":"GET","headers":{"Authorization":"Bearer …"}}`},
+	{Name: "email.send", Kind: "builtin", Description: "Sends a plain-text email through Resend. Holds the run for review if the provider outcome is uncertain.", PayloadHint: `{"to":"ops@example.com","subject":"Run finished","text":"The nightly import completed."}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -92,4 +95,39 @@ func ValidateHTTPConfig(cfg HTTPConfig) (HTTPConfig, error) {
 		return cfg, errors.New("headers are too large")
 	}
 	return cfg, nil
+}
+
+type HTTPRequestPayload struct {
+	URL            string            `json:"url"`
+	Method         string            `json:"method,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Body           json.RawMessage   `json:"body,omitempty"`
+	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
+}
+
+func ValidateHTTPRequest(p HTTPRequestPayload) (HTTPRequestPayload, error) {
+	p.Method = strings.ToUpper(strings.TrimSpace(p.Method))
+	if p.Method == "" {
+		p.Method = "GET"
+	}
+	cfg, err := ValidateHTTPConfig(HTTPConfig{
+		URL: p.URL, Method: p.Method, Headers: p.Headers, TimeoutSeconds: p.TimeoutSeconds,
+	})
+	if err != nil {
+		return p, err
+	}
+	if len(p.Body) > 1<<20 {
+		return p, errors.New("body must be 1 MiB or smaller")
+	}
+	if len(p.Body) > 0 && string(p.Body) != "null" {
+		var obj any
+		if err := json.Unmarshal(p.Body, &obj); err != nil {
+			return p, errors.New("body must be valid JSON")
+		}
+	}
+	p.URL = cfg.URL
+	p.Method = cfg.Method
+	p.Headers = cfg.Headers
+	p.TimeoutSeconds = cfg.TimeoutSeconds
+	return p, nil
 }

@@ -59,7 +59,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 60 * time.Second}
-	registry := worker.NewRegistry()
+	registry := worker.NewRegistryWithConfig(cfg)
 	if queueID == "" {
 		log.Printf("cadelora-worker %s started for all queues", workerID)
 	} else {
@@ -167,7 +167,7 @@ func main() {
 			cancelRun()
 			continue
 		}
-		if runErr != nil && ctx.Err() != nil && w.Task == "webhook.deliver" {
+		if runErr != nil && ctx.Err() != nil && (w.Task == "webhook.deliver" || w.Task == "email.send") {
 			// Leave the lease to expire so the reaper holds the side effect for a person.
 			log.Printf("shutdown during side-effect %s; leaving lease to expire", w.JobID)
 			cancelRun()

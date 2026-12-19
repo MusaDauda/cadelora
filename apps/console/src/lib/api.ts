@@ -17,6 +17,11 @@ export type Answer = {
   runId: string; answer: string; model: string
   toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
 }
+export type GeneralAnswer = {
+  answer: string; model: string
+  toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
+  pendingConfirmation?: { tool: string; arguments: Record<string, unknown> }
+}
 
 export async function apiFetch<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
