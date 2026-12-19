@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 type work struct {
 	AttemptID    string          `json:"attemptId"`
 	JobID        string          `json:"jobId"`
+	OrgID        string          `json:"orgId"`
 	AttemptNo    int             `json:"attemptNo"`
 	FencingToken int64           `json:"fencingToken"`
 	Task         string          `json:"task"`
@@ -63,7 +65,52 @@ func main() {
 	} else {
 		log.Printf("cadelora-worker %s started for queue %s", workerID, queueID)
 	}
+	var state atomic.Value
+	state.Store("active")
+	var lastOrg atomic.Value
+	lastOrg.Store("")
+	hbDone := make(chan struct{})
+	go func() {
+		beat := func() {
+			orgID, _ := lastOrg.Load().(string)
+			status, err := sendHeartbeat(ctx, client, cfg, workerID, orgID)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("heartbeat: %v", err)
+				}
+				return
+			}
+			prev, _ := state.Load().(string)
+			if status != "" && status != prev {
+				state.Store(status)
+				log.Printf("worker state changed: %s -> %s", prev, status)
+			}
+		}
+		beat()
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hbDone:
+				return
+			case <-ticker.C:
+				beat()
+			}
+		}
+	}()
+	defer close(hbDone)
 	for ctx.Err() == nil {
+		current, _ := state.Load().(string)
+		if current == "stopped" {
+			log.Printf("worker %s stopped by workspace admin; exiting", workerID)
+			return
+		}
+		if current == "draining" {
+			sleep(ctx, 2*time.Second)
+			continue
+		}
 		w, err := claim(ctx, client, cfg, workerID)
 		if err != nil {
 			log.Printf("claim: %v", err)
@@ -73,6 +120,9 @@ func main() {
 		if w == nil {
 			sleep(ctx, time.Second)
 			continue
+		}
+		if w.OrgID != "" {
+			lastOrg.Store(w.OrgID)
 		}
 		if err := post(ctx, client, cfg, "/api/v1/attempts/"+w.AttemptID+"/start", map[string]any{"fencingToken": w.FencingToken}); err != nil {
 			log.Printf("start %s: %v", w.JobID, err)
@@ -176,6 +226,31 @@ func claim(ctx context.Context, client *http.Client, cfg config.Config, workerID
 		return nil, err
 	}
 	return out.Work, nil
+}
+
+func sendHeartbeat(ctx context.Context, client *http.Client, cfg config.Config, workerID, orgID string) (string, error) {
+	body, _ := json.Marshal(map[string]any{"workerId": workerID, "queueId": cfg.WorkerQueueID, "orgId": orgID})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.WorkerAPIURL+"/api/v1/workers/heartbeat", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Worker-Token", cfg.WorkerToken)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, readShort(resp.Body))
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Status, nil
 }
 
 func post(ctx context.Context, client *http.Client, cfg config.Config, path string, payload any) error {

@@ -149,6 +149,24 @@ func (s *Server) register() {
 		}, "queue_id"), perm: sessionPerm("API keys cannot read queue usage data"), run: s.getQueue})
 	s.add(Tool{Name: "list_workers", Description: "List workers with online state and attempt history.",
 		InputSchema: obj(map[string]any{}), run: s.listWorkers})
+	s.add(Tool{Name: "drain_worker", Description: "Stop a worker from claiming new runs while letting its current run finish.",
+		InputSchema: obj(map[string]any{
+			"worker_id": map[string]any{"type": "string", "description": "Worker ID"},
+		}, "worker_id"), perm: operatorPerm, scope: ScopeOperator, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setWorkerStatus(ctx, c, args, "draining")
+		}})
+	s.add(Tool{Name: "resume_worker", Description: "Let a draining, stopped, or offline worker claim runs again.",
+		InputSchema: obj(map[string]any{
+			"worker_id": map[string]any{"type": "string", "description": "Worker ID"},
+		}, "worker_id"), perm: operatorPerm, scope: ScopeOperator, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setWorkerStatus(ctx, c, args, "active")
+		}})
+	s.add(Tool{Name: "stop_worker", Description: "Tell a worker to finish its current run and exit.",
+		InputSchema: obj(map[string]any{
+			"worker_id": map[string]any{"type": "string", "description": "Worker ID"},
+		}, "worker_id"), perm: operatorPerm, scope: ScopeOperator, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+			return s.setWorkerStatus(ctx, c, args, "stopped")
+		}})
 	s.add(Tool{Name: "list_actions", Description: "List external actions that need a check or were resolved.",
 		InputSchema: obj(map[string]any{
 			"status": map[string]any{"type": "string"},
@@ -602,6 +620,24 @@ func (s *Server) listWorkers(ctx context.Context, c Caller, _ map[string]any) (a
 		return nil, errors.New("could not list workers")
 	}
 	return map[string]any{"workers": workers}, nil
+}
+
+func (s *Server) setWorkerStatus(ctx context.Context, c Caller, args map[string]any, status string) (any, error) {
+	id, _ := args["worker_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return nil, errors.New("worker_id is required")
+	}
+	err := s.store.SetWorkerStatus(ctx, c.OrgID, id, status, c.ActorType, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("worker not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("invalid worker id")
+	}
+	if err != nil {
+		return nil, errors.New("could not update worker")
+	}
+	return map[string]any{"ok": true, "workerId": id, "status": status}, nil
 }
 
 func (s *Server) listActions(ctx context.Context, c Caller, args map[string]any) (any, error) {

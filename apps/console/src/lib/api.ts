@@ -50,8 +50,10 @@ export type QueueSummary = {
   createdAt: string
 }
 export type WorkerSummary = {
-  id: string; status: string; activeLeases: number; running: number
-  totalAttempts: number; succeeded: number; failed: number; lastSeenAt?: string
+  id: string; status: string; queueId?: string; queueName?: string
+  activeLeases: number; running: number
+  totalAttempts: number; succeeded: number; failed: number
+  startedAt?: string; lastSeenAt?: string
 }
 
 export type Schedule = {
@@ -142,6 +144,6 @@ export type SandboxPort = { port: number; hostname: string }
 export type SandboxFile = { path: string; size: number }
 
 export type WorkerToken = {
-  id: string; name: string; prefix: string; createdBy: string
+  id: string; name: string; prefix: string; queueId?: string; queueName?: string; createdBy: string
   createdAt: string; lastUsedAt?: string; revokedAt?: string
 }

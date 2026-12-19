@@ -23,6 +23,7 @@ var (
 type Assignment struct {
 	AttemptID      string          `json:"attemptId"`
 	JobID          string          `json:"jobId"`
+	OrgID          string          `json:"orgId"`
 	AttemptNo      int             `json:"attemptNo"`
 	FencingToken   int64           `json:"fencingToken"`
 	ControlEpoch   int64           `json:"controlEpoch"`
@@ -151,7 +152,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, orgID, workerID string, 
 	// Walk eligible jobs oldest-first in pages so a budget-blocked workspace
 	// cannot starve newer work in other workspaces.
 	for page := 0; page < 50 && !found; page++ {
-		args := []any{cursorTime, cursorID}
+		args := []any{cursorTime, cursorID, workerID}
 		queueClause := ""
 		if queueID != "" {
 			args = append(args, queueID)
@@ -176,6 +177,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, orgID, workerID string, 
 			JOIN cadelora.queues q ON q.queue_id = j.queue_id AND NOT q.paused
 			WHERE j.status IN ('ready', 'retry_wait')
 			  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
+			  AND NOT EXISTS (SELECT 1 FROM cadelora.workers w WHERE w.org_id = j.org_id AND w.worker_id = $3 AND w.status <> 'active')
 			  AND (j.created_at, j.job_id) > ($1, $2::uuid)
 			  `+queueClause+`
 			  `+orgClause+`
@@ -224,6 +226,17 @@ func (s *Store) claimWork(ctx context.Context, queueID, orgID, workerID string, 
 		return nil, ErrNoWork
 	}
 
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.workers (org_id, worker_id, last_seen_at)
+		VALUES ($1::uuid, $2, now())
+		ON CONFLICT (org_id, worker_id) DO UPDATE SET last_seen_at=now()
+		WHERE cadelora.workers.status='active'`, chosen.orgID, workerID)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNoWork
+	}
 	var a Assignment
 	err = tx.QueryRow(ctx, `
 		UPDATE cadelora.jobs
@@ -243,6 +256,7 @@ func (s *Store) claimWork(ctx context.Context, queueID, orgID, workerID string, 
 	}
 	a.ControlEpoch = 1
 	a.JobID = chosen.jobID
+	a.OrgID = chosen.orgID
 	a.AttemptID = uuid.NewString()
 	a.LeaseExpiresAt = time.Now().UTC().Add(lease)
 	if _, err := tx.Exec(ctx, `

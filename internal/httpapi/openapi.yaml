@@ -438,6 +438,48 @@ paths:
       responses:
         "200":
           description: Workers
+  /api/v1/workers/heartbeat:
+    post:
+      summary: Register a worker and read its drain state
+      responses:
+        "200":
+          description: Worker status
+  /api/v1/workers/{id}/drain:
+    post:
+      summary: Drain a worker (operator)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Worker draining
+  /api/v1/workers/{id}/resume:
+    post:
+      summary: Resume a worker (operator)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Worker active
+  /api/v1/workers/{id}/stop:
+    post:
+      summary: Stop a worker (operator)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Worker stopped
   /api/v1/workers/claim:
     post:
       summary: Claim work for a worker
@@ -477,6 +519,9 @@ paths:
               properties:
                 name:
                   type: string
+                queueId:
+                  type: string
+                  format: uuid
       responses:
         "201":
           description: Worker token (token shown once)

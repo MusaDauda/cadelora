@@ -157,7 +157,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(path, "/api/v1/workers/") || strings.HasPrefix(path, "/api/v1/attempts/") {
+		if path == "/api/v1/workers/claim" || path == "/api/v1/workers/heartbeat" || strings.HasPrefix(path, "/api/v1/attempts/") {
 			token := r.Header.Get("X-Worker-Token")
 			if token == "" {
 				writeErrorCode(w, 401, "WORKER_UNAUTHENTICATED", "A valid worker token is required.")
@@ -177,7 +177,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 					writeInternalError(w, err)
 					return
 				}
-				p := auth.Principal{UserID: "worker_token:" + wt.ID, OrgID: wt.OrgID, Role: "worker"}
+				p := auth.Principal{UserID: "worker_token:" + wt.ID, OrgID: wt.OrgID, Role: "worker", WorkerQueueID: wt.QueueID}
 				next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 				return
 			}
@@ -348,6 +348,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
 	s.mux.HandleFunc("GET /api/v1/workers", s.listWorkers)
+	s.mux.HandleFunc("POST /api/v1/workers/heartbeat", s.heartbeatWorker)
+	s.mux.HandleFunc("POST /api/v1/workers/{id}/drain", s.drainWorker)
+	s.mux.HandleFunc("POST /api/v1/workers/{id}/resume", s.resumeWorker)
+	s.mux.HandleFunc("POST /api/v1/workers/{id}/stop", s.stopWorker)
 	s.mux.HandleFunc("GET /api/v1/worker-tokens", s.listWorkerTokens)
 	s.mux.HandleFunc("POST /api/v1/worker-tokens", s.createWorkerToken)
 	s.mux.HandleFunc("DELETE /api/v1/worker-tokens/{id}", s.revokeWorkerToken)
@@ -1613,6 +1617,86 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"workers": workers})
 }
 
+func (s *Server) heartbeatWorker(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	var req struct {
+		WorkerID string `json:"workerId"`
+		QueueID  string `json:"queueId"`
+		OrgID    string `json:"orgId"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	orgID := p.OrgID
+	if orgID == "" {
+		orgID = strings.TrimSpace(req.OrgID)
+	}
+	if orgID == "" {
+		// A global worker registers per workspace after its first claim.
+		writeJSON(w, 200, map[string]any{"status": "active"})
+		return
+	}
+	if _, err := uuid.Parse(orgID); err != nil {
+		writeError(w, 400, "invalid orgId")
+		return
+	}
+	queueID := strings.TrimSpace(req.QueueID)
+	if p.WorkerQueueID != "" {
+		queueID = p.WorkerQueueID
+	}
+	status, err := s.store.HeartbeatWorker(r.Context(), orgID, req.WorkerID, queueID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "workerId is required (100 characters max) and queueId must be a UUID")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"status": status})
+}
+
+func (s *Server) setWorkerStatus(w http.ResponseWriter, r *http.Request, status string) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isOperator(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only operators and admins can control workers.")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" || len(id) > 100 {
+		writeError(w, 400, "invalid worker id")
+		return
+	}
+	err := s.store.SetWorkerStatus(r.Context(), p.OrgID, id, status, actorTypeFor(p), p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "worker not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "invalid worker id or status")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "status": status})
+}
+
+func (s *Server) drainWorker(w http.ResponseWriter, r *http.Request) {
+	s.setWorkerStatus(w, r, "draining")
+}
+func (s *Server) resumeWorker(w http.ResponseWriter, r *http.Request) {
+	s.setWorkerStatus(w, r, "active")
+}
+func (s *Server) stopWorker(w http.ResponseWriter, r *http.Request) {
+	s.setWorkerStatus(w, r, "stopped")
+}
+
 func (s *Server) listActions(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	actions, err := s.store.ListActions(r.Context(), p.OrgID)
@@ -1720,8 +1804,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.WorkerID == "" {
-		writeError(w, 400, "workerId is required")
+	if strings.TrimSpace(req.WorkerID) == "" || len(req.WorkerID) > 100 {
+		writeError(w, 400, "workerId is required (100 characters max)")
 		return
 	}
 	if req.QueueID != "" {
@@ -1742,7 +1826,15 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	var a *postgres.Assignment
 	var err error
 	if p.Role == "worker" && p.OrgID != "" {
-		a, err = s.store.ClaimWorkInOrg(r.Context(), p.OrgID, req.QueueID, req.WorkerID, lease)
+		queueID := req.QueueID
+		if p.WorkerQueueID != "" {
+			if queueID != "" && queueID != p.WorkerQueueID {
+				writeErrorCode(w, 403, "WORKER_QUEUE_SCOPE", "This worker token is restricted to another queue.")
+				return
+			}
+			queueID = p.WorkerQueueID
+		}
+		a, err = s.store.ClaimWorkInOrg(r.Context(), p.OrgID, queueID, req.WorkerID, lease)
 	} else if req.QueueID == "" {
 		a, err = s.store.ClaimWorkAny(r.Context(), req.WorkerID, lease)
 	} else {
@@ -2260,14 +2352,26 @@ func (s *Server) createWorkerToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		QueueID string `json:"queueId"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	created, err := s.store.CreateWorkerToken(r.Context(), p.OrgID, req.Name, p.UserID)
+	req.QueueID = strings.TrimSpace(req.QueueID)
+	if req.QueueID != "" {
+		if _, err := uuid.Parse(req.QueueID); err != nil {
+			writeError(w, 400, "invalid queueId")
+			return
+		}
+	}
+	created, err := s.store.CreateWorkerToken(r.Context(), p.OrgID, req.Name, req.QueueID, p.UserID)
 	if errors.Is(err, postgres.ErrInvalidState) {
 		writeError(w, 400, "name is required (100 characters max)")
+		return
+	}
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "queue not found")
 		return
 	}
 	if err != nil {

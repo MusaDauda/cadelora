@@ -19,6 +19,8 @@ type WorkerToken struct {
 	OrgID      string     `json:"-"`
 	Name       string     `json:"name"`
 	Prefix     string     `json:"prefix"`
+	QueueID    string     `json:"queueId,omitempty"`
+	QueueName  string     `json:"queueName,omitempty"`
 	CreatedBy  string     `json:"createdBy"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
@@ -35,10 +37,16 @@ func hashWorkerToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *Store) CreateWorkerToken(ctx context.Context, orgID, name, createdBy string) (*CreatedWorkerToken, error) {
+func (s *Store) CreateWorkerToken(ctx context.Context, orgID, name, queueID, createdBy string) (*CreatedWorkerToken, error) {
 	name = strings.TrimSpace(name)
+	queueID = strings.TrimSpace(queueID)
 	if name == "" || len(name) > 100 {
 		return nil, ErrInvalidState
+	}
+	if queueID != "" {
+		if _, err := uuid.Parse(queueID); err != nil {
+			return nil, ErrInvalidState
+		}
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -51,17 +59,37 @@ func (s *Store) CreateWorkerToken(ctx context.Context, orgID, name, createdBy st
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if queueID != "" {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, ErrNotFound
+		}
+	}
 	created := CreatedWorkerToken{Token: token}
+	var queueArg any
+	if queueID != "" {
+		queueArg = queueID
+	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO cadelora.worker_tokens (token_id, org_id, name, prefix, token_hash, created_by)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
-		RETURNING token_id::text, name, prefix, created_by, created_at, last_used_at, revoked_at`,
-		uuid.NewString(), orgID, name, prefix, hashWorkerToken(token), createdBy,
-	).Scan(&created.ID, &created.Name, &created.Prefix, &created.CreatedBy, &created.CreatedAt, &created.LastUsedAt, &created.RevokedAt)
+		INSERT INTO cadelora.worker_tokens (token_id, org_id, name, prefix, token_hash, created_by, queue_id)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7::uuid)
+		RETURNING token_id::text, name, prefix, created_by, created_at, last_used_at, revoked_at, COALESCE(queue_id::text,'')`,
+		uuid.NewString(), orgID, name, prefix, hashWorkerToken(token), createdBy, queueArg,
+	).Scan(&created.ID, &created.Name, &created.Prefix, &created.CreatedBy, &created.CreatedAt, &created.LastUsedAt, &created.RevokedAt, &created.QueueID)
 	if err != nil {
 		return nil, err
 	}
-	if err := insertAuditTx(ctx, tx, orgID, "user", createdBy, "worker_token.created", "worker_token", created.ID, map[string]any{"name": name}); err != nil {
+	meta := map[string]any{"name": name}
+	if created.QueueID != "" {
+		meta["queueId"] = created.QueueID
+		if err := tx.QueryRow(ctx, `SELECT name FROM cadelora.queues WHERE queue_id=$1::uuid`, created.QueueID).Scan(&created.QueueName); err != nil {
+			return nil, err
+		}
+	}
+	if err := insertAuditTx(ctx, tx, orgID, "user", createdBy, "worker_token.created", "worker_token", created.ID, meta); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -72,8 +100,11 @@ func (s *Store) CreateWorkerToken(ctx context.Context, orgID, name, createdBy st
 
 func (s *Store) ListWorkerTokens(ctx context.Context, orgID string) ([]WorkerToken, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT token_id::text, name, prefix, created_by, created_at, last_used_at, revoked_at
-		FROM cadelora.worker_tokens WHERE org_id=$1::uuid ORDER BY created_at DESC LIMIT 100`, orgID)
+		SELECT t.token_id::text, t.name, t.prefix, t.created_by, t.created_at, t.last_used_at, t.revoked_at,
+		       COALESCE(t.queue_id::text,''), COALESCE(q.name,'')
+		FROM cadelora.worker_tokens t
+		LEFT JOIN cadelora.queues q ON q.queue_id = t.queue_id AND q.org_id = t.org_id
+		WHERE t.org_id=$1::uuid ORDER BY t.created_at DESC LIMIT 100`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +112,7 @@ func (s *Store) ListWorkerTokens(ctx context.Context, orgID string) ([]WorkerTok
 	out := []WorkerToken{}
 	for rows.Next() {
 		var t WorkerToken
-		if err := rows.Scan(&t.ID, &t.Name, &t.Prefix, &t.CreatedBy, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Prefix, &t.CreatedBy, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt, &t.QueueID, &t.QueueName); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -118,9 +149,9 @@ func (s *Store) ValidateWorkerToken(ctx context.Context, token string) (*WorkerT
 	}
 	var t WorkerToken
 	err := s.Pool.QueryRow(ctx, `
-		SELECT token_id::text, org_id::text, name, prefix, created_by, created_at, last_used_at, revoked_at
+		SELECT token_id::text, org_id::text, name, prefix, created_by, created_at, last_used_at, revoked_at, COALESCE(queue_id::text,'')
 		FROM cadelora.worker_tokens WHERE token_hash=$1 AND revoked_at IS NULL`, hashWorkerToken(token),
-	).Scan(&t.ID, &t.OrgID, &t.Name, &t.Prefix, &t.CreatedBy, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt)
+	).Scan(&t.ID, &t.OrgID, &t.Name, &t.Prefix, &t.CreatedBy, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt, &t.QueueID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

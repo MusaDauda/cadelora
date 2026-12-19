@@ -19,12 +19,13 @@ import (
 )
 
 type Principal struct {
-	UserID string
-	OrgID  string
-	Role   string
-	Email  string
-	Name   string
-	Scopes []string
+	UserID        string
+	OrgID         string
+	Role          string
+	Email         string
+	Name          string
+	Scopes        []string
+	WorkerQueueID string
 }
 
 type Authenticator interface {

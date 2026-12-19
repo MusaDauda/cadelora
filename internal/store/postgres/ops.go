@@ -30,11 +30,14 @@ type QueueSummary struct {
 type WorkerSummary struct {
 	ID            string     `json:"id"`
 	Status        string     `json:"status"`
+	QueueID       string     `json:"queueId,omitempty"`
+	QueueName     string     `json:"queueName,omitempty"`
 	ActiveLeases  int        `json:"activeLeases"`
 	Running       int        `json:"running"`
 	TotalAttempts int        `json:"totalAttempts"`
 	Succeeded     int        `json:"succeeded"`
 	Failed        int        `json:"failed"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"`
 	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty"`
 }
 
@@ -113,18 +116,40 @@ func (s *Store) SetQueuePaused(ctx context.Context, orgID, queueID string, pause
 
 func (s *Store) ListWorkers(ctx context.Context, orgID string) ([]WorkerSummary, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT a.worker_id,
-		  count(*) FILTER (WHERE a.status IN ('leased','running') AND a.lease_expires_at > now()),
-		  count(*) FILTER (WHERE a.status = 'running'),
-		  count(*),
-		  count(*) FILTER (WHERE a.status = 'succeeded'),
-		  count(*) FILTER (WHERE a.status = 'failed'),
-		  max(COALESCE(a.finished_at, a.started_at, a.created_at))
-		FROM cadelora.attempts a
-		JOIN cadelora.jobs j ON j.job_id = a.job_id
-		WHERE j.org_id = $1::uuid AND a.worker_id IS NOT NULL AND a.worker_id <> ''
-		GROUP BY a.worker_id
-		ORDER BY max(COALESCE(a.finished_at, a.started_at, a.created_at)) DESC
+		WITH stats AS (
+			SELECT a.worker_id,
+			  count(*) FILTER (WHERE a.status IN ('leased','running') AND a.lease_expires_at > now()) AS active,
+			  count(*) FILTER (WHERE a.status = 'running') AS running,
+			  count(*) AS total,
+			  count(*) FILTER (WHERE a.status = 'succeeded') AS succeeded,
+			  count(*) FILTER (WHERE a.status = 'failed') AS failed,
+			  max(COALESCE(a.finished_at, a.started_at, a.created_at)) AS last_activity
+			FROM cadelora.attempts a
+			JOIN cadelora.jobs j ON j.job_id = a.job_id
+			WHERE j.org_id = $1::uuid AND a.worker_id IS NOT NULL AND a.worker_id <> ''
+			GROUP BY a.worker_id
+		),
+		ids AS (
+			SELECT worker_id FROM cadelora.workers WHERE org_id = $1::uuid
+			UNION
+			SELECT worker_id FROM stats
+		)
+		SELECT i.worker_id,
+		  COALESCE(w.status,''),
+		  COALESCE(w.queue_id::text,''),
+		  COALESCE(q.name,''),
+		  w.started_at,
+		  COALESCE(w.last_seen_at, s.last_activity),
+		  COALESCE(s.active,0),
+		  COALESCE(s.running,0),
+		  COALESCE(s.total,0),
+		  COALESCE(s.succeeded,0),
+		  COALESCE(s.failed,0)
+		FROM ids i
+		LEFT JOIN cadelora.workers w ON w.org_id = $1::uuid AND w.worker_id = i.worker_id
+		LEFT JOIN cadelora.queues q ON q.queue_id = w.queue_id AND q.org_id = $1::uuid
+		LEFT JOIN stats s ON s.worker_id = i.worker_id
+		ORDER BY COALESCE(w.last_seen_at, s.last_activity) DESC NULLS LAST
 		LIMIT 200`, orgID)
 	if err != nil {
 		return nil, err
@@ -133,17 +158,107 @@ func (s *Store) ListWorkers(ctx context.Context, orgID string) ([]WorkerSummary,
 	out := []WorkerSummary{}
 	for rows.Next() {
 		var w WorkerSummary
-		if err := rows.Scan(&w.ID, &w.ActiveLeases, &w.Running, &w.TotalAttempts, &w.Succeeded, &w.Failed, &w.LastSeenAt); err != nil {
+		var storedStatus string
+		var presenceSeen *time.Time
+		if err := rows.Scan(&w.ID, &storedStatus, &w.QueueID, &w.QueueName, &w.StartedAt, &presenceSeen,
+			&w.ActiveLeases, &w.Running, &w.TotalAttempts, &w.Succeeded, &w.Failed); err != nil {
 			return nil, err
 		}
-		if w.ActiveLeases > 0 {
-			w.Status = "active"
-		} else {
-			w.Status = "idle"
+		w.LastSeenAt = presenceSeen
+		switch {
+		case storedStatus == "draining" || storedStatus == "stopped":
+			w.Status = storedStatus
+		default:
+			if presenceSeen != nil && time.Since(*presenceSeen) > 90*time.Second {
+				w.Status = "offline"
+			} else if w.ActiveLeases > 0 {
+				w.Status = "active"
+			} else {
+				w.Status = "idle"
+			}
 		}
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) HeartbeatWorker(ctx context.Context, orgID, workerID, queueID string) (string, error) {
+	workerID = strings.TrimSpace(workerID)
+	queueID = strings.TrimSpace(queueID)
+	if workerID == "" || len(workerID) > 100 {
+		return "", ErrInvalidState
+	}
+	var queueArg any
+	if queueID != "" {
+		if _, err := uuid.Parse(queueID); err != nil {
+			return "", ErrInvalidState
+		}
+		var exists bool
+		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.queues WHERE queue_id=$1::uuid AND org_id=$2::uuid)`, queueID, orgID).Scan(&exists); err != nil {
+			return "", err
+		}
+		if !exists {
+			return "", ErrNotFound
+		}
+		queueArg = queueID
+	}
+	var status string
+	err := s.Pool.QueryRow(ctx, `
+		INSERT INTO cadelora.workers (org_id, worker_id, queue_id, last_seen_at)
+		VALUES ($1::uuid, $2, (SELECT queue_id FROM cadelora.queues WHERE queue_id=$3::uuid AND org_id=$1::uuid), now())
+		ON CONFLICT (org_id, worker_id) DO UPDATE
+		SET last_seen_at=now(), queue_id=COALESCE(EXCLUDED.queue_id, cadelora.workers.queue_id)
+		RETURNING status`, orgID, workerID, queueArg).Scan(&status)
+	return status, err
+}
+
+func (s *Store) SetWorkerStatus(ctx context.Context, orgID, workerID, status, actorType, actor string) error {
+	switch status {
+	case "active", "draining", "stopped":
+	default:
+		return ErrInvalidState
+	}
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" || len(workerID) > 100 {
+		return ErrInvalidState
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE cadelora.workers SET status=$3 WHERE org_id=$1::uuid AND worker_id=$2`, orgID, workerID, status)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		var hasAttempts bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM cadelora.attempts a
+				JOIN cadelora.jobs j ON j.job_id = a.job_id
+				WHERE j.org_id=$1::uuid AND a.worker_id=$2
+			)`, orgID, workerID).Scan(&hasAttempts); err != nil {
+			return err
+		}
+		if !hasAttempts {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO cadelora.workers (org_id, worker_id, status, last_seen_at)
+			VALUES ($1::uuid, $2, $3, now())
+			ON CONFLICT (org_id, worker_id) DO UPDATE SET status=$3`, orgID, workerID, status); err != nil {
+			return err
+		}
+	}
+	action := "worker." + status
+	if status == "active" {
+		action = "worker.resumed"
+	}
+	if err := insertAuditTx(ctx, tx, orgID, actorType, actor, action, "worker", workerID, map[string]any{"status": status}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) CreateQueue(ctx context.Context, orgID, name, actorType, actor string) (*QueueSummary, error) {
