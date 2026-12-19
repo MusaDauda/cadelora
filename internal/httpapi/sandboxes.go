@@ -176,3 +176,29 @@ func (s *Server) getSandboxUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"usage": usage})
 }
+
+func (s *Server) execSandbox(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot run commands in sandboxes.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	var req struct {
+		Command        string `json:"command"`
+		TimeoutSeconds int    `json:"timeoutSeconds"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	result, err := s.sandboxes.Exec(r.Context(), p.OrgID, id, req.Command, req.TimeoutSeconds)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"exec": result})
+}

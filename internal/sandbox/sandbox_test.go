@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestHourlyUSD(t *testing.T) {
@@ -28,22 +30,23 @@ func TestArchilProviderLifecycle(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
 		}
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/sandboxes":
+		case r.Method == "POST" && r.URL.Path == "/api/sandboxes":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			gotName, _ = body["name"].(string)
 			write(202, map[string]any{"sandbox_id": "sb-1", "name": gotName, "status": status, "vcpu_count": body["vcpu_count"], "mem_size_mib": body["mem_size_mib"], "base_image": body["base_image"]})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/sandboxes":
-			write(200, []map[string]any{{"sandbox_id": "sb-1", "name": gotName, "status": status}})
+			write(200, map[string]any{"sandboxes": []map[string]any{{"sandbox_id": "sb-1", "name": gotName, "status": status}}})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/sandboxes/sb-1":
-			write(200, map[string]any{"sandbox_id": "sb-1", "name": gotName, "status": status})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/sandboxes/sb-1/pause":
+			w.WriteHeader(404)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "Sandbox not found", "code": "not_found"})
+		case r.Method == "POST" && r.URL.Path == "/api/sandboxes/sb-1/pause":
 			status = "paused"
 			write(200, map[string]any{"sandbox_id": "sb-1", "status": status})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/sandboxes/sb-1/resume":
+		case r.Method == "POST" && r.URL.Path == "/api/sandboxes/sb-1/resume":
 			status = "running"
 			write(200, map[string]any{"sandbox_id": "sb-1", "status": status})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/sandboxes/sb-1/stop":
+		case r.Method == "POST" && r.URL.Path == "/api/sandboxes/sb-1/stop":
 			status = "stopped"
 			write(200, map[string]any{"sandbox_id": "sb-1", "status": status})
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/sandboxes/sb-1":
@@ -66,6 +69,9 @@ func TestArchilProviderLifecycle(t *testing.T) {
 	list, err := p.List(ctx)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list = %+v err=%v", list, err)
+	}
+	if got, err := p.Get(ctx, "sb-1"); err != nil || got.Status != "pending" {
+		t.Fatalf("get fallback = %+v err=%v", got, err)
 	}
 	if sb, err := p.Pause(ctx, "sb-1"); err != nil || sb.Status != "paused" {
 		t.Fatalf("pause = %+v err=%v", sb, err)
@@ -124,3 +130,54 @@ func (s *stubProvider) Resume(context.Context, string) (*RemoteSandbox, error) {
 func (s *stubProvider) Stop(context.Context, string) (*RemoteSandbox, error)   { return nil, nil }
 func (s *stubProvider) Delete(context.Context, string) error                   { return nil }
 func (s *stubProvider) Usage(context.Context, string) (*Usage, error)          { return nil, nil }
+func (s *stubProvider) Exec(context.Context, string, string, int) (*ExecResult, error) {
+	return nil, nil
+}
+
+func TestArchilExecProtocol(t *testing.T) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
+	var gotCommand string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/connections") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"endpoint": "ws://" + r.Host + "/ws", "token": "tok"}})
+			return
+		}
+		if r.URL.Path == "/ws" {
+			ws, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			if ws.Subprotocol() != "archil.connect.v2" {
+				t.Errorf("subprotocol = %q", ws.Subprotocol())
+			}
+			_, frame, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			fields, _ := parseProto(frame)
+			startBytes, _ := fields.bytesField(2)
+			startFields, _ := parseProto(startBytes)
+			cmd, _ := startFields.bytesField(1)
+			gotCommand = string(cmd)
+			_, _, _ = ws.ReadMessage() // window update
+			out := appendBytesField(appendVarintField(nil, 1, 0), 2, []byte("hello\n"))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
+			exit := appendVarintField(appendVarintField(nil, 1, 1), 2, 0)
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 7, exit))
+			_, _, _ = ws.ReadMessage()
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	p := NewArchilProvider("key-test", "aws-us-east-1", srv.URL)
+	res, err := p.Exec(context.Background(), "sb-1", "echo hi", 5)
+	if err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+	if gotCommand != "echo hi" || res.Stdout != "hello\n" || res.Status != "completed" || res.ExitCode != 0 {
+		t.Fatalf("result = %+v command=%q", res, gotCommand)
+	}
+}

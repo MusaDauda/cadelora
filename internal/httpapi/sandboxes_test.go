@@ -18,14 +18,48 @@ import (
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 )
 
-func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func() map[string]string) {
+func testVarint(dst []byte, v uint64) []byte {
+	for v >= 0x80 {
+		dst = append(dst, byte(v)|0x80)
+		v >>= 7
+	}
+	return append(dst, byte(v))
+}
+
+func testFrame(channel uint64, bodyField int, body []byte) []byte {
+	f := testVarint(nil, channel<<3|0)
+	f = testVarint(f, channel)
+	f = testVarint(f, uint64(bodyField<<3|2))
+	f = testVarint(f, uint64(len(body)))
+	return append(f, body...)
+}
+
+func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func(string, string)) {
 	t.Helper()
 	var mu sync.Mutex
 	boxes := map[string]map[string]any{}
 	seq := 0
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws" {
+			ws, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_, _, _ = ws.ReadMessage()
+			_, _, _ = ws.ReadMessage()
+			msg := []byte("hello from sandbox\n")
+			out := []byte{0x08, 0x00, 0x12, byte(len(msg))}
+			out = append(out, msg...)
+			_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 4, out))
+			_ = ws.WriteMessage(websocket.BinaryMessage, testFrame(1, 7, []byte{0x08, 0x01, 0x10, 0x00}))
+			_, _, _ = ws.ReadMessage()
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer archil-test-key" {
@@ -58,7 +92,7 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func() map[string]stri
 			for _, b := range boxes {
 				list = append(list, b)
 			}
-			ok(200, list)
+			ok(200, map[string]any{"sandboxes": list})
 		case strings.HasPrefix(r.URL.Path, "/api/sandboxes/"):
 			rest := strings.TrimPrefix(r.URL.Path, "/api/sandboxes/")
 			parts := strings.Split(rest, "/")
@@ -70,12 +104,17 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func() map[string]stri
 				return
 			}
 			if r.Method == http.MethodGet && len(parts) == 1 {
-				ok(200, b)
+				w.WriteHeader(404)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "Sandbox not found", "code": "not_found"})
 				return
 			}
 			if r.Method == http.MethodDelete && len(parts) == 1 {
 				delete(boxes, id)
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+				return
+			}
+			if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "connections" {
+				ok(200, map[string]any{"endpoint": "ws://" + r.Host + "/ws", "token": "tok"})
 				return
 			}
 			if r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "usage" {
@@ -99,16 +138,20 @@ func fakeArchilSandboxes(t *testing.T) (*httptest.Server, func() map[string]stri
 			w.WriteHeader(404)
 		}
 	}))
-	statuses := func() map[string]string {
+	setStatus := func(id, status string) {
 		mu.Lock()
 		defer mu.Unlock()
-		out := map[string]string{}
-		for id, b := range boxes {
-			out[id], _ = b["status"].(string)
+		if id == "*" {
+			for _, b := range boxes {
+				b["status"] = status
+			}
+			return
 		}
-		return out
+		if b, ok := boxes[id]; ok {
+			b["status"] = status
+		}
 	}
-	return srv, statuses
+	return srv, setStatus
 }
 
 func TestSandboxEndpointsAndMCP(t *testing.T) {
@@ -164,7 +207,7 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fakeSrv, _ := fakeArchilSandboxes(t)
+	fakeSrv, setFakeStatus := fakeArchilSandboxes(t)
 	defer fakeSrv.Close()
 	provider := sandbox.NewArchilProvider("archil-test-key", "aws-us-east-1", fakeSrv.URL)
 	cfg := config.Config{ConsoleOrigin: "http://localhost:5174", ArtifactDir: t.TempDir(), ArchilRegion: "aws-us-east-1", EncryptionKey: "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"}
@@ -238,6 +281,11 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "already exists") {
 		t.Fatalf("duplicate create = %d %s", rec.Code, rec.Body.String())
 	}
+	setFakeStatus("sb-1", "running")
+	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes", "", "")
+	if rec.Code != 200 || len(out["sandboxes"].([]any)) != 1 || out["sandboxes"].([]any)[0].(map[string]any)["status"] != "running" {
+		t.Fatalf("list refresh = %d %v", rec.Code, out)
+	}
 	rec, out = call(srv, http.MethodGet, "/api/v1/sandboxes/"+id, "", "")
 	if rec.Code != 200 || out["sandbox"].(map[string]any)["name"] != "agent" {
 		t.Fatalf("get = %d %v", rec.Code, out)
@@ -258,6 +306,27 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	if rec.Code != 200 || out["usage"].(map[string]any)["vcpuHours"].(float64) != 1.5 {
 		t.Fatalf("usage = %d %v", rec.Code, out)
 	}
+
+	// Command execution inside a running sandbox.
+	setFakeStatus("sb-1", "running")
+	rec, out = call(srv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"echo hello"}`, "")
+	if rec.Code != 200 || !strings.Contains(out["exec"].(map[string]any)["stdout"].(string), "hello from sandbox") {
+		t.Fatalf("exec = %d %v", rec.Code, out)
+	}
+	rec, _ = call(viewerSrv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"echo hello"}`, "")
+	if rec.Code != 403 {
+		t.Fatalf("viewer exec = %d", rec.Code)
+	}
+	rec, _ = call(orgBSrv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"echo hello"}`, "")
+	if rec.Code != 404 {
+		t.Fatalf("cross-org exec = %d", rec.Code)
+	}
+	setFakeStatus("sb-1", "stopped")
+	rec, out = call(srv, http.MethodPost, "/api/v1/sandboxes/"+id+"/exec", `{"command":"echo hello"}`, "")
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "not running") {
+		t.Fatalf("stopped exec = %d %s", rec.Code, rec.Body.String())
+	}
+	setFakeStatus("sb-1", "running")
 
 	// Cross-org isolation.
 	rec, _ = call(orgBSrv, http.MethodGet, "/api/v1/sandboxes/"+id, "", "")
@@ -325,6 +394,11 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	mcpID, _ := mcpBox["id"].(string)
 	if res["isError"] == true || mcpID == "" {
 		t.Fatalf("mcp create_sandbox = %v", res)
+	}
+	setFakeStatus("*", "running")
+	res = mcp(srv, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_in_sandbox","arguments":{"sandbox_id":"`+mcpID+`","command":"echo hi"}}}`, key.Token)
+	if res["isError"] == true || !strings.Contains(fmt.Sprint(res["structuredContent"]), "hello from sandbox") {
+		t.Fatalf("mcp run_in_sandbox = %v", res)
 	}
 	res = mcp(srv, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"delete_sandbox","arguments":{"sandbox_id":"`+mcpID+`"}}}`, key.Token)
 	if res["isError"] != true {

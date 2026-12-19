@@ -126,3 +126,5 @@ export type Sandbox = {
   estimatedHourlyUsd: number
 }
 export type SandboxUsage = { vcpuHours: number; memoryGiBHours: number; costUsd: number; asOf?: string }
+
+export type SandboxExecResult = { stdout: string; stderr: string; exitCode: number; status: string; durationMs: number }

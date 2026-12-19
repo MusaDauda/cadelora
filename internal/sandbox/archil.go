@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -128,18 +129,38 @@ func (p *ArchilProvider) Create(ctx context.Context, req CreateRequest) (*Remote
 
 func (p *ArchilProvider) Get(ctx context.Context, id string) (*RemoteSandbox, error) {
 	var out RemoteSandbox
-	if err := p.do(ctx, http.MethodGet, "/api/sandboxes/"+url.PathEscape(id), nil, &out); err != nil {
+	err := p.do(ctx, http.MethodGet, "/api/sandboxes/"+url.PathEscape(id), nil, &out)
+	if err == nil {
+		return &out, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	return &out, nil
+	// Archil's single-sandbox GET can report not found for a live sandbox; fall
+	// back to the list so callers still see the real state.
+	list, listErr := p.List(ctx)
+	if listErr != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i], nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (p *ArchilProvider) List(ctx context.Context) ([]RemoteSandbox, error) {
-	var out []RemoteSandbox
+	var out struct {
+		Sandboxes []RemoteSandbox `json:"sandboxes"`
+	}
 	if err := p.do(ctx, http.MethodGet, "/api/sandboxes?limit=100", nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	if out.Sandboxes == nil {
+		out.Sandboxes = []RemoteSandbox{}
+	}
+	return out.Sandboxes, nil
 }
 
 func (p *ArchilProvider) Pause(ctx context.Context, id string) (*RemoteSandbox, error) {

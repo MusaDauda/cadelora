@@ -322,6 +322,12 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"sandbox_id": uuidProp("Sandbox UUID"),
 		}, "sandbox_id"), run: s.getSandboxUsage})
+	s.add(Tool{Name: "run_in_sandbox", Description: "Run a shell command inside a running sandbox and return stdout, stderr and exit code.",
+		InputSchema: obj(map[string]any{
+			"sandbox_id":      uuidProp("Sandbox UUID"),
+			"command":         map[string]any{"type": "string", "description": "Shell command to run"},
+			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 60, "description": "Default 30"},
+		}, "sandbox_id", "command"), perm: operatePerm, scope: ScopeWrite, run: s.runInSandbox})
 
 	s.add(Tool{Name: "list_audit", Description: "Read the workspace audit log of operator and admin actions.",
 		InputSchema: obj(map[string]any{
@@ -1016,6 +1022,23 @@ func (s *Server) getSandboxUsage(ctx context.Context, c Caller, args map[string]
 		return nil, sandboxToolError(err)
 	}
 	return map[string]any{"usage": usage}, nil
+}
+
+func (s *Server) runInSandbox(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["sandbox_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("sandbox_id must be a UUID")
+	}
+	command, _ := args["command"].(string)
+	timeout, err := optionalIntArg(args, "timeout_seconds")
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.sandboxes.Exec(ctx, c.OrgID, id, command, timeout)
+	if err != nil {
+		return nil, sandboxToolError(err)
+	}
+	return map[string]any{"result": result}, nil
 }
 
 func optionalIntArg(args map[string]any, key string) (int, error) {

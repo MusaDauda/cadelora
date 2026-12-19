@@ -60,6 +60,7 @@ type Provider interface {
 	Stop(ctx context.Context, id string) (*RemoteSandbox, error)
 	Delete(ctx context.Context, id string) error
 	Usage(ctx context.Context, id string) (*Usage, error)
+	Exec(ctx context.Context, id, command string, timeoutSeconds int) (*ExecResult, error)
 }
 
 type Caps struct {
@@ -266,6 +267,42 @@ func (s *Service) Delete(ctx context.Context, orgID, actorType, actor, id string
 		return nil, storeErr(err)
 	}
 	return deleted, nil
+}
+
+func (s *Service) Exec(ctx context.Context, orgID, id, command string, timeoutSeconds int) (*ExecResult, error) {
+	if s.Provider == nil {
+		return nil, ErrNotConfigured
+	}
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return nil, ValidationError{Message: "command is required"}
+	}
+	if len(command) > 4000 {
+		return nil, ValidationError{Message: "command is too long"}
+	}
+	if timeoutSeconds == 0 {
+		timeoutSeconds = 30
+	}
+	if timeoutSeconds < 1 || timeoutSeconds > 60 {
+		return nil, ValidationError{Message: "timeoutSeconds must be between 1 and 60"}
+	}
+	row, err := s.Store.GetSandbox(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	// Status can change outside Cadelora (for example after a provider pause),
+	// so refresh before running a command.
+	if remote, err := s.Provider.Get(ctx, row.ProviderRef); err == nil && remote.Status != "" && remote.Status != row.Status {
+		if updated, err := s.Store.UpdateSandboxStatus(ctx, orgID, row.ID, remote.Status, "", "", ""); err == nil {
+			row = updated
+		} else {
+			row.Status = remote.Status
+		}
+	}
+	if row.Status != "running" {
+		return nil, ValidationError{Message: "sandbox is not running; resume or start it first"}
+	}
+	return s.Provider.Exec(ctx, row.ProviderRef, command, timeoutSeconds)
 }
 
 func (s *Service) Usage(ctx context.Context, orgID, id string) (*Usage, error) {

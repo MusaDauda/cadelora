@@ -259,3 +259,9 @@ select.input { padding-right: 28px; }
 .sandbox-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sandbox-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 900px) { .sandbox-form { grid-template-columns: 1fr 1fr; } .sandbox-row { flex-direction: column; align-items: flex-start; } }
+
+.sandbox-exec { display: flex; gap: 8px; margin-top: 8px; }
+.sandbox-exec .input { font-family: var(--font-mono); font-size: 13px; }
+.sandbox-output { margin-top: 8px; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; background: var(--surface-raised, rgba(255,255,255,.03)); }
+.sandbox-output pre { margin: 6px 0 0; font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.sandbox-output pre.stderr { color: #f87171; }

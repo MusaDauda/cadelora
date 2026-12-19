@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type Sandbox, type SandboxUsage } from '../../lib/api'
+import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { useRole } from '../../lib/role'
 
@@ -24,6 +24,10 @@ export function SandboxesPage() {
   const [vcpu, setVcpu] = useState(1)
   const [mem, setMem] = useState(1024)
   const [usage, setUsage] = useState<Record<string, SandboxUsage>>({})
+  const [execFor, setExecFor] = useState('')
+  const [command, setCommand] = useState('')
+  const [execBusy, setExecBusy] = useState('')
+  const [execResults, setExecResults] = useState<Record<string, SandboxExecResult>>({})
 
   async function load() {
     setLoading(true)
@@ -86,6 +90,24 @@ export function SandboxesPage() {
       setError(e instanceof Error ? e.message : 'Could not load usage.')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function runCommand(sb: Sandbox) {
+    if (!command.trim()) return
+    setExecBusy(sb.id)
+    setError('')
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ exec: SandboxExecResult }>(`/api/v1/sandboxes/${sb.id}/exec`, token, {
+        method: 'POST',
+        body: JSON.stringify({ command, timeoutSeconds: 30 }),
+      })
+      setExecResults((prev) => ({ ...prev, [sb.id]: data.exec }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not run command.')
+    } finally {
+      setExecBusy('')
     }
   }
 
@@ -162,11 +184,25 @@ export function SandboxesPage() {
                       {usage[sb.id] && (
                         <div className="muted small">Used {usage[sb.id].vcpuHours.toFixed(2)} vCPU-hr · {usage[sb.id].memoryGiBHours.toFixed(2)} GiB-hr · ${usage[sb.id].costUsd.toFixed(3)} provider cost</div>
                       )}
+                      {execFor === sb.id && (
+                        <div className="sandbox-exec">
+                          <input className="input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="echo hello" onKeyDown={(e) => { if (e.key === 'Enter') void runCommand(sb) }} />
+                          <button className="btn primary" disabled={execBusy === sb.id || !command.trim()} onClick={() => void runCommand(sb)}>{execBusy === sb.id ? 'Running…' : 'Run'}</button>
+                        </div>
+                      )}
+                      {execResults[sb.id] && (
+                        <div className="sandbox-output">
+                          <div className="muted small">Exit {execResults[sb.id].exitCode} · {execResults[sb.id].status} · {execResults[sb.id].durationMs} ms</div>
+                          {execResults[sb.id].stdout && <pre>{execResults[sb.id].stdout}</pre>}
+                          {execResults[sb.id].stderr && <pre className="stderr">{execResults[sb.id].stderr}</pre>}
+                        </div>
+                      )}
                     </div>
                     <div className="sandbox-actions">
                       {sb.status === 'running' && <button className="btn" disabled={busy === sb.id + 'pause'} onClick={() => void act(sb.id, 'pause')}>Pause</button>}
                       {(sb.status === 'paused' || sb.status === 'stopped') && <button className="btn" disabled={busy === sb.id + 'resume'} onClick={() => void act(sb.id, 'resume')}>Resume</button>}
                       {(sb.status === 'running' || sb.status === 'paused') && <button className="btn" disabled={busy === sb.id + 'stop'} onClick={() => void act(sb.id, 'stop')}>Stop</button>}
+                      {sb.status === 'running' && <button className="btn" onClick={() => { setExecFor(execFor === sb.id ? '' : sb.id); setCommand(''); setError('') }}>{execFor === sb.id ? 'Hide command' : 'Run command'}</button>}
                       <button className="btn" disabled={busy === sb.id + 'usage'} onClick={() => void showUsage(sb.id)}>Usage</button>
                       {isOperator && <button className="btn" disabled={busy === sb.id + 'delete'} onClick={() => void remove(sb)}>Delete</button>}
                     </div>

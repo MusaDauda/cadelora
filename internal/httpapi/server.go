@@ -257,6 +257,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/stop", s.stopSandbox)
 	s.mux.HandleFunc("DELETE /api/v1/sandboxes/{id}", s.deleteSandbox)
 	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}/usage", s.getSandboxUsage)
+	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/exec", s.execSandbox)
 	s.mux.HandleFunc("GET /api/v1/queues", s.listQueues)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/pause", s.pauseQueue)
 	s.mux.HandleFunc("POST /api/v1/queues/{id}/resume", s.resumeQueue)
