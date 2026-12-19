@@ -30,9 +30,14 @@ type work struct {
 
 func main() {
 	cfg := config.Load()
-	if cfg.WorkerToken == "" || cfg.WorkerQueueID == "" {
-		log.Fatal("WORKER_API_TOKEN and CADELORA_WORKER_QUEUE_ID are required")
+	if cfg.WorkerToken == "" {
+		log.Fatal("WORKER_API_TOKEN is required")
 	}
+	queueID := strings.TrimSpace(cfg.WorkerQueueID)
+	if strings.EqualFold(queueID, "all") {
+		queueID = ""
+	}
+	cfg.WorkerQueueID = queueID
 	workerID := os.Getenv("CADELORA_WORKER_ID")
 	if workerID == "" {
 		host, _ := os.Hostname()
@@ -42,7 +47,11 @@ func main() {
 	defer stop()
 	client := &http.Client{Timeout: 60 * time.Second}
 	registry := worker.NewRegistry()
-	log.Printf("cadelora-worker %s started for queue %s", workerID, cfg.WorkerQueueID)
+	if queueID == "" {
+		log.Printf("cadelora-worker %s started for all queues", workerID)
+	} else {
+		log.Printf("cadelora-worker %s started for queue %s", workerID, queueID)
+	}
 	for ctx.Err() == nil {
 		w, err := claim(ctx, client, cfg, workerID)
 		if err != nil {

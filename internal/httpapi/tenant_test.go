@@ -552,6 +552,40 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("revoked api key status = %d, want 401", rec.Code)
 	}
 
+	// Single-origin console serving: static files, SPA fallback, API auth intact.
+	consoleDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(consoleDir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(consoleDir, "index.html"), []byte("<html>cadelora console</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(consoleDir, "assets", "app.js"), []byte("console.log('ok')"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConsoleDir = consoleDir
+	consoleSrv := New(cfg, store).Handler()
+	rec = httptest.NewRecorder()
+	consoleSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "cadelora console") {
+		t.Fatalf("console SPA fallback status = %d body=%q", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	consoleSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/app.js", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("console asset status = %d headers=%v", rec.Code, rec.Header())
+	}
+	rec = httptest.NewRecorder()
+	consoleSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing.png", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("console missing asset status = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	consoleSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("console API auth status = %d, want 401", rec.Code)
+	}
+
 	// Billing status is readable; checkout is unavailable until Stripe is configured.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/billing", nil))

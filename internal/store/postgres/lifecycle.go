@@ -93,6 +93,15 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 }
 
 func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease time.Duration) (*Assignment, error) {
+	return s.claimWork(ctx, queueID, workerID, lease)
+}
+
+// ClaimWorkAny leases the oldest eligible run across every non-paused queue.
+func (s *Store) ClaimWorkAny(ctx context.Context, workerID string, lease time.Duration) (*Assignment, error) {
+	return s.claimWork(ctx, "", workerID, lease)
+}
+
+func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease time.Duration) (*Assignment, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -104,7 +113,7 @@ func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease t
 		SELECT j.job_id::text, j.org_id::text
 		FROM cadelora.jobs j
 		JOIN cadelora.queues q ON q.queue_id = j.queue_id AND NOT q.paused
-		WHERE j.queue_id = $1::uuid
+		WHERE (NULLIF($1, '')::uuid IS NULL OR j.queue_id = NULLIF($1, '')::uuid)
 		  AND j.status IN ('ready', 'retry_wait')
 		  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
 		ORDER BY j.created_at

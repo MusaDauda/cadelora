@@ -272,3 +272,29 @@ func TestReaperHoldsStartedWebhookForAction(t *testing.T) {
 		t.Fatalf("logs = %+v err=%v", logs, err)
 	}
 }
+
+func TestClaimWorkAnySpansQueues(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	org1, q1 := seedOrgAndQueue(t, s)
+	org2, q2 := seedOrgAndQueue(t, s)
+	job1, err := s.AdmitJob(ctx, org1, q1, "echo", nil, "any-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job2, err := s.AdmitJob(ctx, org2, q2, "echo", nil, "any-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, err := s.ClaimWorkAny(ctx, "worker-1", time.Minute)
+	if err != nil || a1.JobID != job1.ID {
+		t.Fatalf("first any claim = %+v err=%v", a1, err)
+	}
+	a2, err := s.ClaimWorkAny(ctx, "worker-2", time.Minute)
+	if err != nil || a2.JobID != job2.ID {
+		t.Fatalf("second any claim = %+v err=%v", a2, err)
+	}
+	if _, err := s.ClaimWorkAny(ctx, "worker-3", time.Minute); !errors.Is(err, ErrNoWork) {
+		t.Fatalf("empty any claim err = %v, want ErrNoWork", err)
+	}
+}

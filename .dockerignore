@@ -1,0 +1,9 @@
+.git
+.github
+.env
+.env.*
+data
+docs
+apps/console/node_modules
+apps/console/dist
+*.log

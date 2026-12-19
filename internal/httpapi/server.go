@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +37,7 @@ type Server struct {
 	assistant     *assistant.Service
 	authn         auth.Authenticator
 	origin        string
+	consoleDir    string
 	workerToken   string
 	stripe        *billing.StripeClient
 	mcp           *mcp.Server
@@ -57,7 +61,7 @@ func NewWithDeps(cfg config.Config, store *postgres.Store, authn auth.Authentica
 	}
 	s := &Server{
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
-		authn: authn, origin: cfg.ConsoleOrigin, workerToken: cfg.WorkerToken,
+		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.New(store),
 		artifacts: art, mux: http.NewServeMux(),
 	}
@@ -68,7 +72,49 @@ func NewWithDeps(cfg config.Config, store *postgres.Store, authn auth.Authentica
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.cors(s.requireAuth(s.mux)) }
+func (s *Server) Handler() http.Handler {
+	return s.cors(s.console(s.requireAuth(s.mux)))
+}
+
+// console serves the built single-page app from one origin when CADELORA_CONSOLE_DIR is set.
+func (s *Server) console(next http.Handler) http.Handler {
+	if s.consoleDir == "" {
+		return next
+	}
+	root, err := filepath.Abs(s.consoleDir)
+	if err != nil {
+		return next
+	}
+	index := filepath.Join(root, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") || p == "/mcp" || p == "/healthz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		clean := path.Clean("/" + p)
+		if clean != "/" {
+			full := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(clean, "/")))
+			if info, err := os.Stat(full); err == nil && !info.IsDir() {
+				if strings.HasPrefix(clean, "/assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				http.ServeFile(w, r, full)
+				return
+			}
+		}
+		if path.Ext(clean) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, index)
+	})
+}
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1364,13 +1410,15 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.QueueID == "" || req.WorkerID == "" {
-		writeError(w, 400, "queueId and workerId are required")
+	if req.WorkerID == "" {
+		writeError(w, 400, "workerId is required")
 		return
 	}
-	if _, err := uuid.Parse(req.QueueID); err != nil {
-		writeError(w, 400, "invalid queueId")
-		return
+	if req.QueueID != "" {
+		if _, err := uuid.Parse(req.QueueID); err != nil {
+			writeError(w, 400, "invalid queueId")
+			return
+		}
 	}
 	if req.LeaseSeconds > 300 {
 		writeError(w, 400, "leaseSeconds cannot exceed 300")
@@ -1380,7 +1428,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if lease <= 0 {
 		lease = 60 * time.Second
 	}
-	a, err := s.store.ClaimWork(r.Context(), req.QueueID, req.WorkerID, lease)
+	var a *postgres.Assignment
+	var err error
+	if req.QueueID == "" {
+		a, err = s.store.ClaimWorkAny(r.Context(), req.WorkerID, lease)
+	} else {
+		a, err = s.store.ClaimWork(r.Context(), req.QueueID, req.WorkerID, lease)
+	}
 	if errors.Is(err, postgres.ErrNoWork) {
 		writeJSON(w, 200, map[string]any{"work": nil})
 		return
