@@ -80,11 +80,13 @@ func operatorPerm(c Caller) error {
 	return nil
 }
 
-func sessionPerm(c Caller) error {
-	if c.isAPIKey() {
-		return errors.New("API keys cannot read usage data")
+func sessionPerm(message string) func(Caller) error {
+	return func(c Caller) error {
+		if c.isAPIKey() {
+			return errors.New(message)
+		}
+		return nil
 	}
-	return nil
 }
 
 func adminPerm(c Caller) error {
@@ -120,7 +122,7 @@ func (s *Server) register() {
 	s.add(Tool{Name: "get_queue", Description: "Get one queue's job counts, paused state, and usage limits.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), perm: sessionPerm, run: s.getQueue})
+		}, "queue_id"), perm: sessionPerm("API keys cannot read queue usage data"), run: s.getQueue})
 	s.add(Tool{Name: "list_workers", Description: "List workers with online state and attempt history.",
 		InputSchema: obj(map[string]any{}), run: s.listWorkers})
 	s.add(Tool{Name: "list_actions", Description: "List external actions that need a check or were resolved.",
@@ -140,7 +142,7 @@ func (s *Server) register() {
 			"run_id": uuidProp("Optional run UUID filter"),
 		}), run: s.listArtifacts})
 	s.add(Tool{Name: "get_usage", Description: "Get the workspace's plan, included allowance, used seconds, spend cap, and concurrency limit.",
-		InputSchema: obj(map[string]any{}), perm: sessionPerm, run: s.getUsage})
+		InputSchema: obj(map[string]any{}), perm: sessionPerm("API keys cannot read usage data"), run: s.getUsage})
 
 	s.add(Tool{Name: "run_task", Description: "Admit a new run into a queue.",
 		InputSchema: obj(map[string]any{
@@ -466,11 +468,14 @@ func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (a
 		return nil, errors.New("batch_id must be a UUID")
 	}
 	batch, err := s.store.GetBatch(ctx, c.OrgID, id)
-	if errors.Is(err, postgres.ErrNotFound) || batch == nil {
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, errors.New("batch not found")
 	}
 	if err != nil {
 		return nil, errors.New("could not load batch")
+	}
+	if batch == nil {
+		return nil, errors.New("batch not found")
 	}
 	return map[string]any{"batch": batch}, nil
 }
