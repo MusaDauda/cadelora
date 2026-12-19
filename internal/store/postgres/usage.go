@@ -20,6 +20,8 @@ type UsageSummary struct {
 	BilledCents        int64  `json:"billedCents"`
 	MaxConcurrency     int    `json:"maxConcurrency"`
 	ActiveReservations int    `json:"activeReservations"`
+	SandboxSeconds     int64  `json:"sandboxSeconds"`
+	SandboxCostCents   int64  `json:"sandboxCostCents"`
 }
 
 type UsageEvent struct {
@@ -48,14 +50,16 @@ func (s *Store) GetUsageSummary(ctx context.Context, orgID string) (*UsageSummar
 		       e.included_worker_seconds, COALESCE(r.used_worker_seconds, 0),
 		       e.spend_cap_cents, COALESCE(r.billed_cents, 0), e.max_concurrency,
 		       (SELECT count(*) FROM cadelora.run_budget_reservations res
-		         WHERE res.org_id = o.org_id AND res.expires_at > now())
+		         WHERE res.org_id = o.org_id AND res.expires_at > now()),
+		       COALESCE(r.sandbox_seconds, 0), COALESCE(r.sandbox_cost_cents, 0)
 		FROM cadelora.orgs o
 		JOIN cadelora.org_entitlements e ON e.org_id = o.org_id
 		LEFT JOIN cadelora.usage_rollups r
 		  ON r.org_id = o.org_id AND r.period_month = date_trunc('month', now())::date
 		WHERE o.org_id = $1::uuid`, orgID).Scan(
 		&u.Plan, &u.State, &u.CapMode, &period, &u.IncludedSeconds, &u.UsedSeconds,
-		&u.SpendCapCents, &u.BilledCents, &u.MaxConcurrency, &u.ActiveReservations)
+		&u.SpendCapCents, &u.BilledCents, &u.MaxConcurrency, &u.ActiveReservations,
+		&u.SandboxSeconds, &u.SandboxCostCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

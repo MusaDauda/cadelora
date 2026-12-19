@@ -18,10 +18,20 @@ var (
 )
 
 type RunBudget struct {
-	pool *pgxpool.Pool
+	pool                  *pgxpool.Pool
+	overageCentsPerMinute int64
 }
 
-func New(pool *pgxpool.Pool) *RunBudget { return &RunBudget{pool: pool} }
+func New(pool *pgxpool.Pool) *RunBudget {
+	return &RunBudget{pool: pool, overageCentsPerMinute: 1}
+}
+
+// SetOverageCentsPerMinute sets the metered price for worker time above a soft-cap allowance.
+func (r *RunBudget) SetOverageCentsPerMinute(cents int64) {
+	if cents >= 0 {
+		r.overageCentsPerMinute = cents
+	}
+}
 
 type entitlement struct {
 	state          string
@@ -69,7 +79,7 @@ func check(e entitlement, u usage) error {
 	default:
 		return ErrBlocked
 	}
-	if u.usedSeconds >= e.includedSecond {
+	if e.capMode == "hard_cap" && u.usedSeconds >= e.includedSecond {
 		return ErrLimitReached
 	}
 	if e.spendCapCents > 0 && u.billedCents >= e.spendCapCents {
@@ -153,6 +163,34 @@ func (r *RunBudget) RecordUsage(ctx context.Context, tx pgx.Tx, orgID, jobID, at
 	}
 	if costCents < 0 {
 		costCents = 0
+	}
+	if seconds > 0 {
+		var included int64
+		var capMode string
+		if err := tx.QueryRow(ctx, `SELECT included_worker_seconds, cap_mode FROM cadelora.org_entitlements WHERE org_id=$1::uuid`, orgID).Scan(&included, &capMode); err == nil && capMode == "soft_cap" {
+			var used int64
+			if err := tx.QueryRow(ctx, `SELECT used_worker_seconds FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID).Scan(&used); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			before := used - included
+			if before < 0 {
+				before = 0
+			}
+			after := used + seconds - included
+			if after < 0 {
+				after = 0
+			}
+			if over := after - before; over > 0 {
+				cost := (over*r.overageCentsPerMinute + 59) / 60
+				if cost < 1 {
+					cost = 1
+				}
+				costCents += cost
+				if billedReason == "included_allowance" {
+					billedReason = "metered_usage"
+				}
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO cadelora.usage_events (org_id, job_id, attempt_id, billed_reason, billable_seconds, cost_cents)

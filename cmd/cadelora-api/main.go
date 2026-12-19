@@ -35,6 +35,7 @@ func main() {
 		log.Fatalf("database: %v", err)
 	}
 	defer store.Close()
+	store.Budget.SetOverageCentsPerMinute(cfg.OverageCentsPerMin)
 
 	artifactStore, err := artifacts.New(ctx, artifacts.Options{
 		Provider: cfg.ArtifactProvider, Dir: cfg.ArtifactDir,

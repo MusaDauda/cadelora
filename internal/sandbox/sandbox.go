@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora/internal/billing"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
@@ -18,6 +20,7 @@ var (
 	ErrConflict      = errors.New("sandbox conflict")
 	ErrUnavailable   = errors.New("sandbox provider is unavailable")
 	ErrCapExceeded   = errors.New("sandbox limit reached")
+	ErrBudget        = errors.New("workspace usage or spend limit reached")
 )
 
 type ValidationError struct{ Message string }
@@ -187,6 +190,12 @@ func (s *Service) Create(ctx context.Context, orgID, actorType, actor string, in
 	if in.MemSizeMiB < 256 || in.MemSizeMiB > s.Caps.MaxMemMiB {
 		return nil, ValidationError{Message: "memSizeMiB must be between 256 and 8192"}
 	}
+	if err := s.Store.Budget.CheckAdmission(ctx, orgID); err != nil {
+		if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
+			return nil, ErrBudget
+		}
+		return nil, err
+	}
 	unlock, err := s.Store.AcquireOrgSandboxLock(ctx, orgID)
 	if err != nil {
 		return nil, err
@@ -269,6 +278,9 @@ func (s *Service) Delete(ctx context.Context, orgID, actorType, actor, id string
 	if err != nil {
 		return nil, storeErr(err)
 	}
+	if usage, uerr := s.Provider.Usage(ctx, row.ProviderRef); uerr == nil {
+		_, _, _ = s.Store.SyncSandboxUsage(ctx, orgID, id, int64(math.Round(usage.VCPUHours*3600)), int64(math.Ceil(usage.CostUSD*100)))
+	}
 	if err := s.Provider.Delete(ctx, row.ProviderRef); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
@@ -312,6 +324,12 @@ func (s *Service) Exec(ctx context.Context, orgID, actorType, actor, id, command
 	if row.Status != "running" {
 		return nil, ValidationError{Message: "sandbox is not running; resume or start it first"}
 	}
+	if err := s.Store.Budget.CheckAdmission(ctx, orgID); err != nil {
+		if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
+			return nil, ErrBudget
+		}
+		return nil, err
+	}
 	result, err := s.Provider.Exec(ctx, row.ProviderRef, command, timeoutSeconds)
 	sum := sha256.Sum256([]byte(command))
 	meta := map[string]any{
@@ -343,5 +361,12 @@ func (s *Service) Usage(ctx context.Context, orgID, id string) (*Usage, error) {
 	if err != nil {
 		return nil, storeErr(err)
 	}
-	return s.Provider.Usage(ctx, row.ProviderRef)
+	usage, err := s.Provider.Usage(ctx, row.ProviderRef)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := s.Store.SyncSandboxUsage(ctx, orgID, id, int64(math.Round(usage.VCPUHours*3600)), int64(math.Ceil(usage.CostUSD*100))); err != nil {
+		return nil, err
+	}
+	return usage, nil
 }

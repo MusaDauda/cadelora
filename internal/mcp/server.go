@@ -968,6 +968,8 @@ func sandboxToolError(err error) error {
 		return errors.New("sandbox not found")
 	case errors.Is(err, sandbox.ErrCapExceeded):
 		return errors.New("sandbox limit reached: at most 3 active sandboxes per workspace")
+	case errors.Is(err, sandbox.ErrBudget):
+		return errors.New("workspace usage or spend limit reached")
 	case errors.Is(err, sandbox.ErrUnavailable):
 		return errors.New("sandbox provider is unavailable")
 	default:

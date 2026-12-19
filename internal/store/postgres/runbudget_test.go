@@ -61,22 +61,48 @@ func TestRunBudgetLimitsAndConcurrency(t *testing.T) {
 	}
 }
 
-func TestRunBudgetSoftCapStillEnforcesAllowance(t *testing.T) {
+func TestRunBudgetSoftCapBillsOverageUntilSpendCap(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	orgID, queueID := seedOrgAndQueue(t, s)
 	if _, err := s.Pool.Exec(ctx, `
-		UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=10 WHERE org_id=$1::uuid`, orgID); err != nil {
+		UPDATE cadelora.org_entitlements SET cap_mode='soft_cap', included_worker_seconds=10, spend_cap_cents=5 WHERE org_id=$1::uuid`, orgID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Pool.Exec(ctx, `
 		INSERT INTO cadelora.usage_rollups (org_id, period_month, used_worker_seconds)
 		VALUES ($1::uuid, date_trunc('month', now())::date, 10)
-		ON CONFLICT (org_id, period_month) DO UPDATE SET used_worker_seconds = 10`, orgID); err != nil {
+		ON CONFLICT (org_id, period_month) DO UPDATE SET used_worker_seconds = 10, billed_cents = 0`, orgID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AdmitJob(ctx, orgID, queueID, "task_over", nil, "soft-over"); !errors.Is(err, billing.ErrLimitReached) {
-		t.Fatalf("soft cap overage err = %v, want ErrLimitReached", err)
+	// Soft cap allows work above the allowance until the spend cap is reached.
+	job, err := s.AdmitJob(ctx, orgID, queueID, "task_over", nil, "soft-over")
+	if err != nil {
+		t.Fatalf("soft cap admit: %v", err)
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Budget.RecordUsage(ctx, tx, orgID, job.ID, "", "included_allowance", 120, 0); err != nil {
+		tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var used, billed, cost int64
+	var reason string
+	_ = s.Pool.QueryRow(ctx, `SELECT used_worker_seconds, billed_cents FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID).Scan(&used, &billed)
+	_ = s.Pool.QueryRow(ctx, `SELECT billed_reason, cost_cents FROM cadelora.usage_events WHERE org_id=$1::uuid ORDER BY usage_event_id DESC LIMIT 1`, orgID).Scan(&reason, &cost)
+	if used != 130 || billed != 2 || cost != 2 || reason != "metered_usage" {
+		t.Fatalf("overage used=%d billed=%d cost=%d reason=%q", used, billed, cost, reason)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.usage_rollups SET billed_cents=5 WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitJob(ctx, orgID, queueID, "task_capped", nil, "soft-capped"); !errors.Is(err, billing.ErrLimitReached) {
+		t.Fatalf("spend cap err = %v, want ErrLimitReached", err)
 	}
 }
 

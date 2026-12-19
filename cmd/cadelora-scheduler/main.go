@@ -22,6 +22,7 @@ func main() {
 		log.Fatalf("database: %v", err)
 	}
 	defer store.Close()
+	store.Budget.SetOverageCentsPerMinute(cfg.OverageCentsPerMin)
 
 	var encryptionKey []byte
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {

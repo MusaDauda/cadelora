@@ -326,6 +326,17 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	if rec.Code != 200 || out["usage"].(map[string]any)["vcpuHours"].(float64) != 1.5 {
 		t.Fatalf("usage = %d %v", rec.Code, out)
 	}
+	rec, _ = call(srv, http.MethodGet, "/api/v1/sandboxes/"+id+"/usage", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("second usage = %d", rec.Code)
+	}
+	var sandboxEvents int
+	var sandboxCost, sandboxBilled int64
+	_ = pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(cost_cents),0) FROM cadelora.usage_events WHERE org_id=$1::uuid AND metric_code='sandbox_vcpu_seconds'`, orgA).Scan(&sandboxEvents, &sandboxCost)
+	_ = pool.QueryRow(ctx, `SELECT sandbox_cost_cents, billed_cents FROM cadelora.usage_rollups WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgA).Scan(&sandboxCost, &sandboxBilled)
+	if sandboxEvents != 1 || sandboxCost != 15 || sandboxBilled != 15 {
+		t.Fatalf("sandbox metering events=%d cost=%d billed=%d", sandboxEvents, sandboxCost, sandboxBilled)
+	}
 
 	// Command execution inside a running sandbox.
 	setFakeStatus("sb-1", "running")
@@ -446,5 +457,17 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 	res = mcp(opSrv, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"delete_sandbox","arguments":{"sandbox_id":"`+mcpID+`"}}}`, "")
 	if res["isError"] == true {
 		t.Fatalf("mcp operator delete = %v", res)
+	}
+
+	// Spend cap blocks new sandboxes.
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET spend_cap_cents=1 WHERE org_id=$1::uuid`, orgA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.usage_rollups SET billed_cents=1 WHERE org_id=$1::uuid AND period_month=date_trunc('month', now())::date`, orgA); err != nil {
+		t.Fatal(err)
+	}
+	rec, out = call(srv, http.MethodPost, "/api/v1/sandboxes", `{"name":"over-budget"}`, "")
+	if rec.Code != 402 || !strings.Contains(rec.Body.String(), "SANDBOX_BUDGET_LIMIT") {
+		t.Fatalf("budget-blocked create = %d %s", rec.Code, rec.Body.String())
 	}
 }

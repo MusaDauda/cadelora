@@ -3,6 +3,7 @@ package config
 import (
 	"bufio"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -46,6 +47,7 @@ type Config struct {
 	ArchilControlURL    string
 	SandboxesEnabled    bool
 	TrustProxy          bool
+	OverageCentsPerMin  int64
 }
 
 func Load() Config {
@@ -90,7 +92,17 @@ func Load() Config {
 		ArchilControlURL:    os.Getenv("ARCHIL_CONTROL_URL"),
 		SandboxesEnabled:    env("CADELORA_SANDBOXES_ENABLED", "true") == "true",
 		TrustProxy:          env("CADELORA_TRUST_PROXY", "false") == "true",
+		OverageCentsPerMin:  envInt("CADELORA_OVERAGE_CENTS_PER_MINUTE", 1),
 	}
+}
+
+func envInt(key string, fallback int64) int64 {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			return n
+		}
+	}
+	return fallback
 }
 
 func env(key, fallback string) string {

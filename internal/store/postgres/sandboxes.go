@@ -178,3 +178,67 @@ func (s *Store) DeleteSandbox(ctx context.Context, orgID, id, actorType, actor s
 	}
 	return row, nil
 }
+
+// SyncSandboxUsage records the provider-reported cumulative usage delta for a
+// sandbox so spend caps and exports include sandbox compute.
+func (s *Store) SyncSandboxUsage(ctx context.Context, orgID, sandboxID string, totalVcpuSeconds, totalCostCents int64) (int64, int64, error) {
+	if totalVcpuSeconds < 0 {
+		totalVcpuSeconds = 0
+	}
+	if totalCostCents < 0 {
+		totalCostCents = 0
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback(ctx)
+	var meteredSeconds, meteredCents int64
+	err = tx.QueryRow(ctx, `
+		SELECT metered_vcpu_seconds, metered_cost_cents FROM cadelora.sandboxes
+		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid
+		FOR UPDATE`, sandboxID, orgID).Scan(&meteredSeconds, &meteredCents)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	deltaSeconds := totalVcpuSeconds - meteredSeconds
+	deltaCents := totalCostCents - meteredCents
+	if deltaSeconds < 0 {
+		deltaSeconds = 0
+	}
+	if deltaCents < 0 {
+		deltaCents = 0
+	}
+	if deltaSeconds == 0 && deltaCents == 0 {
+		return 0, 0, nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE cadelora.sandboxes
+		SET metered_vcpu_seconds = metered_vcpu_seconds + $3,
+		    metered_cost_cents = metered_cost_cents + $4
+		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid`, sandboxID, orgID, deltaSeconds, deltaCents); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.usage_events (org_id, sandbox_id, metric_code, billed_reason, billable_seconds, cost_cents)
+		VALUES ($1::uuid, $2::uuid, 'sandbox_vcpu_seconds', 'sandbox_compute', $3, $4)`, orgID, sandboxID, deltaSeconds, deltaCents); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.usage_rollups (org_id, period_month, sandbox_seconds, sandbox_cost_cents, billed_cents)
+		VALUES ($1::uuid, date_trunc('month', now())::date, $2, $3, $3)
+		ON CONFLICT (org_id, period_month) DO UPDATE
+		SET sandbox_seconds = cadelora.usage_rollups.sandbox_seconds + EXCLUDED.sandbox_seconds,
+		    sandbox_cost_cents = cadelora.usage_rollups.sandbox_cost_cents + EXCLUDED.sandbox_cost_cents,
+		    billed_cents = cadelora.usage_rollups.billed_cents + EXCLUDED.billed_cents,
+		    updated_at = now()`, orgID, deltaSeconds, deltaCents); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, 0, err
+	}
+	return deltaSeconds, deltaCents, nil
+}

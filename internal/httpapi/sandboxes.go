@@ -38,6 +38,8 @@ func (s *Server) writeSandboxError(w http.ResponseWriter, err error) {
 		writeError(w, 404, "sandbox not found")
 	case errors.Is(err, sandbox.ErrCapExceeded):
 		writeErrorCode(w, 409, "SANDBOX_LIMIT", "This workspace already has the maximum number of active sandboxes.")
+	case errors.Is(err, sandbox.ErrBudget):
+		writeErrorCode(w, 402, "SANDBOX_BUDGET_LIMIT", "Monthly usage or spend limit reached. New sandbox work is paused.")
 	case errors.Is(err, sandbox.ErrUnavailable):
 		writeErrorCode(w, 503, "SANDBOX_UNAVAILABLE", "The sandbox provider is unavailable. Try again shortly.")
 	default:
