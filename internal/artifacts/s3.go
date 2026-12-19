@@ -41,6 +41,10 @@ func NewS3(_ context.Context, opts Options) (*S3Store, error) {
 		Credentials:  creds,
 		BaseEndpoint: stringPtr(strings.TrimRight(strings.TrimSpace(opts.S3Endpoint), "/")),
 		UsePathStyle: opts.S3PathStyle,
+		// Archil rejects aws-chunked/STREAMING-* bodies with 501, so only send
+		// checksum headers when the operation requires them.
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	})
 	return &S3Store{client: client, bucket: bucket}, nil
 }
