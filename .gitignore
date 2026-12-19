@@ -10,3 +10,4 @@ docs/.agent-runs/
 /.env.local
 
 .env.local
+*.exe
