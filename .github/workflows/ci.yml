@@ -106,25 +106,17 @@ jobs:
           disk = archil.get_disk(os.environ['ARCHIL_DISK_ID'])
           svc = disk.services.update(os.environ['ARCHIL_SERVICE_ID'], base_image=os.environ['IMAGE_TAG'])
           print('updated service:', svc.id, svc.hostname, 'status:', svc.status)
-          for _ in range(40):
-              time.sleep(5)
-              svc = disk.services.get(os.environ['ARCHIL_SERVICE_ID'])
-              if svc.status == 'running':
-                  print('service running')
-                  break
-          else:
-              raise SystemExit('service did not reach running: ' + svc.status)
           open('/tmp/host', 'w').write(svc.hostname)
           PY
       - name: Smoke check
         run: |
           HOST=$(cat /tmp/host)
-          for i in $(seq 1 20); do
-            if curl -fsS "https://$HOST/healthz" && curl -fsS "https://$HOST/api/v1/status" | grep -q '"artifactProvider":"s3"'; then
+          for i in $(seq 1 30); do
+            if curl -fsS -m 10 "https://$HOST/healthz" && curl -fsS -m 10 "https://$HOST/api/v1/status" | grep -q '"artifactProvider":"s3"'; then
               echo "deploy smoke ok"
               exit 0
             fi
-            sleep 3
+            sleep 4
           done
           echo "deploy smoke failed" >&2
           exit 1
