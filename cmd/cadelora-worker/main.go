@@ -17,6 +17,7 @@ import (
 
 	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/worker"
+	"github.com/google/uuid"
 )
 
 type work struct {
@@ -34,8 +35,16 @@ func main() {
 		log.Fatal("WORKER_API_TOKEN is required")
 	}
 	queueID := strings.TrimSpace(cfg.WorkerQueueID)
-	if strings.EqualFold(queueID, "all") {
+	switch {
+	case queueID == "":
+		log.Printf("CADELORA_WORKER_QUEUE_ID is not set; claiming from all queues")
 		queueID = ""
+	case strings.EqualFold(queueID, "all"):
+		queueID = ""
+	default:
+		if _, err := uuid.Parse(queueID); err != nil {
+			log.Fatalf("CADELORA_WORKER_QUEUE_ID must be a UUID or 'all', got %q", queueID)
+		}
 	}
 	cfg.WorkerQueueID = queueID
 	workerID := os.Getenv("CADELORA_WORKER_ID")

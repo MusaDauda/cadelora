@@ -33,6 +33,10 @@ docker compose -f infra/compose.yaml up -d postgres
 
 go run ./cmd/cadelora-admin migrate up
 go run ./cmd/cadelora-admin storage check
+
+# Production image: API, scheduler, worker, console on one origin
+docker build -t cadelora .
+docker run --env-file .env -p 8090:8090 cadelora
 go run ./cmd/cadelora-api
 ```
 
@@ -78,7 +82,7 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - `CLERK_JWKS_URL` is the Clerk JWKS endpoint.
 - `FIREWORKS_API_KEY` enables Ask Cadelora.
 - `WORKER_API_TOKEN` is the shared secret between the worker and API.
-- `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls.
+- `CADELORA_WORKER_QUEUE_ID` is the queue the worker polls. Set it to `all` (or leave empty) to claim work from every queue in the workspace database.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_TEAM` enable billing.
 - `ARTIFACT_PROVIDER` is `local` or `s3`.
 - `ARTIFACT_STORAGE_DIR` is the local directory for artifact bytes when using `local`.

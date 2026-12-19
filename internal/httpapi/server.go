@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"mime"
 	"net/http"
@@ -85,10 +86,10 @@ func (s *Server) console(next http.Handler) http.Handler {
 	if err != nil {
 		return next
 	}
-	index := filepath.Join(root, "index.html")
+	fsys := os.DirFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/") || p == "/mcp" || p == "/healthz" {
+		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -96,14 +97,18 @@ func (s *Server) console(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if strings.ContainsAny(p, "\\\x00") {
+			http.NotFound(w, r)
+			return
+		}
 		clean := path.Clean("/" + p)
-		if clean != "/" {
-			full := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(clean, "/")))
-			if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		rel := strings.TrimPrefix(clean, "/")
+		if rel != "" {
+			if info, err := fs.Stat(fsys, rel); err == nil && !info.IsDir() {
 				if strings.HasPrefix(clean, "/assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				}
-				http.ServeFile(w, r, full)
+				http.ServeFileFS(w, r, fsys, rel)
 				return
 			}
 		}
@@ -112,7 +117,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, index)
+		http.ServeFileFS(w, r, fsys, "index.html")
 	})
 }
 

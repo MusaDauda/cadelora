@@ -298,3 +298,32 @@ func TestClaimWorkAnySpansQueues(t *testing.T) {
 		t.Fatalf("empty any claim err = %v, want ErrNoWork", err)
 	}
 }
+
+func TestClaimWorkAnySkipsBudgetBlockedWorkspace(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	blockedOrg, blockedQueue := seedOrgAndQueue(t, s)
+	openOrg, openQueue := seedOrgAndQueue(t, s)
+	for i := 0; i < 25; i++ {
+		if _, err := s.AdmitJob(ctx, blockedOrg, blockedQueue, "echo", nil, uuid.NewString()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE cadelora.org_entitlements SET state='blocked' WHERE org_id=$1::uuid`, blockedOrg); err != nil {
+		t.Fatal(err)
+	}
+	openJob, err := s.AdmitJob(ctx, openOrg, openQueue, "echo", nil, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.ClaimWorkAny(ctx, "worker-1", time.Minute)
+	if err != nil || a.JobID != openJob.ID {
+		t.Fatalf("any claim = %+v err=%v, want open workspace job %s", a, err, openJob.ID)
+	}
+	if _, err := s.ClaimWorkAny(ctx, "worker-2", time.Minute); !errors.Is(err, billing.ErrBlocked) {
+		t.Fatalf("second any claim err = %v, want ErrBlocked", err)
+	}
+	if _, err := s.ClaimWork(ctx, "", "worker-3", time.Minute); err == nil {
+		t.Fatal("ClaimWork accepted empty queue id")
+	}
+}

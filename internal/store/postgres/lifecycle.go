@@ -93,6 +93,9 @@ func (s *Store) AdmitJob(ctx context.Context, orgID, queueID, task string, paylo
 }
 
 func (s *Store) ClaimWork(ctx context.Context, queueID, workerID string, lease time.Duration) (*Assignment, error) {
+	if queueID == "" {
+		return nil, errors.New("queue id is required")
+	}
 	return s.claimWork(ctx, queueID, workerID, lease)
 }
 
@@ -108,52 +111,73 @@ func (s *Store) claimWork(ctx context.Context, queueID, workerID string, lease t
 	}
 	defer tx.Rollback(ctx)
 
-	type candidate struct{ jobID, orgID string }
-	rows, err := tx.Query(ctx, `
-		SELECT j.job_id::text, j.org_id::text
-		FROM cadelora.jobs j
-		JOIN cadelora.queues q ON q.queue_id = j.queue_id AND NOT q.paused
-		WHERE (NULLIF($1, '')::uuid IS NULL OR j.queue_id = NULLIF($1, '')::uuid)
-		  AND j.status IN ('ready', 'retry_wait')
-		  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
-		ORDER BY j.created_at
-		FOR UPDATE OF j SKIP LOCKED
-		LIMIT 20`, queueID)
-	if err != nil {
-		return nil, err
+	type candidate struct {
+		jobID, orgID string
+		createdAt    time.Time
 	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.jobID, &c.orgID); err != nil {
+	queueClause := ""
+	if queueID != "" {
+		queueClause = "AND j.queue_id = $3::uuid"
+	}
+	cursorTime := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	cursorID := "00000000-0000-0000-0000-000000000000"
+	var chosen candidate
+	var lastBudgetErr error
+	found := false
+
+	// Walk eligible jobs oldest-first in pages so a budget-blocked workspace
+	// cannot starve newer work in other workspaces.
+	for page := 0; page < 50 && !found; page++ {
+		args := []any{cursorTime, cursorID}
+		if queueID != "" {
+			args = append(args, queueID)
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT j.job_id::text, j.org_id::text, j.created_at
+			FROM cadelora.jobs j
+			JOIN cadelora.queues q ON q.queue_id = j.queue_id AND NOT q.paused
+			WHERE j.status IN ('ready', 'retry_wait')
+			  AND NOT EXISTS (SELECT 1 FROM cadelora.actions a WHERE a.job_id = j.job_id AND a.status = 'pending')
+			  AND (j.created_at, j.job_id) > ($1, $2::uuid)
+			  `+queueClause+`
+			ORDER BY j.created_at, j.job_id
+			FOR UPDATE OF j SKIP LOCKED
+			LIMIT 20`, args...)
+		if err != nil {
+			return nil, err
+		}
+		var candidates []candidate
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.jobID, &c.orgID, &c.createdAt); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			candidates = append(candidates, c)
+		}
+		if err := rows.Err(); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		candidates = append(candidates, c)
-	}
-	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	if len(candidates) == 0 {
-		return nil, ErrNoWork
-	}
-
-	var chosen candidate
-	var lastBudgetErr error
-	for _, c := range candidates {
-		if err := s.Budget.ReserveForJob(ctx, tx, c.orgID, c.jobID, lease); err != nil {
-			if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
-				lastBudgetErr = err
-				continue
-			}
-			return nil, err
+		if len(candidates) == 0 {
+			break
 		}
-		chosen = c
-		break
+		for _, c := range candidates {
+			cursorTime, cursorID = c.createdAt, c.jobID
+			if err := s.Budget.ReserveForJob(ctx, tx, c.orgID, c.jobID, lease); err != nil {
+				if errors.Is(err, billing.ErrLimitReached) || errors.Is(err, billing.ErrConcurrencyLimit) || errors.Is(err, billing.ErrBlocked) || errors.Is(err, billing.ErrNoEntitlement) {
+					lastBudgetErr = err
+					continue
+				}
+				return nil, err
+			}
+			chosen = c
+			found = true
+			break
+		}
 	}
-	if chosen.jobID == "" {
+	if !found {
 		if lastBudgetErr != nil {
 			return nil, lastBudgetErr
 		}
