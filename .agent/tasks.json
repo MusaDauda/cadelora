@@ -64,5 +64,22 @@
     ],
     "specFilePath": ".agent/tasks/TASK-5.json",
     "passes": true
+  },
+  {
+    "id": "TASK-6",
+    "title": "Verify the deployed build end to end",
+    "category": "e2e",
+    "milestone": "M5",
+    "flows": [
+      "FLOW-1",
+      "FLOW-2",
+      "FLOW-3",
+      "FLOW-4"
+    ],
+    "dependencies": [
+      "TASK-5"
+    ],
+    "specFilePath": ".agent/tasks/TASK-6.json",
+    "passes": true
   }
 ]

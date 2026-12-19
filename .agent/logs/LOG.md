@@ -3,12 +3,19 @@
 `Current Status`
 =================
 **Last Updated:** 2026-12-19
-**Tasks Completed:** 5 of 5
-**Current Task:** TASK-5 complete
+**Tasks Completed:** 6 of 6
+**Current Task:** TASK-6 complete
 
 ----------------------------------------------
 
 ## Session Log
+
+### 2026-12-19 — TASK-6: Verify deployed build end to end
+
+- CI deploy succeeded for d51de02.
+- /healthz and /api/v1/status return the deployed SHA; /readyz reports database ok, artifacts ok, sandboxes configured.
+- /openapi.yaml includes workers heartbeat, delivery retry, queue update, billing cancel/resume.
+- Protected /api/v1/jobs returns 401; console shell, favicon and security headers (CSP frame-ancestors, HSTS, nosniff, DENY) served on the public origin.
 
 ### 2026-12-19 — TASK-5: In-app billing cancel and resume
 

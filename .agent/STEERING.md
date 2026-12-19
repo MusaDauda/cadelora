@@ -2,6 +2,6 @@
 
 Goal: finish the complete Cadelora build end to end.
 
-- Complete remaining Ralph tasks in `.agent/tasks.json` one at a time with full gates and subagent review.
-- Keep the live deployment in sync and verify it end to end when the build is complete.
-- No stubs, mocks, or unfinished paths in shipped behavior.
+_All planned Ralph tasks (TASK-1..TASK-6) are complete, gates pass, and the live deployment is verified end to end._
+
+_No critical work to do_

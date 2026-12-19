@@ -1,0 +1,58 @@
+{
+  "id": "TASK-6",
+  "title": "Verify the deployed build end to end",
+  "category": "e2e",
+  "milestone": "M5",
+  "flows": [
+    "FLOW-1",
+    "FLOW-2",
+    "FLOW-3",
+    "FLOW-4"
+  ],
+  "description": "Confirm the latest commit is deployed and serving on the public origin, with health, readiness, status, security headers and the updated OpenAPI contract for all shipped features.",
+  "acceptanceCriteria": [
+    "/healthz returns ok with the deployed git SHA matching HEAD",
+    "/readyz returns 200 and reports database and artifact storage readiness",
+    "/api/v1/status reports operational, artifactProvider s3 and the deployed git SHA",
+    "/openapi.yaml includes the new routes for workers, notification delivery retry, queue updates and billing cancel/resume",
+    "Protected workspace endpoints reject unauthenticated requests with 401",
+    "Security headers and favicon/console are served from the same public origin"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Wait for CI deploy",
+      "details": "Confirm the GitHub Actions deploy run for the latest push completed successfully.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Check health and readiness",
+      "details": "Curl /healthz, /readyz and /api/v1/status on the public origin; verify SHA, operational status and s3 artifact provider.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "Check OpenAPI and auth guards",
+      "details": "Fetch /openapi.yaml and confirm new paths; curl a protected route without auth and confirm 401.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Check console and headers",
+      "details": "Fetch / and /favicon.svg; confirm security headers (X-Content-Type-Options, X-Frame-Options, CSP frame-ancestors) and HTML console shell.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-5"
+  ],
+  "prerequisites": [
+    "P-4"
+  ],
+  "estimatedComplexity": "low",
+  "technicalNotes": [
+    "Serverless Archil services wake on request; curl before polling status.",
+    "Do not print secrets or tokens in logs."
+  ]
+}
