@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Job, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 type Tab = 'all' | 'running' | 'attention' | 'succeeded'
@@ -184,9 +184,9 @@ export function RunsPage() {
           <div className="muted">in this workspace</div>
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Filter runs by status">
+      <div className="tabs" role="tablist" aria-label="Filter runs by status" onKeyDown={handleTabKeys}>
         {tabs.map((t) => (
-          <button type="button" role="tab" aria-selected={tab === t.id} key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
+          <button type="button" role="tab" id={`runs-tab-${t.id}`} aria-controls="runs-panel" aria-selected={tab === t.id} key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
             {t.label}<span className="tab-count">{t.count}</span>
           </button>
         ))}
@@ -200,14 +200,14 @@ export function RunsPage() {
         <span className="muted small" style={{ marginLeft: 'auto' }}>{loading ? 'Refreshing…' : total > 0 ? `${total} run${total === 1 ? '' : 's'}` : ''}</span>
       </div>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="card">
+      <div className="card" role="tabpanel" id="runs-panel" aria-labelledby={`runs-tab-${tab}`}>
         {loading && !loaded ? <TableSkeleton rows={7} cols={6} />
           : error && !loaded ? <div className="empty error">{error}</div>
           : jobs.length === 0 ? (
             <EmptyState
               icon="runs"
               title={counts.total === 0 ? 'No runs yet' : 'No runs match these filters'}
-              description={counts.total === 0 ? 'Admit a run from the API, a batch, a schedule or the button above.' : 'Try a different search or status tab.'}
+              description={counts.total === 0 ? 'Start a run from the API, a batch, a schedule or the button above.' : 'Try a different search or status tab.'}
               action={counts.total === 0 && canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> Run a task</button> : <button type="button" className="btn" onClick={() => { setQuery(''); setTab('all') }}>Clear filters</button>}
             />
           ) : (

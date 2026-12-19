@@ -53,6 +53,8 @@ export function Shell() {
   const [navOpen, setNavOpen] = useState(false)
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const menuBtnRef = useRef<HTMLButtonElement>(null)
   const workspace = organization?.name || 'Workspace'
   const title = pageTitle(location.pathname)
 
@@ -66,9 +68,35 @@ export function Shell() {
 
   useEffect(() => {
     if (!navOpen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    const previous = document.activeElement as HTMLElement | null
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNavOpen(false)
+        return
+      }
+      if (e.key === 'Tab' && sidebarRef.current) {
+        const nodes = sidebarRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
+        const focusable = Array.from(nodes)
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    window.setTimeout(() => sidebarRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus(), 0)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+      ;(previous ?? menuBtnRef.current)?.focus?.()
+    }
   }, [navOpen])
 
   useEffect(() => {
@@ -96,7 +124,7 @@ export function Shell() {
   return (
     <div className="app">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Sidebar">
+      <aside ref={sidebarRef} className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Sidebar" aria-hidden={undefined}>
         <div className="brand">
           <span className="brand-mark">C</span>
           <span className="brand-word">cadelora</span>
@@ -145,7 +173,7 @@ export function Shell() {
       {navOpen && <div className="nav-scrim" role="presentation" onClick={() => setNavOpen(false)} />}
       <div className="main">
         <header className="topbar">
-          <button type="button" className="icon-btn mobile-menu" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+          <button ref={menuBtnRef} type="button" className="icon-btn mobile-menu" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
             <Icon name="menu" size={16} />
           </button>
           <div className="crumb">

@@ -39,7 +39,7 @@ export function ArtifactsPage() {
       setArtifacts(data.artifacts ?? [])
       setLoaded(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load artifacts.')
+      setError(e instanceof Error ? e.message : "Couldn't load files.")
     } finally {
       setLoading(false)
     }
@@ -128,7 +128,7 @@ export function ArtifactsPage() {
       toast('File deleted')
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete file.')
+      setError(e instanceof Error ? e.message : "Couldn't delete the file.")
     } finally {
       setBusy('')
     }

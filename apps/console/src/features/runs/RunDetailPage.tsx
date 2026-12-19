@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine, type ShareLink } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, formatDateTime, formatDuration, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
 
@@ -284,7 +284,7 @@ export function RunDetailPage() {
               <span className="muted small">{attempts.length} recorded</span>
             </div>
             {attempts.length === 0 ? (
-              <EmptyState icon="clock" title="No attempts yet" description="This run is waiting for a worker to lease it." />
+              <EmptyState icon="clock" title="No attempts yet" description="This run is waiting for a worker to pick it up." />
             ) : (
               <div className="timeline">
                 {attempts.map((a, index) => (
@@ -331,11 +331,12 @@ export function RunDetailPage() {
           )}
 
           <section className="card pad">
-            <div className="tabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Run details">
-              <button type="button" role="tab" aria-selected={detailTab === 'logs'} className={`tab ${detailTab === 'logs' ? 'active' : ''}`} onClick={() => setDetailTab('logs')}>Logs<span className="tab-count">{logs.length}</span></button>
-              <button type="button" role="tab" aria-selected={detailTab === 'events'} className={`tab ${detailTab === 'events' ? 'active' : ''}`} onClick={() => setDetailTab('events')}>Events<span className="tab-count">{events.length}</span></button>
-              <button type="button" role="tab" aria-selected={detailTab === 'payload'} className={`tab ${detailTab === 'payload' ? 'active' : ''}`} onClick={() => setDetailTab('payload')}>Payload</button>
+            <div className="tabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Run details" onKeyDown={handleTabKeys}>
+              <button type="button" role="tab" id="detail-tab-logs" aria-controls="detail-panel" aria-selected={detailTab === 'logs'} className={`tab ${detailTab === 'logs' ? 'active' : ''}`} onClick={() => setDetailTab('logs')}>Logs<span className="tab-count">{logs.length}</span></button>
+              <button type="button" role="tab" id="detail-tab-events" aria-controls="detail-panel" aria-selected={detailTab === 'events'} className={`tab ${detailTab === 'events' ? 'active' : ''}`} onClick={() => setDetailTab('events')}>Events<span className="tab-count">{events.length}</span></button>
+              <button type="button" role="tab" id="detail-tab-payload" aria-controls="detail-panel" aria-selected={detailTab === 'payload'} className={`tab ${detailTab === 'payload' ? 'active' : ''}`} onClick={() => setDetailTab('payload')}>Payload</button>
             </div>
+            <div role="tabpanel" id="detail-panel" aria-labelledby={`detail-tab-${detailTab}`}>
             {detailTab === 'logs' && (
               logs.length === 0 ? <EmptyState icon="terminal" title="No log lines yet" description="Worker output will appear here as attempts run." /> : (
                 <div className="terminal">
@@ -369,6 +370,7 @@ export function RunDetailPage() {
             {detailTab === 'payload' && (
               <pre className="payload">{JSON.stringify(job.payload ?? {}, null, 2)}</pre>
             )}
+            </div>
           </section>
         </div>
 

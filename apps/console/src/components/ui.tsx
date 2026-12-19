@@ -85,11 +85,19 @@ const statusMap: Record<string, { tone: string; icon: IconName }> = {
   revoked: { tone: 'neutral', icon: 'stop' }, expired: { tone: 'neutral', icon: 'clock' },
   stopped: { tone: 'neutral', icon: 'stop' }, disabled: { tone: 'neutral', icon: 'stop' },
   absent: { tone: 'neutral', icon: 'clock' },
-  unknown: { tone: 'neutral', icon: 'info' }, degraded: { tone: 'retry', icon: 'alert' },
-  maintenance: { tone: 'neutral', icon: 'settings' },
+  unknown: { tone: 'unknown', icon: 'info' }, degraded: { tone: 'degraded', icon: 'alert' },
+  maintenance: { tone: 'maintenance', icon: 'settings' },
 }
 
+const statusLabels: Record<string, string> = {
+  dead_lettered: 'Dead-lettered',
+  completed_with_failures: 'Completed with failures',
+}
+
+const spinning = new Set(['running', 'leased', 'sending', 'pausing', 'resuming', 'stopping', 'retry_wait', 'failed_retry'])
+
 function statusLabel(status: string) {
+  if (statusLabels[status]) return statusLabels[status]
   const label = status.replaceAll('_', ' ')
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
@@ -98,10 +106,25 @@ export function StatusChip({ status }: { status: string }) {
   const info = statusMap[status] ?? { tone: 'neutral', icon: 'clock' as IconName }
   return (
     <span className={`chip ${info.tone}`}>
-      <Icon name={info.icon} size={12} className={status === 'running' ? 'spin' : undefined} />
+      <Icon name={info.icon} size={12} className={spinning.has(status) ? 'spin' : undefined} />
       {statusLabel(status)}
     </span>
   )
+}
+
+export function handleTabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+  const index = tabs.indexOf(document.activeElement as HTMLButtonElement)
+  if (index < 0) return
+  let next = index
+  if (e.key === 'ArrowRight') next = (index + 1) % tabs.length
+  else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = tabs.length - 1
+  else return
+  e.preventDefault()
+  tabs[next].focus()
+  tabs[next].click()
 }
 
 export function relativeTime(iso?: string) {
@@ -367,12 +390,20 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+  function menuButtons() {
+    return Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
+  }
   function moveFocus(delta: number) {
-    const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
+    const buttons = menuButtons()
     if (buttons.length === 0) return
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
     const next = (current + delta + buttons.length) % buttons.length
     buttons[next].focus()
+  }
+  function focusEdge(last: boolean) {
+    const buttons = menuButtons()
+    if (buttons.length === 0) return
+    buttons[last ? buttons.length - 1 : 0].focus()
   }
   if (items.length === 0) return null
   return (
@@ -388,8 +419,8 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(1) }
             if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(-1) }
-            if (e.key === 'Home') { e.preventDefault(); moveFocus(999) }
-            if (e.key === 'End') { e.preventDefault(); moveFocus(-999) }
+            if (e.key === 'Home') { e.preventDefault(); focusEdge(false) }
+            if (e.key === 'End') { e.preventDefault(); focusEdge(true) }
             if (e.key === 'Tab') setOpen(false)
           }}
         >

@@ -3,7 +3,7 @@ import { OrganizationSwitcher, useAuth, useOrganization, useUser } from '@clerk/
 import { apiFetch } from '../../lib/api'
 
 const scopeCopy: Record<string, string> = {
-  'mcp:read': 'View runs, queues, workers, actions, schedules, batches, artifacts and usage',
+  'mcp:read': 'View runs, queues, workers, actions, schedules, batches, files and usage',
   'mcp:write': 'Start runs, create batches and schedules, pause schedules and cancel batches',
   'mcp:operator': 'Pause queues, replay runs, resolve actions and manage share links',
   'mcp:admin': 'View the audit log and notification settings',

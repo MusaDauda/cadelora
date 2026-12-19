@@ -77,7 +77,7 @@ export function BatchesPage() {
   async function cancel(batch: Batch) {
     const ok = await confirm({
       title: `Cancel ${batch.name}?`,
-      description: "Runs that haven't started will be cancelled.",
+      description: "Runs that haven't finished will be cancelled. This can't be undone.",
       confirmLabel: 'Cancel batch',
       tone: 'danger',
     })

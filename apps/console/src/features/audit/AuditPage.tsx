@@ -5,6 +5,16 @@ import { PageHeader } from '../../components/Shell'
 import { EmptyState, Icon, formatDateTime, relativeTime, shortId } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
+function actionLabel(action: string) {
+  return action.replaceAll('_', ' ').replaceAll('.', ' · ')
+}
+function metadataSummary(metadata: unknown) {
+  if (!metadata || typeof metadata !== 'object') return '—'
+  const entries = Object.entries(metadata as Record<string, unknown>)
+  if (entries.length === 0) return '—'
+  return entries.map(([k, v]) => `${k.replaceAll('_', ' ')}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(' · ')
+}
+
 export function AuditPage() {
   const { getToken, orgId } = useAuth()
   const { isAdmin } = useRole()
@@ -83,9 +93,9 @@ export function AuditPage() {
                         <tr key={e.id}>
                           <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
                           <td><div className="cell-strong">{e.actorId || 'system'}</div><div className="cell-sub">{e.actorType}</div></td>
-                          <td><span className="chip neutral">{e.action}</span></td>
+                          <td><span className="chip neutral" title={e.action}>{actionLabel(e.action)}</span></td>
                           <td className="mono">{e.targetType ? `${e.targetType} ${shortId(e.targetId)}` : '—'}</td>
-                          <td className="muted small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.metadata && Object.keys(e.metadata as object).length > 0 ? JSON.stringify(e.metadata) : undefined}>{e.metadata && Object.keys(e.metadata as object).length > 0 ? JSON.stringify(e.metadata) : '—'}</td>
+                          <td className="muted small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.metadata ? JSON.stringify(e.metadata) : undefined}>{metadataSummary(e.metadata)}</td>
                         </tr>
                       ))}
                     </tbody>

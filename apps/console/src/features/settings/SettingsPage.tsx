@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth, useOrganization } from '@clerk/react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, Icon, Modal, formatDateTime, handleTabKeys, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 type SettingsTab = 'keys' | 'apps' | 'members' | 'data'
@@ -111,7 +111,7 @@ export function SettingsPage() {
   async function disconnectApp(grant: OAuthGrant) {
     const ok = await confirm({
       title: `Disconnect ${grant.clientName}?`,
-      description: 'The app will need to be authorized again before it can use the MCP endpoint.',
+      description: 'The app will need to be approved again before it can use Cadelora.',
       confirmLabel: 'Disconnect',
       tone: 'danger',
     })
@@ -152,7 +152,7 @@ export function SettingsPage() {
   async function eraseWorkspace() {
     const ok = await confirm({
       title: `Erase ${organization?.name || 'this workspace'}?`,
-      description: 'This permanently deletes the workspace and all its runs, queues, schedules, files and settings. This cannot be undone.',
+      description: 'This removes all runs, schedules, files, keys and settings. This can\'t be undone.',
       confirmLabel: 'Erase workspace',
       tone: 'danger',
       requireText: 'ERASE WORKSPACE',
@@ -176,7 +176,7 @@ export function SettingsPage() {
         <button type="button" className="icon-btn" aria-label="Refresh settings" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="pill-tabs" role="tablist" aria-label="Settings sections">
+      <div className="pill-tabs" role="tablist" aria-label="Settings sections" onKeyDown={handleTabKeys}>
         <button type="button" role="tab" id="tab-keys" aria-controls="panel-keys" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
         <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="spark" size={13} /> Connected apps</button>
         <button type="button" role="tab" id="tab-members" aria-controls="panel-members" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
@@ -190,13 +190,13 @@ export function SettingsPage() {
                 <div className="timeline-head">
                   <div>
                     <h2 style={{ marginBottom: 4 }}>API keys</h2>
-                    <p className="muted">Send a key as <code className="code-inline">Authorization: Bearer …</code> to the API or the MCP endpoint <code className="code-inline">{window.location.origin}/mcp</code>.</p>
+                    <p className="muted">Send a key as <code className="code-inline">Authorization: Bearer …</code> to the API endpoint or the AI endpoint <code className="code-inline">{window.location.origin}/mcp</code>.</p>
                   </div>
                   {isAdmin && <button type="button" className="btn primary" onClick={() => { setKeyError(''); setKeyOpen(true) }}><Icon name="plus" size={14} /> New API key</button>}
                 </div>
               </div>
               {!isAdmin ? <EmptyState icon="lock" title="Only owners and admins can manage API keys" /> : keys.length === 0 ? (
-                <EmptyState icon="key" title="No API keys yet" description="Create a scoped key for CI, scripts or MCP clients." action={<button type="button" className="btn primary" onClick={() => setKeyOpen(true)}><Icon name="plus" size={14} /> New API key</button>} />
+                <EmptyState icon="key" title="No API keys yet" description="Create a key for CI, scripts or AI clients." action={<button type="button" className="btn primary" onClick={() => setKeyOpen(true)}><Icon name="plus" size={14} /> New API key</button>} />
               ) : (
                 <div className="table-wrap">
                   <table>
@@ -228,9 +228,9 @@ export function SettingsPage() {
             <section className="card" role="tabpanel" id="panel-apps" aria-labelledby="tab-apps">
               <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
                 <h2 style={{ marginBottom: 4 }}>Connected apps</h2>
-                <p className="muted">Apps authorized through OAuth to use the MCP endpoint on your behalf.</p>
+                <p className="muted">Apps you've allowed to use Cadelora on your behalf.</p>
               </div>
-              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another MCP client. Authorized apps show up here and can be disconnected at any time." /> : (
+              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another AI client. Authorized apps show up here and can be disconnected at any time." /> : (
                 <div className="sandbox-list">
                   {grants.map((g) => (
                     <div className="sandbox-row" key={g.clientId}>
