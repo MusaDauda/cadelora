@@ -218,6 +218,21 @@ func (s *Server) register() {
 			"batch_id": uuidProp("Batch UUID"),
 		}, "batch_id"), perm: operatePerm, scope: ScopeWrite, run: s.cancelBatch})
 
+	s.add(Tool{Name: "cancel_run", Description: "Cancel a waiting or running run. Runs with pending actions must be resolved first.",
+		InputSchema: obj(map[string]any{
+			"run_id": uuidProp("Run UUID"),
+			"reason": map[string]any{"type": "string"},
+		}, "run_id"), perm: operatePerm, scope: ScopeWrite, run: s.cancelRun})
+	s.add(Tool{Name: "wait_for_run", Description: "Wait up to 25 seconds for a run to reach a finished state, then return it.",
+		InputSchema: obj(map[string]any{
+			"run_id":          uuidProp("Run UUID"),
+			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 25, "description": "Default 20"},
+		}, "run_id"), run: s.waitForRun})
+	s.add(Tool{Name: "preview_schedule", Description: "Validate a cron expression and timezone and return the next five run times.",
+		InputSchema: obj(map[string]any{
+			"cron":     map[string]any{"type": "string", "description": "Five-field cron expression"},
+			"timezone": map[string]any{"type": "string", "description": "IANA timezone, default UTC"},
+		}, "cron"), run: s.previewSchedule})
 	s.add(Tool{Name: "replay_run", Description: "Requeue a failed or dead-lettered run for another attempt. Requires a reason.",
 		InputSchema: obj(map[string]any{
 			"run_id": uuidProp("Run UUID"),
@@ -747,6 +762,83 @@ func (s *Server) cancelBatch(ctx context.Context, c Caller, args map[string]any)
 		return nil, errors.New("could not cancel batch")
 	}
 	return map[string]any{"batch": batch}, nil
+}
+
+func (s *Server) cancelRun(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	if _, err := uuid.Parse(runID); err != nil {
+		return nil, errors.New("run_id must be a UUID")
+	}
+	reason, _ := args["reason"].(string)
+	job, err := s.store.CancelRun(ctx, c.OrgID, runID, c.ActorID, reason)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("run not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("only waiting or running runs without pending actions can be cancelled")
+	}
+	if err != nil {
+		return nil, errors.New("could not cancel run")
+	}
+	return map[string]any{"run": job}, nil
+}
+
+func (s *Server) waitForRun(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	runID, _ := args["run_id"].(string)
+	if _, err := uuid.Parse(runID); err != nil {
+		return nil, errors.New("run_id must be a UUID")
+	}
+	timeout := intArg(args, "timeout_seconds", 20)
+	if timeout < 1 || timeout > 25 {
+		return nil, errors.New("timeout_seconds must be between 1 and 25")
+	}
+	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
+	for {
+		job, err := s.store.GetJobForOrg(ctx, runID, c.OrgID)
+		if err != nil {
+			return nil, errors.New("could not load run")
+		}
+		if job == nil {
+			return nil, errors.New("run not found")
+		}
+		switch job.Status {
+		case "succeeded", "failed", "cancelled", "dead_lettered":
+			return map[string]any{"run": job, "timedOut": false}, nil
+		}
+		if time.Now().After(deadline) {
+			return map[string]any{"run": job, "timedOut": true}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return map[string]any{"run": job, "timedOut": true}, nil
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Server) previewSchedule(_ context.Context, _ Caller, args map[string]any) (any, error) {
+	cronExpr, _ := args["cron"].(string)
+	timezone, _ := args["timezone"].(string)
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	if err := scheduling.Validate(cronExpr, timezone); err != nil {
+		return nil, err
+	}
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return nil, errors.New("invalid timezone")
+	}
+	next := time.Now().In(loc)
+	runs := make([]time.Time, 0, 5)
+	for i := 0; i < 5; i++ {
+		next, err = scheduling.NextRun(next, cronExpr, timezone)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, next)
+	}
+	return map[string]any{"cron": cronExpr, "timezone": timezone, "nextRuns": runs}, nil
 }
 
 func (s *Server) replayRun(ctx context.Context, c Caller, args map[string]any) (any, error) {

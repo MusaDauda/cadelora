@@ -297,6 +297,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
+	s.mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancelRun)
 	s.mux.HandleFunc("GET /api/v1/share/{token}", s.getSharedRun)
 	s.mux.HandleFunc("GET /api/v1/runs/{id}/share-links", s.listShareLinks)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/share-links", s.createShareLink)
@@ -1780,6 +1781,39 @@ func (s *Server) revokeShareLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot cancel runs.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid run id")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeOptionalJSON(w, r, &req) {
+		return
+	}
+	job, err := s.store.CancelRun(r.Context(), p.OrgID, id, actorIDFor(p), req.Reason)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "run not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeErrorCode(w, 409, "RUN_NOT_CANCELLABLE", "Only waiting or running runs without pending actions can be cancelled.")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"job": job})
 }
 
 func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {

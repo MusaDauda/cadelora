@@ -29,6 +29,8 @@ export function RunDetailPage() {
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
   const [replayError, setReplayError] = useState('')
+  const [cancelBusy, setCancelBusy] = useState(false)
+  const [cancelError, setCancelError] = useState('')
   const [shareLinks, setShareLinks] = useState<ShareLink[]>([])
   const [shareUrl, setShareUrl] = useState('')
   const [shareExpiry, setShareExpiry] = useState(24)
@@ -168,6 +170,22 @@ export function RunDetailPage() {
     return () => { active = false }
   }, [id, getToken, reloadTick])
 
+  async function cancelRun() {
+    if (!window.confirm('Cancel this run? Work that has not finished will stop.')) return
+    setCancelBusy(true)
+    setCancelError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/runs/${id}/cancel`, token, { method: 'POST', body: JSON.stringify({ reason: 'Cancelled from console' }) })
+      const data = await apiFetch<{ job: Job }>(`/api/v1/jobs/${id}`, token)
+      setJob(data.job)
+    } catch (e) {
+      setCancelError(e instanceof Error ? e.message : 'Could not cancel run.')
+    } finally {
+      setCancelBusy(false)
+    }
+  }
+
   async function replay() {
     setReplaying(true)
     setReplayError('')
@@ -223,8 +241,12 @@ export function RunDetailPage() {
       <div className="crumb back"><Link to="/">← Runs</Link> / <span className="mono">{job.id}</span></div>
       <PageHeader title={job.task} subtitle={`Run ${job.id}`}>
         <StatusChip status={job.status} />
+        {canOperate && ['ready', 'retry_wait', 'leased', 'held', 'scheduled'].includes(job.status) && (
+          <button className="btn" disabled={cancelBusy} onClick={() => void cancelRun()}>{cancelBusy ? 'Cancelling…' : 'Cancel run'}</button>
+        )}
         {canOperate && <button className="btn primary" onClick={() => setAskOpen(true)}>Ask Cadelora</button>}
       </PageHeader>
+      {cancelError && <div className="callout error" role="alert">{cancelError}</div>}
 
       <div className="detail-grid">
         <div className="detail-main">
