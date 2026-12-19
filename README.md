@@ -32,6 +32,7 @@ cp .env.example .env
 docker compose -f infra/compose.yaml up -d postgres
 
 go run ./cmd/cadelora-admin migrate up
+go run ./cmd/cadelora-admin storage check
 go run ./cmd/cadelora-api
 ```
 

@@ -1,21 +1,33 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/MusaDauda/cadelora/internal/artifacts"
 	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
+	"github.com/google/uuid"
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "storage" && os.Args[2] == "check" {
+		if err := storageCheck(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) < 3 || os.Args[1] != "migrate" || os.Args[2] != "up" {
-		fmt.Println("usage: cadelora-admin migrate up")
+		fmt.Println("usage: cadelora-admin migrate up | storage check")
 		os.Exit(1)
 	}
 	cfg := config.Load()
@@ -73,4 +85,45 @@ func main() {
 		}
 		fmt.Println("applied", f)
 	}
+}
+
+func storageCheck() error {
+	cfg := config.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	store, err := artifacts.New(ctx, artifacts.Options{
+		Provider: cfg.ArtifactProvider, Dir: cfg.ArtifactDir,
+		S3Endpoint: cfg.S3Endpoint, S3Region: cfg.S3Region, S3Bucket: cfg.S3Bucket,
+		S3AccessKey: cfg.S3AccessKey, S3SecretKey: cfg.S3SecretKey, S3SessionToken: cfg.S3SessionToken,
+		S3PathStyle: cfg.S3PathStyle,
+	})
+	if err != nil {
+		return err
+	}
+	key := "healthchecks/" + uuid.NewString()
+	payload := []byte("cadelora storage check")
+	size, sum, err := store.Put(ctx, key, bytes.NewReader(payload), artifacts.MaxBytes)
+	if err != nil {
+		return fmt.Errorf("put: %w", err)
+	}
+	rc, err := store.Open(ctx, key)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+	got, readErr := io.ReadAll(rc)
+	rc.Close()
+	if readErr != nil {
+		return fmt.Errorf("read: %w", readErr)
+	}
+	if !bytes.Equal(got, payload) || size != int64(len(payload)) || len(sum) != 64 {
+		return errors.New("storage check returned different bytes")
+	}
+	if err := store.Delete(ctx, key); err != nil {
+		return fmt.Errorf("delete: %w", err)
+	}
+	if _, err := store.Open(ctx, key); !errors.Is(err, artifacts.ErrNotFound) {
+		return fmt.Errorf("object still present after delete: %v", err)
+	}
+	fmt.Printf("storage check ok: provider=%s bytes=%d sha256=%s\n", cfg.ArtifactProvider, size, sum)
+	return nil
 }
