@@ -52,7 +52,7 @@ export function ArtifactsPage() {
     if (!file) return
     setError('')
     if (file.size > 10 * 1024 * 1024) {
-      setError('Artifacts are limited to 10 MiB.')
+      setError('Files are limited to 10 MiB.')
       return
     }
     setUploading(true)

@@ -42,7 +42,7 @@ export function WorkersPage() {
       </div>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading workers…</div>
-          : workers.length === 0 ? (error ? null : <EmptyState icon="workers" title="No workers yet" description="Start a worker to claim work from your queues. It appears here after its first lease." />)
+          : workers.length === 0 ? (error ? null : <EmptyState icon="workers" title="No workers yet" description="Start a worker to claim work from your queues. It appears here after its first run." />)
           : (
             <div className="table-wrap">
               <table>
