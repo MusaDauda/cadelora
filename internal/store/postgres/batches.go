@@ -241,8 +241,8 @@ func (s *Store) CancelBatch(ctx context.Context, orgID, batchID, actorType, acto
 }
 
 func (s *Store) ListBatchJobs(ctx context.Context, orgID, batchID string, limit int) ([]Job, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 500
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT job_id::text, org_id::text, queue_id::text, task, payload, status, attempt_count, max_attempts, COALESCE(idempotency_key,''), created_at, updated_at

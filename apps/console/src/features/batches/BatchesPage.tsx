@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { Link } from 'react-router-dom'
 import { apiFetch, type Batch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
@@ -28,6 +28,7 @@ export function BatchesPage() {
   const [detailJobs, setDetailJobs] = useState<Job[]>([])
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
+  const detailReq = useRef(0)
 
   async function load() {
     setLoading(true)
@@ -53,36 +54,51 @@ export function BatchesPage() {
 
   useEffect(() => { void load() }, [])
 
+  function closeDetail() {
+    detailReq.current++
+    setDetail(null)
+    setDetailJobs([])
+    setDetailError('')
+    setDetailLoading(false)
+  }
+
   async function openBatch(batch: Batch) {
+    const req = ++detailReq.current
     setDetail(batch)
+    setDetailJobs([])
     setDetailError('')
     setDetailLoading(true)
     try {
       const token = await getToken()
       const data = await apiFetch<{ batch: Batch; jobs: Job[] }>(`/api/v1/batches/${batch.id}`, token)
+      if (req !== detailReq.current) return
       setDetail(data.batch)
       setDetailJobs(data.jobs ?? [])
     } catch (e) {
+      if (req !== detailReq.current) return
       setDetailError(e instanceof Error ? e.message : 'Could not load batch runs.')
     } finally {
-      setDetailLoading(false)
+      if (req === detailReq.current) setDetailLoading(false)
     }
   }
 
   async function refreshDetail() {
     if (!detail) return
+    const req = ++detailReq.current
     setDetailLoading(true)
     setDetailError('')
     try {
       const token = await getToken()
       const data = await apiFetch<{ batch: Batch; jobs: Job[] }>(`/api/v1/batches/${detail.id}`, token)
+      if (req !== detailReq.current) return
       setDetail(data.batch)
       setDetailJobs(data.jobs ?? [])
       await load()
     } catch (e) {
+      if (req !== detailReq.current) return
       setDetailError(e instanceof Error ? e.message : 'Could not load batch runs.')
     } finally {
-      setDetailLoading(false)
+      if (req === detailReq.current) setDetailLoading(false)
     }
   }
 
@@ -135,7 +151,9 @@ export function BatchesPage() {
       await load()
       if (detail?.id === batch.id) await refreshDetail()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not cancel batch.')
+      const msg = e instanceof Error ? e.message : 'Could not cancel batch.'
+      if (detail?.id === batch.id) setDetailError(msg)
+      else setError(msg)
     } finally {
       setBusy('')
     }
@@ -202,17 +220,17 @@ export function BatchesPage() {
       </div>
       <Modal
         open={detail !== null}
-        onClose={() => setDetail(null)}
+        onClose={closeDetail}
         title={detail ? detail.name : 'Batch'}
-        description={detail ? `${detail.task} · ${detail.total} runs · created ${new Date(detail.createdAt).toLocaleString()}` : ''}
+        description={detail ? `${detail.task} Â· ${detail.total} runs Â· created ${new Date(detail.createdAt).toLocaleString()}` : ''}
         width={860}
         footer={(
           <>
-            <button type="button" className="btn" onClick={() => void refreshDetail()} disabled={detailLoading}>{detailLoading ? 'Refreshing…' : 'Refresh'}</button>
+            <button type="button" className="btn" onClick={() => void refreshDetail()} disabled={detailLoading}>{detailLoading ? 'Refreshingâ€¦' : 'Refresh'}</button>
             {canOperate && detail?.status === 'running' && (
-              <button type="button" className="btn danger" onClick={() => detail && void cancel(detail)}>Cancel batch</button>
+              <button type="button" className="btn danger" disabled={busy === detail.id} onClick={() => detail && void cancel(detail)}>{busy === detail.id ? 'Cancellingâ€¦' : 'Cancel batch'}</button>
             )}
-            <button type="button" className="btn primary" onClick={() => setDetail(null)}>Done</button>
+            <button type="button" className="btn primary" onClick={closeDetail}>Done</button>
           </>
         )}
       >
@@ -221,7 +239,7 @@ export function BatchesPage() {
             {detailError && <div className="callout error" role="alert">{detailError}</div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
               <StatusChip status={detail.status} />
-              <span className="muted">{detail.succeeded} succeeded · {detail.failed + detail.deadLettered} failed · {detail.cancelled} cancelled · {detail.ready + detail.running} pending</span>
+              <span className="muted">{detail.succeeded} succeeded Â· {detail.failed + detail.deadLettered} failed Â· {detail.cancelled} cancelled Â· {detail.ready + detail.running} pending</span>
             </div>
             <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={detail.total} aria-valuenow={detail.succeeded + detail.failed + detail.deadLettered + detail.cancelled} aria-label="Batch completion">
               <div className="bar" style={{ width: `${detail.total ? Math.round(((detail.succeeded + detail.failed + detail.deadLettered + detail.cancelled) / detail.total) * 100) : 0}%` }} />
@@ -230,11 +248,11 @@ export function BatchesPage() {
               <table>
                 <thead><tr><th>Run</th><th>Status</th><th>Attempts</th><th>Payload</th><th>Created</th></tr></thead>
                 <tbody>
-                  {detailLoading && detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">Loading runs…</td></tr>
+                  {detailLoading && detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">Loading runsâ€¦</td></tr>
                     : detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">No runs in this batch.</td></tr>
                     : detailJobs.map((j) => (
                       <tr key={j.id}>
-                        <td><Link className="mono" to={`/runs/${j.id}`} onClick={() => setDetail(null)}>{j.id.slice(0, 8)}</Link></td>
+                        <td><Link className="mono" to={`/runs/${j.id}`} onClick={closeDetail}>{j.id.slice(0, 8)}</Link></td>
                         <td><StatusChip status={j.status} /></td>
                         <td>{j.attemptCount} / {j.maxAttempts}</td>
                         <td><code className="mono" style={{ fontSize: 11 }}>{JSON.stringify(j.payload ?? {}).slice(0, 80)}</code></td>

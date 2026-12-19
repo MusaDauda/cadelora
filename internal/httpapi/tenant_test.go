@@ -105,6 +105,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	scheduleB := uuid.NewString()
 	batchB := uuid.NewString()
+	batchA := uuid.NewString()
+	batchJobA := uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.batches (batch_id,org_id,queue_id,name,task,status,total) VALUES ($1::uuid,$2::uuid,$3::uuid,'batch-a','echo','running',1)`, batchA, orgA, queueA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.jobs (job_id,org_id,queue_id,task,status,batch_id) VALUES ($1::uuid,$2::uuid,$3::uuid,'echo','ready',$4::uuid)`, batchJobA, orgA, queueA, batchA); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.schedules (schedule_id,org_id,queue_id,name,task,cron,timezone,next_run_at) VALUES ($1::uuid,$2::uuid,$3::uuid,'sched-b','echo','* * * * *','UTC',now()+interval '1 hour')`, scheduleB, orgB, queueB); err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +211,11 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/batches/not-a-uuid", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid batch get status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/batches/"+batchA, nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"batch-a"`) || !strings.Contains(rec.Body.String(), batchJobA) {
+		t.Fatalf("own batch detail = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/batches/not-a-uuid/cancel", nil))
@@ -683,6 +696,26 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin notification deliveries status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, strings.NewReader(`{"name":"ops-renamed","target":"https://example.com/hook2","events":["run.dead_lettered"],"enabled":false}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"ops-renamed"`) || !strings.Contains(rec.Body.String(), `"enabled":false`) {
+		t.Fatalf("update notification endpoint = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, strings.NewReader(`{"name":"ops","target":"http://insecure.example.com/hook","events":["run.dead_lettered"],"enabled":true}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid webhook update status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID+"/test", nil))
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"deliveryId"`) {
+		t.Fatalf("test notification endpoint = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID+"/test", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("developer test notification status = %d, want 403", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, nil))

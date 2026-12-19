@@ -137,3 +137,38 @@ func TestNotificationEndpointsAndDeliveryLifecycle(t *testing.T) {
 		t.Fatalf("endpoints after delete = %+v", eps)
 	}
 }
+
+func TestNotificationEndpointUpdateAndTest(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	orgID, _ := seedOrgAndQueue(t, s)
+	otherOrg, _ := seedOrgAndQueue(t, s)
+	ep, err := s.CreateNotificationEndpoint(ctx, orgID, "webhook", "ops", "https://example.com/hook", []string{"run.succeeded"}, []byte("cipher"), "user_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.UpdateNotificationEndpoint(ctx, orgID, ep.ID, "ops-2", "https://example.com/hook2", []string{"run.dead_lettered", "action.pending"}, false, "user_1")
+	if err != nil {
+		t.Fatalf("update endpoint: %v", err)
+	}
+	if updated.Name != "ops-2" || updated.Target != "https://example.com/hook2" || updated.Enabled || len(updated.Events) != 2 {
+		t.Fatalf("updated endpoint = %+v", updated)
+	}
+	if _, err := s.UpdateNotificationEndpoint(ctx, orgID, ep.ID, "ops", "https://example.com/hook", []string{"bad.event"}, true, "user_1"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("invalid event update err = %v", err)
+	}
+	if _, err := s.UpdateNotificationEndpoint(ctx, otherOrg, ep.ID, "x", "https://example.com/x", []string{"run.succeeded"}, true, "user_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org update err = %v", err)
+	}
+	deliveryID, err := s.EnqueueTestNotification(ctx, orgID, ep.ID, "user_1")
+	if err != nil || deliveryID == "" {
+		t.Fatalf("enqueue test: id=%q err=%v", deliveryID, err)
+	}
+	if _, err := s.EnqueueTestNotification(ctx, otherOrg, ep.ID, "user_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-org test err = %v", err)
+	}
+	deliveries, err := s.ListNotificationDeliveries(ctx, orgID, 10)
+	if err != nil || len(deliveries) != 1 || deliveries[0].EventType != "notification.test" || deliveries[0].Status != "pending" {
+		t.Fatalf("test delivery = %+v err=%v", deliveries, err)
+	}
+}

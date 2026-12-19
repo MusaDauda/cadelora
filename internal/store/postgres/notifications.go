@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -320,4 +321,97 @@ func (s *Store) MarkDeliveryFailed(ctx context.Context, deliveryID string, errMs
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) GetNotificationEndpoint(ctx context.Context, orgID, endpointID string) (*NotificationEndpoint, error) {
+	var ep NotificationEndpoint
+	err := s.Pool.QueryRow(ctx, `
+		SELECT endpoint_id::text, org_id::text, kind, name, target, events, enabled, created_by, created_at
+		FROM cadelora.notification_endpoints WHERE endpoint_id=$1::uuid AND org_id=$2::uuid`, endpointID, orgID).Scan(
+		&ep.ID, &ep.OrgID, &ep.Kind, &ep.Name, &ep.Target, &ep.Events, &ep.Enabled, &ep.CreatedBy, &ep.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ep, nil
+}
+
+func (s *Store) UpdateNotificationEndpoint(ctx context.Context, orgID, endpointID, name, target string, events []string, enabled bool, actor string) (*NotificationEndpoint, error) {
+	name = strings.TrimSpace(name)
+	target = strings.TrimSpace(target)
+	if name == "" || len(name) > 100 || target == "" || len(target) > 500 {
+		return nil, ErrInvalidState
+	}
+	evts, err := normalizeEvents(events)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var ep NotificationEndpoint
+	err = tx.QueryRow(ctx, `
+		UPDATE cadelora.notification_endpoints
+		SET name=$3, target=$4, events=$5, enabled=$6
+		WHERE endpoint_id=$1::uuid AND org_id=$2::uuid
+		RETURNING endpoint_id::text, org_id::text, kind, name, target, events, enabled, created_by, created_at`,
+		endpointID, orgID, name, target, evts, enabled).Scan(
+		&ep.ID, &ep.OrgID, &ep.Kind, &ep.Name, &ep.Target, &ep.Events, &ep.Enabled, &ep.CreatedBy, &ep.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES ($1::uuid, 'user', $2, 'notification_endpoint.updated', 'notification_endpoint', $3, $4::jsonb)`,
+		orgID, actor, endpointID, `{"enabled":`+strconv.FormatBool(enabled)+`}`); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &ep, nil
+}
+
+func (s *Store) EnqueueTestNotification(ctx context.Context, orgID, endpointID, actor string) (string, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cadelora.notification_endpoints WHERE endpoint_id=$1::uuid AND org_id=$2::uuid)`, endpointID, orgID).Scan(&exists); err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", ErrNotFound
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"event":      "notification.test",
+		"occurredAt": time.Now().UTC(),
+		"message":    "This is a test notification from Cadelora.",
+	})
+	id := uuid.NewString()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.notification_deliveries (delivery_id, org_id, endpoint_id, event_type, payload)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, 'notification.test', $4::jsonb)`,
+		id, orgID, endpointID, string(payload)); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO cadelora.audit_log (org_id, actor_type, actor_id, action, target_type, target_id)
+		VALUES ($1::uuid, 'user', $2, 'notification_endpoint.tested', 'notification_endpoint', $3)`,
+		orgID, actor, endpointID); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return id, nil
 }

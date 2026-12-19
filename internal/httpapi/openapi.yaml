@@ -538,6 +538,29 @@ paths:
       responses:
         "200":
           description: Endpoints
+  /api/v1/notifications/endpoints/{id}:
+    put:
+      summary: Update a notification endpoint (admin)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Updated endpoint
+    delete:
+      summary: Delete a notification endpoint (admin)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Deleted
+  /api/v1/notifications/endpoints/{id}/test:
+    post:
+      summary: Queue a test notification (admin)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "202":
+          description: Test delivery queued
   /api/v1/orgs/me/export:
     get:
       summary: Export workspace data (admin)

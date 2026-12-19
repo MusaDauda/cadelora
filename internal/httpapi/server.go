@@ -297,6 +297,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/audit", s.listAudit)
 	s.mux.HandleFunc("GET /api/v1/notifications/endpoints", s.listNotificationEndpoints)
 	s.mux.HandleFunc("POST /api/v1/notifications/endpoints", s.createNotificationEndpoint)
+	s.mux.HandleFunc("PUT /api/v1/notifications/endpoints/{id}", s.updateNotificationEndpoint)
+	s.mux.HandleFunc("POST /api/v1/notifications/endpoints/{id}/test", s.testNotificationEndpoint)
 	s.mux.HandleFunc("DELETE /api/v1/notifications/endpoints/{id}", s.deleteNotificationEndpoint)
 	s.mux.HandleFunc("GET /api/v1/notifications/deliveries", s.listNotificationDeliveries)
 	s.mux.HandleFunc("GET /api/v1/billing", s.getBilling)
@@ -873,13 +875,14 @@ func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 	}
 	var secret string
 	var cipher []byte
+	target, targetErr := validateNotificationTarget(req.Kind, req.Target)
+	if targetErr != "" {
+		writeError(w, 400, targetErr)
+		return
+	}
+	req.Target = target
 	switch req.Kind {
 	case "webhook":
-		u, err := url.Parse(strings.TrimSpace(req.Target))
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-			writeError(w, 400, "webhook target must be an absolute https URL")
-			return
-		}
 		if len(s.encryptionKey) == 0 {
 			writeErrorCode(w, 503, "ENCRYPTION_NOT_CONFIGURED", "Set CADELORA_ENCRYPTION_KEY before adding webhook endpoints.")
 			return
@@ -896,11 +899,6 @@ func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 		}
 		secret = plain
 	case "email":
-		addr, err := mail.ParseAddress(strings.TrimSpace(req.Target))
-		if err != nil || addr.Address != strings.TrimSpace(req.Target) {
-			writeError(w, 400, "email target must be a valid email address")
-			return
-		}
 	default:
 		writeError(w, 400, "kind must be webhook or email")
 		return
@@ -919,6 +917,98 @@ func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 		resp["secret"] = secret
 	}
 	writeJSON(w, 201, resp)
+}
+
+func validateNotificationTarget(kind, target string) (string, string) {
+	target = strings.TrimSpace(target)
+	switch kind {
+	case "webhook":
+		u, err := url.Parse(target)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+			return "", "webhook target must be an absolute https URL"
+		}
+	case "email":
+		addr, err := mail.ParseAddress(target)
+		if err != nil || addr.Address != target {
+			return "", "email target must be a valid email address"
+		}
+	default:
+		return "", "kind must be webhook or email"
+	}
+	return target, ""
+}
+
+func (s *Server) updateNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid endpoint id")
+		return
+	}
+	var req struct {
+		Name    string   `json:"name"`
+		Target  string   `json:"target"`
+		Events  []string `json:"events"`
+		Enabled bool     `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	existing, err := s.store.GetNotificationEndpoint(r.Context(), p.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "endpoint not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	target, targetErr := validateNotificationTarget(existing.Kind, req.Target)
+	if targetErr != "" {
+		writeError(w, 400, targetErr)
+		return
+	}
+	ep, err := s.store.UpdateNotificationEndpoint(r.Context(), p.OrgID, id, req.Name, target, req.Events, req.Enabled, p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "endpoint not found")
+		return
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		writeError(w, 400, "name, target and at least one valid event are required")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"endpoint": ep})
+}
+
+func (s *Server) testNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) || !isAdmin(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid endpoint id")
+		return
+	}
+	deliveryID, err := s.store.EnqueueTestNotification(r.Context(), p.OrgID, id, p.UserID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "endpoint not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 202, map[string]any{"ok": true, "deliveryId": deliveryID})
 }
 
 func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -1360,7 +1450,7 @@ func (s *Server) getBatch(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	jobs, err := s.store.ListBatchJobs(r.Context(), p.OrgID, id, 500)
+	jobs, err := s.store.ListBatchJobs(r.Context(), p.OrgID, id, 1000)
 	if err != nil {
 		writeInternalError(w, err)
 		return

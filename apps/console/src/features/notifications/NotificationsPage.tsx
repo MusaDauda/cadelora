@@ -31,6 +31,13 @@ export function NotificationsPage() {
   const [secret, setSecret] = useState('')
   const [copied, setCopied] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [editing, setEditing] = useState<NotificationEndpoint | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editTarget, setEditTarget] = useState('')
+  const [editEvents, setEditEvents] = useState<string[]>([])
+  const [editEnabled, setEditEnabled] = useState(true)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [testingId, setTestingId] = useState('')
 
   async function load() {
     if (!isAdmin) {
@@ -106,6 +113,51 @@ export function NotificationsPage() {
     }
   }
 
+  function openEdit(ep: NotificationEndpoint) {
+    setError('')
+    setEditing(ep)
+    setEditName(ep.name)
+    setEditTarget(ep.target)
+    setEditEvents(ep.events)
+    setEditEnabled(ep.enabled)
+  }
+
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    setError('')
+    setSavingEdit(true)
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/notifications/endpoints/${editing.id}`, token, {
+        method: 'PUT',
+        body: JSON.stringify({ name: editName, target: editTarget, events: editEvents, enabled: editEnabled }),
+      })
+      toast('Endpoint updated')
+      setEditing(null)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't update endpoint.")
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  async function sendTest(ep: NotificationEndpoint) {
+    setTestingId(ep.id)
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/notifications/endpoints/${ep.id}/test`, token, { method: 'POST' })
+      toast('Test notification queued')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't queue test notification.")
+    } finally {
+      setTestingId('')
+    }
+  }
+
   async function copySecret() {
     try {
       await navigator.clipboard.writeText(secret)
@@ -156,11 +208,15 @@ export function NotificationsPage() {
                 <tbody>
                   {endpoints.map((ep) => (
                     <tr key={ep.id}>
-                      <td><span className="cell-strong">{ep.name}</span></td>
+                      <td><span className="cell-strong">{ep.name}</span>{!ep.enabled && <span className="muted" style={{ marginLeft: 6 }}>· disabled</span>}</td>
                       <td><span className="chip neutral brand-pill"><BrandIcon name={ep.kind === 'email' ? 'email' : 'webhook'} size={12} /> {ep.kind}</span></td>
                       <td className="mono">{ep.target}</td>
                       <td>{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
-                      <td><div className="cell-actions">{isAdmin && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}</div></td>
+                      <td><div className="cell-actions">
+                        {isAdmin && <button type="button" className="btn sm" disabled={testingId === ep.id} onClick={() => void sendTest(ep)}>{testingId === ep.id ? 'Sending…' : 'Send test'}</button>}
+                        {isAdmin && <button type="button" className="btn sm" onClick={() => openEdit(ep)}>Edit</button>}
+                        {isAdmin && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}
+                      </div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -194,6 +250,39 @@ export function NotificationsPage() {
         )}
       </div>}
       </>}
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title="Edit endpoint"
+        description={editing ? `Change where ${editing.kind === 'email' ? 'emails' : 'webhooks'} go and which events trigger them.` : ''}
+        width={480}
+        footer={(
+          <>
+            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+            <button type="submit" form="notif-edit-form" className="btn primary" disabled={savingEdit || editEvents.length === 0}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
+          </>
+        )}
+      >
+        {editing && (
+          <form id="notif-edit-form" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void saveEdit(e)}>
+            <label className="field"><span>Name</span><input className="input" value={editName} onChange={(e) => setEditName(e.target.value)} required autoFocus /></label>
+            <label className="field"><span>{editing.kind === 'webhook' ? 'HTTPS URL' : 'Email address'}</span>
+              <input className="input" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} required />
+            </label>
+            <div className="field"><span>Events</span>
+              <div className="check-row">
+                {eventOptions.map((ev) => (
+                  <label key={ev.id} className="check-item">
+                    <input type="checkbox" checked={editEvents.includes(ev.id)} onChange={() => setEditEvents((cur) => cur.includes(ev.id) ? cur.filter((e) => e !== ev.id) : [...cur, ev.id])} />
+                    {ev.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label className="check-item"><input type="checkbox" checked={editEnabled} onChange={(e) => setEditEnabled(e.target.checked)} /> Enabled (send matching notifications)</label>
+          </form>
+        )}
+      </Modal>
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}

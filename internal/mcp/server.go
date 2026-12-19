@@ -390,6 +390,10 @@ func (s *Server) register() {
 		}), perm: adminPerm, scope: ScopeAdmin, run: s.listAudit})
 	s.add(Tool{Name: "list_notification_endpoints", Description: "List configured webhook and email notification endpoints.",
 		InputSchema: obj(map[string]any{}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationEndpoints})
+	s.add(Tool{Name: "test_notification_endpoint", Description: "Queue a test notification to a webhook or email endpoint.",
+		InputSchema: obj(map[string]any{
+			"endpoint_id": uuidProp("Notification endpoint UUID"),
+		}, "endpoint_id"), perm: adminPerm, scope: ScopeAdmin, run: s.testNotificationEndpoint})
 	s.add(Tool{Name: "list_notification_deliveries", Description: "Read recent notification delivery attempts and their outcome.",
 		InputSchema: obj(map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
@@ -648,7 +652,7 @@ func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (a
 	if batch == nil {
 		return nil, errors.New("batch not found")
 	}
-	jobs, err := s.store.ListBatchJobs(ctx, c.OrgID, id, 500)
+	jobs, err := s.store.ListBatchJobs(ctx, c.OrgID, id, 1000)
 	if err != nil {
 		return nil, errors.New("could not list batch runs")
 	}
@@ -1037,6 +1041,21 @@ func (s *Server) listNotificationEndpoints(ctx context.Context, c Caller, _ map[
 		return nil, errors.New("could not list notification endpoints")
 	}
 	return map[string]any{"endpoints": endpoints}, nil
+}
+
+func (s *Server) testNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["endpoint_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("endpoint_id must be a UUID")
+	}
+	deliveryID, err := s.store.EnqueueTestNotification(ctx, c.OrgID, id, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("endpoint not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not queue test notification")
+	}
+	return map[string]any{"ok": true, "deliveryId": deliveryID}, nil
 }
 
 func (s *Server) listNotificationDeliveries(ctx context.Context, c Caller, args map[string]any) (any, error) {
