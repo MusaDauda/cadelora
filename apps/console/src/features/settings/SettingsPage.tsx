@@ -90,7 +90,7 @@ export function SettingsPage() {
   async function revokeKey(key: APIKey) {
     const ok = await confirm({
       title: `Revoke ${key.name}?`,
-      description: 'Requests using this key will fail immediately. This can't be undone.',
+      description: "Requests using this key will fail immediately. This can't be undone.",
       confirmLabel: 'Revoke key',
       tone: 'danger',
     })
