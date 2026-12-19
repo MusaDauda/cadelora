@@ -34,12 +34,10 @@ func prepareURL(raw string) (clean string, direct bool, sslmode string, host str
 	return u.String(), true, sslmode, u.Hostname(), nil
 }
 
-func directTLSConfig(sslmode, host string) *tls.Config {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
-	if sslmode == "" || sslmode == "require" || sslmode == "prefer" {
-		cfg.InsecureSkipVerify = true
-	}
-	return cfg
+func directTLSConfig(host string) *tls.Config {
+	// Always verify the server certificate and hostname; direct TLS endpoints
+	// such as Archil use publicly trusted certificates.
+	return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
 }
 
 func directTLSDialer(base *tls.Config) pgconn.DialFunc {
@@ -67,7 +65,7 @@ func directTLSDialer(base *tls.Config) pgconn.DialFunc {
 }
 
 func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
-	clean, direct, sslmode, host, err := prepareURL(rawURL)
+	clean, direct, _, host, err := prepareURL(rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +77,7 @@ func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 		cfg.MinConns = 1
 	}
 	if direct {
-		tlsCfg := directTLSConfig(sslmode, host)
+		tlsCfg := directTLSConfig(host)
 		cfg.ConnConfig.TLSConfig = nil
 		cfg.ConnConfig.DialFunc = directTLSDialer(tlsCfg)
 	}
@@ -95,7 +93,7 @@ func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 }
 
 func Connect(ctx context.Context, rawURL string) (*pgx.Conn, error) {
-	clean, direct, sslmode, host, err := prepareURL(rawURL)
+	clean, direct, _, host, err := prepareURL(rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +102,7 @@ func Connect(ctx context.Context, rawURL string) (*pgx.Conn, error) {
 		return nil, err
 	}
 	if direct {
-		tlsCfg := directTLSConfig(sslmode, host)
+		tlsCfg := directTLSConfig(host)
 		cfg.TLSConfig = nil
 		cfg.DialFunc = directTLSDialer(tlsCfg)
 	}

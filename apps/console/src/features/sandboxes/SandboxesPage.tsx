@@ -128,7 +128,7 @@ export function SandboxesPage() {
 
   const running = sandboxes.filter((s) => s.status === 'running').length
   const paused = sandboxes.filter((s) => s.status === 'paused').length
-  const hourly = sandboxes.filter((s) => ['running', 'pending', 'paused', 'pausing', 'resuming', 'stopping'].includes(s.status)).reduce((n, s) => n + s.estimatedHourlyUsd, 0)
+  const hourly = sandboxes.filter((s) => ['running', 'pending', 'pausing', 'resuming', 'stopping'].includes(s.status)).reduce((n, s) => n + s.estimatedHourlyUsd, 0)
 
   return (
     <>

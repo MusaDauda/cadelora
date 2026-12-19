@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type UsageSummary } from '../../lib/api'
+import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
 import { useRole } from '../../lib/role'
 
@@ -17,6 +17,7 @@ export function SettingsPage() {
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [newKey, setNewKey] = useState<CreatedAPIKey | null>(null)
+  const [grants, setGrants] = useState<OAuthGrant[]>([])
   const [copied, setCopied] = useState(false)
 
   async function load() {
@@ -24,12 +25,14 @@ export function SettingsPage() {
     setError('')
     try {
       const token = await getToken()
-      const [memberData, usageData] = await Promise.all([
+      const [memberData, usageData, grantData] = await Promise.all([
         apiFetch<{ members: Member[] }>('/api/v1/members', token),
         apiFetch<{ summary: UsageSummary }>('/api/v1/usage', token),
+        apiFetch<{ grants: OAuthGrant[] }>('/api/v1/oauth/grants', token),
       ])
       setMembers(memberData.members ?? [])
       setSummary(usageData.summary)
+      setGrants(grantData.grants ?? [])
       if (isAdmin) {
         const keyData = await apiFetch<{ apiKeys: APIKey[] }>('/api/v1/api-keys', token)
         setKeys(keyData.apiKeys ?? [])
@@ -80,6 +83,21 @@ export function SettingsPage() {
     }
   }
 
+  async function disconnectApp(grant: OAuthGrant) {
+    if (!window.confirm(`Disconnect ${grant.clientName}? It will need to be authorized again.`)) return
+    setBusy(grant.clientId)
+    setError('')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/oauth/grants/${encodeURIComponent(grant.clientId)}`, token, { method: 'DELETE' })
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not disconnect app.')
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function copyToken() {
     if (!newKey) return
     try {
@@ -107,13 +125,23 @@ export function SettingsPage() {
       )}
       {loading && !loaded ? <div className="empty">Loading settings…</div> : !loaded ? null : (
         <>
+          <section className="card pad">
+            <h2>Connected apps</h2>
+            <p className="muted">Apps that can use the MCP endpoint on your behalf.</p>
+            {grants.length === 0 ? <div className="empty">No connected apps.</div> : grants.map((g) => (
+              <div className="share-row" key={g.clientId}>
+                <div><b>{g.clientName}</b><div className="muted small">{g.scopes.join(', ')} · connected {new Date(g.createdAt).toLocaleDateString()}</div></div>
+                <button className="btn" disabled={busy === g.clientId} onClick={() => void disconnectApp(g)}>{busy === g.clientId ? 'Disconnecting…' : 'Disconnect'}</button>
+              </div>
+            ))}
+          </section>
           {isAdmin ? <section className="card pad form-card">
             <h2>API keys</h2>
             <form className="form-grid" onSubmit={(e) => void create(e)}>
               <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required /></label>
               <div className="form-actions"><button className="btn primary" disabled={creating}>{creating ? 'Creating…' : 'Create API key'}</button></div>
             </form>
-            <p className="muted">MCP endpoint: <code className="code">{window.location.origin}/mcp</code>. Send an API key as <code>Authorization: Bearer …</code>.</p>
+            <p className="muted">MCP endpoint: <code className="code">{window.location.origin}/mcp</code>. Send an API key as <code>Authorization: Bearer …</code>, or connect Claude or ChatGPT through OAuth.</p>
             <table>
               <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
               <tbody>

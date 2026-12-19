@@ -89,12 +89,15 @@ func (p *ArchilProvider) do(ctx context.Context, method, path string, body any, 
 		case http.StatusConflict:
 			return fmt.Errorf("%w: %s", ErrConflict, msg)
 		case http.StatusBadRequest:
-			return ValidationError{Message: msg}
+			return ValidationError{Message: "sandbox request was rejected"}
 		case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 			return ErrUnavailable
 		default:
 			return fmt.Errorf("%w: HTTP %d %s", ErrUnavailable, resp.StatusCode, msg)
 		}
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
 	}
 	var env apiEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {

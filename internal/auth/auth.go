@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -45,15 +47,22 @@ func FromContext(ctx context.Context) (Principal, bool) {
 var ErrUnauthenticated = errors.New("authentication required")
 
 type Clerk struct {
-	jwksURL string
-	client  *http.Client
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	expires time.Time
+	jwksURL   string
+	issuer    string
+	client    *http.Client
+	mu        sync.Mutex
+	fetchMu   sync.Mutex
+	keys      map[string]*rsa.PublicKey
+	expires   time.Time
+	lastFetch time.Time
 }
 
 func NewClerk(jwksURL string) *Clerk {
-	return &Clerk{jwksURL: jwksURL, client: &http.Client{Timeout: 10 * time.Second}}
+	c := &Clerk{jwksURL: jwksURL, client: &http.Client{Timeout: 10 * time.Second}}
+	if u, err := url.Parse(jwksURL); err == nil && u.Scheme != "" && u.Host != "" {
+		c.issuer = u.Scheme + "://" + u.Host
+	}
+	return c
 }
 
 func (c *Clerk) Authenticate(r *http.Request) (Principal, error) {
@@ -64,23 +73,18 @@ func (c *Clerk) Authenticate(r *http.Request) (Principal, error) {
 	if c.jwksURL == "" {
 		return Principal{}, errors.New("CLERK_JWKS_URL is not configured")
 	}
-	keys, err := c.jwks(r.Context())
+	keys, err := c.jwks(r.Context(), false)
 	if err != nil {
 		return Principal{}, err
 	}
-	claims := jwt.MapClaims{}
-	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
-		kid, _ := t.Header["kid"].(string)
-		key, ok := keys[kid]
-		if !ok {
-			return nil, fmt.Errorf("unknown signing key")
+	claims, err := c.parse(token, keys)
+	if err != nil && strings.Contains(err.Error(), "unknown signing key") {
+		// Clerk rotates signing keys; refresh once so a new kid does not cause an outage.
+		if fresh, ferr := c.jwks(r.Context(), true); ferr == nil {
+			claims, err = c.parse(token, fresh)
 		}
-		if t.Method != jwt.SigningMethodRS256 {
-			return nil, fmt.Errorf("unexpected signing method")
-		}
-		return key, nil
-	}, jwt.WithExpirationRequired(), jwt.WithLeeway(30*time.Second))
-	if err != nil || !parsed.Valid {
+	}
+	if err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
 	userID, _ := claims["sub"].(string)
@@ -109,12 +113,63 @@ func (c *Clerk) Authenticate(r *http.Request) (Principal, error) {
 	return Principal{UserID: userID, OrgID: orgID, Role: role, Email: email, Name: name}, nil
 }
 
-func (c *Clerk) jwks(ctx context.Context) (map[string]*rsa.PublicKey, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.keys != nil && time.Now().Before(c.expires) {
-		return c.keys, nil
+func (c *Clerk) parse(token string, keys map[string]*rsa.PublicKey) (jwt.MapClaims, error) {
+	claims := jwt.MapClaims{}
+	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
+		kid, _ := t.Header["kid"].(string)
+		key, ok := keys[kid]
+		if !ok {
+			return nil, fmt.Errorf("unknown signing key")
+		}
+		if t.Method != jwt.SigningMethodRS256 {
+			return nil, fmt.Errorf("unexpected signing method")
+		}
+		return key, nil
+	}, jwt.WithExpirationRequired(), jwt.WithLeeway(30*time.Second))
+	if err != nil || !parsed.Valid {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("invalid token")
 	}
+	if c.issuer != "" {
+		iss, _ := claims["iss"].(string)
+		if iss != c.issuer {
+			return nil, errors.New("unexpected token issuer")
+		}
+	}
+	return claims, nil
+}
+
+func (c *Clerk) jwks(ctx context.Context, force bool) (map[string]*rsa.PublicKey, error) {
+	c.mu.Lock()
+	if c.keys != nil && time.Now().Before(c.expires) && !force {
+		keys := c.keys
+		c.mu.Unlock()
+		return keys, nil
+	}
+	if force && c.keys != nil && time.Since(c.lastFetch) < 30*time.Second {
+		keys := c.keys
+		c.mu.Unlock()
+		return keys, nil
+	}
+	c.mu.Unlock()
+
+	c.fetchMu.Lock()
+	defer c.fetchMu.Unlock()
+	c.mu.Lock()
+	if c.keys != nil && time.Now().Before(c.expires) && !force {
+		keys := c.keys
+		c.mu.Unlock()
+		return keys, nil
+	}
+	if force && c.keys != nil && time.Since(c.lastFetch) < 30*time.Second {
+		keys := c.keys
+		c.mu.Unlock()
+		return keys, nil
+	}
+	c.mu.Unlock()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.jwksURL, nil)
 	if err != nil {
 		return nil, err
@@ -135,7 +190,7 @@ func (c *Clerk) jwks(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 			E   string `json:"e"`
 		} `json:"keys"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
 		return nil, err
 	}
 	keys := map[string]*rsa.PublicKey{}
@@ -160,8 +215,11 @@ func (c *Clerk) jwks(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 	if len(keys) == 0 {
 		return nil, errors.New("clerk jwks has no RSA keys")
 	}
+	c.mu.Lock()
 	c.keys = keys
 	c.expires = time.Now().Add(15 * time.Minute)
+	c.lastFetch = time.Now()
+	c.mu.Unlock()
 	return keys, nil
 }
 

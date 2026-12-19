@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/rbac"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
@@ -16,13 +17,13 @@ import (
 )
 
 const (
-	ScopeRead     = "mcp:read"
-	ScopeWrite    = "mcp:write"
-	ScopeOperator = "mcp:operator"
-	ScopeAdmin    = "mcp:admin"
+	ScopeRead     = rbac.ScopeRead
+	ScopeWrite    = rbac.ScopeWrite
+	ScopeOperator = rbac.ScopeOperator
+	ScopeAdmin    = rbac.ScopeAdmin
 )
 
-var AllScopes = []string{ScopeRead, ScopeWrite, ScopeOperator, ScopeAdmin}
+var AllScopes = rbac.AllScopes
 
 // Caller describes who is invoking the MCP endpoint.
 type Caller struct {
@@ -44,62 +45,18 @@ func (c Caller) hasScope(scope string) bool {
 }
 
 // AllowedScopes returns every scope a workspace role may grant to an OAuth client.
-func AllowedScopes(role string) []string {
-	c := Caller{Role: role}
-	out := []string{ScopeRead}
-	if c.canOperate() {
-		out = append(out, ScopeWrite)
-	}
-	if c.isOperator() {
-		out = append(out, ScopeOperator)
-	}
-	if c.isAdmin() {
-		out = append(out, ScopeAdmin)
-	}
-	return out
-}
+func AllowedScopes(role string) []string { return rbac.AllowedScopes(role) }
 
 // ClampScopes intersects requested scopes with what the role may grant.
-// An empty request grants every scope the role allows.
 func ClampScopes(role string, requested []string) []string {
-	allowed := AllowedScopes(role)
-	if len(requested) == 0 {
-		return allowed
-	}
-	set := map[string]bool{}
-	for _, s := range allowed {
-		set[s] = true
-	}
-	out := []string{}
-	seen := map[string]bool{}
-	for _, s := range requested {
-		if set[s] && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
+	return rbac.ClampScopes(role, requested)
 }
 
-func (c Caller) canOperate() bool {
-	switch c.Role {
-	case "owner", "admin", "developer", "operator":
-		return true
-	}
-	return false
-}
+func (c Caller) canOperate() bool { return rbac.CanOperate(c.Role) }
 
-func (c Caller) isOperator() bool {
-	switch c.Role {
-	case "owner", "admin", "operator":
-		return true
-	}
-	return false
-}
+func (c Caller) isOperator() bool { return rbac.IsOperator(c.Role) }
 
-func (c Caller) isAdmin() bool {
-	return c.Role == "owner" || c.Role == "admin"
-}
+func (c Caller) isAdmin() bool { return rbac.IsAdmin(c.Role) }
 
 func (c Caller) isAPIKey() bool {
 	return c.ActorType == "api_key"
@@ -1034,7 +991,7 @@ func (s *Server) runInSandbox(ctx context.Context, c Caller, args map[string]any
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.sandboxes.Exec(ctx, c.OrgID, id, command, timeout)
+	result, err := s.sandboxes.Exec(ctx, c.OrgID, c.ActorType, c.ActorID, id, command, timeout)
 	if err != nil {
 		return nil, sandboxToolError(err)
 	}

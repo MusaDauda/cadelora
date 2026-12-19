@@ -27,6 +27,7 @@ import (
 	"github.com/MusaDauda/cadelora/internal/fireworks"
 	"github.com/MusaDauda/cadelora/internal/mcp"
 	"github.com/MusaDauda/cadelora/internal/notify"
+	"github.com/MusaDauda/cadelora/internal/rbac"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
@@ -46,6 +47,7 @@ type Server struct {
 	artifacts     artifacts.Store
 	sandboxes     *sandbox.Service
 	encryptionKey []byte
+	limiter       *rateLimiter
 	mux           *http.ServeMux
 }
 
@@ -71,7 +73,7 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 		cfg: cfg, store: store, assistant: assistant.New(store, client),
 		authn: authn, origin: cfg.ConsoleOrigin, consoleDir: cfg.ConsoleDir, workerToken: cfg.WorkerToken,
 		stripe: billing.NewStripeClient(cfg.StripeSecretKey, cfg.StripeAPIBase), mcp: mcp.NewWithSandboxes(store, sandboxService),
-		artifacts: art, sandboxes: sandboxService, mux: http.NewServeMux(),
+		artifacts: art, sandboxes: sandboxService, limiter: newRateLimiter(), mux: http.NewServeMux(),
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
@@ -81,7 +83,22 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.cors(s.console(s.requireAuth(s.mux)))
+	return s.securityHeaders(s.cors(s.console(s.requireAuth(s.mux))))
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		if s.cfg.Env == "production" {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // console serves the built single-page app from one origin when CADELORA_CONSOLE_DIR is set.
@@ -97,7 +114,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" ||
-			strings.HasPrefix(p, "/.well-known/") || p == "/oauth/register" || p == "/oauth/token" {
+			strings.HasPrefix(p, "/.well-known/") || p == "/oauth/register" || p == "/oauth/token" || p == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -134,7 +151,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		path := r.URL.Path
 		if path == "/healthz" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
 			strings.HasPrefix(path, "/api/v1/share/") || strings.HasPrefix(path, "/.well-known/") ||
-			path == "/oauth/register" || path == "/oauth/token" {
+			path == "/oauth/register" || path == "/oauth/token" || path == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -176,7 +193,13 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeInternalError(w, err)
 				return
 			}
-			p := auth.Principal{UserID: "oauth:" + tok.UserID, OrgID: tok.OrgID, Role: tok.Role, Scopes: tok.Scopes}
+			scopes := rbac.ClampScopes(tok.Role, tok.Scopes)
+			if len(scopes) == 0 || !rbac.CanOperate(tok.Role) {
+				s.setMCPChallenge(w, r)
+				writeErrorCode(w, 401, "OAUTH_TOKEN_INVALID", "This access token is invalid or expired.")
+				return
+			}
+			p := auth.Principal{UserID: "oauth:" + tok.UserID, OrgID: tok.OrgID, Role: tok.Role, Scopes: scopes}
 			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 			return
 		}
@@ -200,18 +223,22 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "service": "cadelora-api"})
+		writeJSON(w, 200, map[string]any{"ok": true, "service": "cadelora-api", "version": s.cfg.Version})
 	})
 	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.oauthProtectedResource)
 	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.oauthProtectedResource)
 	s.mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.oauthAuthorizationServer)
 	s.mux.HandleFunc("POST /oauth/register", s.oauthRegister)
 	s.mux.HandleFunc("POST /oauth/token", s.oauthToken)
+	s.mux.HandleFunc("POST /oauth/revoke", s.oauthRevoke)
 	s.mux.HandleFunc("GET /api/v1/oauth/authorize", s.oauthAuthorizePreview)
 	s.mux.HandleFunc("POST /api/v1/oauth/authorize", s.oauthAuthorize)
+	s.mux.HandleFunc("GET /api/v1/oauth/grants", s.listOAuthGrants)
+	s.mux.HandleFunc("DELETE /api/v1/oauth/grants/{clientId}", s.revokeOAuthGrant)
 	s.mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{
 			"status":           "operational",
+			"version":          s.cfg.Version,
 			"artifactProvider": s.cfg.ArtifactProvider,
 			"aiModel":          s.cfg.FireworksModel,
 		})
@@ -478,25 +505,11 @@ func actorIDFor(p auth.Principal) string {
 	return p.UserID
 }
 
-func isAdmin(p auth.Principal) bool {
-	return p.Role == "owner" || p.Role == "admin"
-}
+func isAdmin(p auth.Principal) bool { return rbac.IsAdmin(p.Role) }
 
-func canOperate(p auth.Principal) bool {
-	switch p.Role {
-	case "owner", "admin", "developer", "operator":
-		return true
-	}
-	return false
-}
+func canOperate(p auth.Principal) bool { return rbac.CanOperate(p.Role) }
 
-func isOperator(p auth.Principal) bool {
-	switch p.Role {
-	case "owner", "admin", "operator":
-		return true
-	}
-	return false
-}
+func isOperator(p auth.Principal) bool { return rbac.IsOperator(p.Role) }
 
 func (s *Server) allowedMCPOrigin(origin string) bool {
 	if origin == "" {
@@ -529,6 +542,9 @@ func (s *Server) mcpEndpoint(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		writeError(w, 400, "invalid payload")
+		return
+	}
+	if !s.allow(w, r, "mcp:"+p.OrgID, 300.0/60, 300) {
 		return
 	}
 	caller := mcp.Caller{
@@ -1635,6 +1651,9 @@ func (s *Server) completeAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSharedRun(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "share:"+clientIP(r), 120.0/60, 120) {
+		return
+	}
 	token := r.PathValue("token")
 	run, err := s.store.ResolveShareLink(r.Context(), token)
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -1792,6 +1811,9 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 503, "AI_NOT_CONFIGURED", "Ask Cadelora is not configured yet.")
 		return
 	}
+	if !s.allow(w, r, "ask:"+p0.OrgID+":"+p0.UserID, 30.0/60, 30) {
+		return
+	}
 	var req struct {
 		Question string                  `json:"question"`
 		History  []assistant.ChatMessage `json:"history"`
@@ -1835,7 +1857,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		if r.URL.Path == "/mcp" && origin != "" && s.allowedMCPOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-		} else if strings.HasPrefix(r.URL.Path, "/.well-known/") || r.URL.Path == "/oauth/register" || r.URL.Path == "/oauth/token" {
+		} else if strings.HasPrefix(r.URL.Path, "/.well-known/") || r.URL.Path == "/oauth/register" || r.URL.Path == "/oauth/token" || r.URL.Path == "/oauth/revoke" {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		} else {
 			w.Header().Set("Access-Control-Allow-Origin", s.origin)

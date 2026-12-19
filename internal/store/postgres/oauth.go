@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MusaDauda/cadelora/internal/rbac"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -161,7 +162,7 @@ func (s *Store) ConsumeOAuthCode(ctx context.Context, code, clientID, redirectUR
 	if subtle.ConstantTimeCompare([]byte(storedChallenge), []byte(codeChallenge)) != 1 {
 		return nil, ErrNotFound
 	}
-	if normalizeResource(g.Resource) != normalizeResource(resource) {
+	if resource != "" && normalizeResource(g.Resource) != normalizeResource(resource) {
 		return nil, ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cadelora.oauth_codes SET used_at = now() WHERE code_hash=$1`, hashAPIKey(code)); err != nil {
@@ -232,10 +233,11 @@ func (s *Store) RotateOAuthToken(ctx context.Context, refreshToken, clientID str
 	var expiresAt time.Time
 	var revokedAt *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT client_id, org_id::text, user_id, role, scopes, expires_at, revoked_at
-		FROM cadelora.oauth_tokens
-		WHERE token_hash=$1 AND kind='refresh' AND client_id=$2
-		FOR UPDATE`, hashAPIKey(refreshToken), clientID,
+		SELECT t.client_id, t.org_id::text, t.user_id, m.role, t.scopes, t.expires_at, t.revoked_at
+		FROM cadelora.oauth_tokens t
+		JOIN cadelora.org_members m ON m.org_id = t.org_id AND m.user_id = t.user_id
+		WHERE t.token_hash=$1 AND t.kind='refresh' AND t.client_id=$2
+		FOR UPDATE OF t`, hashAPIKey(refreshToken), clientID,
 	).Scan(&g.ClientID, &g.OrgID, &g.UserID, &g.Role, &g.Scopes, &expiresAt, &revokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -244,6 +246,10 @@ func (s *Store) RotateOAuthToken(ctx context.Context, refreshToken, clientID str
 		return nil, err
 	}
 	if revokedAt != nil || !expiresAt.After(time.Now()) {
+		return nil, ErrNotFound
+	}
+	g.Scopes = rbac.ClampScopes(g.Role, g.Scopes)
+	if len(g.Scopes) == 0 || !rbac.CanOperate(g.Role) {
 		return nil, ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, `UPDATE cadelora.oauth_tokens SET revoked_at = now() WHERE token_hash=$1`, hashAPIKey(refreshToken)); err != nil {
@@ -262,9 +268,10 @@ func (s *Store) RotateOAuthToken(ctx context.Context, refreshToken, clientID str
 func (s *Store) ValidateOAuthToken(ctx context.Context, accessToken string) (*OAuthAccessToken, error) {
 	var t OAuthAccessToken
 	err := s.Pool.QueryRow(ctx, `
-		SELECT org_id::text, user_id, role, client_id, scopes
-		FROM cadelora.oauth_tokens
-		WHERE token_hash=$1 AND kind='access' AND revoked_at IS NULL AND expires_at > now()`, hashAPIKey(accessToken),
+		SELECT t.org_id::text, t.user_id, m.role, t.client_id, t.scopes
+		FROM cadelora.oauth_tokens t
+		JOIN cadelora.org_members m ON m.org_id = t.org_id AND m.user_id = t.user_id
+		WHERE t.token_hash=$1 AND t.kind='access' AND t.revoked_at IS NULL AND t.expires_at > now()`, hashAPIKey(accessToken),
 	).Scan(&t.OrgID, &t.UserID, &t.Role, &t.ClientID, &t.Scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -273,6 +280,95 @@ func (s *Store) ValidateOAuthToken(ctx context.Context, accessToken string) (*OA
 		return nil, err
 	}
 	return &t, nil
+}
+
+func (s *Store) RevokeOAuthToken(ctx context.Context, token, clientID string) error {
+	if token == "" {
+		return nil
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var orgID, userID, storedClient string
+	err = tx.QueryRow(ctx, `
+		SELECT org_id::text, user_id, client_id FROM cadelora.oauth_tokens
+		WHERE token_hash=$1 AND ($2 = '' OR client_id=$2)`, hashAPIKey(token), clientID,
+	).Scan(&orgID, &userID, &storedClient)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE cadelora.oauth_tokens SET revoked_at = now()
+		WHERE org_id=$1::uuid AND user_id=$2 AND client_id=$3 AND revoked_at IS NULL`, orgID, userID, storedClient); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM cadelora.oauth_codes WHERE org_id=$1::uuid AND user_id=$2 AND client_id=$3`, orgID, userID, storedClient); err != nil {
+		return err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, "user", userID, "oauth.revoked", "oauth_client", storedClient, map[string]any{"tokenHash": hashAPIKey(token)[:12]}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type OAuthGrantInfo struct {
+	ClientID   string    `json:"clientId"`
+	ClientName string    `json:"clientName"`
+	Scopes     []string  `json:"scopes"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+func (s *Store) ListOAuthGrants(ctx context.Context, orgID, userID string) ([]OAuthGrantInfo, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT g.client_id, c.name, g.scopes, g.created_at
+		FROM (
+			SELECT DISTINCT ON (t.client_id) t.client_id, t.scopes, t.created_at
+			FROM cadelora.oauth_tokens t
+			WHERE t.org_id=$1::uuid AND t.user_id=$2 AND t.revoked_at IS NULL AND t.expires_at > now()
+			ORDER BY t.client_id, t.created_at DESC
+		) g
+		JOIN cadelora.oauth_clients c ON c.client_id = g.client_id
+		ORDER BY g.created_at DESC`, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OAuthGrantInfo{}
+	for rows.Next() {
+		var g OAuthGrantInfo
+		if err := rows.Scan(&g.ClientID, &g.ClientName, &g.Scopes, &g.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeOAuthGrants(ctx context.Context, orgID, userID, clientID, actor string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
+		UPDATE cadelora.oauth_tokens SET revoked_at = now()
+		WHERE org_id=$1::uuid AND user_id=$2 AND client_id=$3 AND revoked_at IS NULL`, orgID, userID, clientID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM cadelora.oauth_codes WHERE org_id=$1::uuid AND user_id=$2 AND client_id=$3`, orgID, userID, clientID); err != nil {
+		return err
+	}
+	if err := insertAuditTx(ctx, tx, orgID, "user", actor, "oauth.revoked", "oauth_client", clientID, map[string]any{"userId": userID}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) GetOrgName(ctx context.Context, orgID string) (string, error) {

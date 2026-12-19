@@ -97,13 +97,29 @@ func (s *Store) GetSandbox(ctx context.Context, orgID, id string) (*Sandbox, err
 	return scanSandbox(s.Pool.QueryRow(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL`, id, orgID))
 }
 
-func (s *Store) CountActiveSandboxes(ctx context.Context, orgID string) (int, error) {
+// CountSandboxes counts every sandbox the workspace still owns, including
+// stopped ones, because stopped sandboxes keep their disk until deleted.
+func (s *Store) CountSandboxes(ctx context.Context, orgID string) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM cadelora.sandboxes
-		WHERE org_id=$1::uuid AND deleted_at IS NULL
-		  AND status IN ('pending','running','paused','pausing','resuming','stopping')`, orgID).Scan(&n)
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.sandboxes WHERE org_id=$1::uuid AND deleted_at IS NULL`, orgID).Scan(&n)
 	return n, err
+}
+
+// AcquireOrgSandboxLock serializes sandbox creation per workspace across API instances.
+func (s *Store) AcquireOrgSandboxLock(ctx context.Context, orgID string) (func(), error) {
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key := "sandbox-create:" + orgID
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1)::bigint)`, key); err != nil {
+		conn.Release()
+		return nil, err
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext($1)::bigint)`, key)
+		conn.Release()
+	}, nil
 }
 
 func (s *Store) UpdateSandboxStatus(ctx context.Context, orgID, id, status, actorType, actor, auditAction string) (*Sandbox, error) {

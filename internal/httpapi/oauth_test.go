@@ -75,6 +75,12 @@ func TestOAuthMCPFlow(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.org_entitlements (org_id) VALUES ($1::uuid) ON CONFLICT DO NOTHING`, orgID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.users (user_id,email) VALUES ('user_a','a@example.com') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO cadelora.org_members (org_id,user_id,role) VALUES ($1::uuid,'user_a','admin')`, orgID); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := config.Config{ConsoleOrigin: "https://cadelora.test", PublicURL: "https://cadelora.test", Env: "production", ArtifactDir: t.TempDir(), EncryptionKey: "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"}
 	publicSrv := New(cfg, store).Handler()
@@ -303,11 +309,76 @@ func TestOAuthMCPFlow(t *testing.T) {
 	adminParsed, _ := url.Parse(adminApprove)
 	rec, out = token(url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {adminParsed.Query().Get("code")}, "redirect_uri": {redirectURI}, "code_verifier": {verifier}, "resource": {resource}})
 	adminAccess, _ := out["access_token"].(string)
+	adminRefresh, _ := out["refresh_token"].(string)
 	if rec.Code != 200 || adminAccess == "" {
 		t.Fatalf("admin token = %d %v", rec.Code, out)
 	}
 	if res := toolCall(adminAccess, "list_audit", `{}`); res["isError"] == true {
 		t.Fatalf("admin audit = %v", res)
+	}
+
+	// Token exchange works when resource is only sent at authorize.
+	omitApprove := authorize(devSrv, "approve", "mcp:read")
+	omitParsed, _ := url.Parse(omitApprove)
+	rec, out = token(url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {omitParsed.Query().Get("code")}, "redirect_uri": {redirectURI}, "code_verifier": {verifier}})
+	omitAccess, _ := out["access_token"].(string)
+	if rec.Code != 200 || omitAccess == "" {
+		t.Fatalf("token without resource = %d %v", rec.Code, out)
+	}
+	if res := toolCall(omitAccess, "list_queues", `{}`); res["isError"] == true {
+		t.Fatalf("token without resource list_queues = %v", res)
+	}
+
+	// Demoting the member invalidates existing OAuth tokens on the next request.
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.org_members SET role='viewer' WHERE org_id=$1::uuid AND user_id='user_a'`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = mcpCall(adminAccess, `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+	if rec.Code != 401 {
+		t.Fatalf("demoted token status = %d, want 401", rec.Code)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cadelora.org_members SET role='admin' WHERE org_id=$1::uuid AND user_id='user_a'`, orgID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Connected apps list and workspace revoke.
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/oauth/grants", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"clientName":"Claude"`) {
+		t.Fatalf("grants = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/oauth/grants/"+clientID, nil))
+	if rec.Code != 200 {
+		t.Fatalf("revoke grant = %d %s", rec.Code, rec.Body.String())
+	}
+	rec, _ = mcpCall(adminAccess, `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+	if rec.Code != 401 {
+		t.Fatalf("revoked token status = %d, want 401", rec.Code)
+	}
+	rec, out = token(url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {adminRefresh}})
+	if rec.Code != 400 || out["error"] != "invalid_grant" {
+		t.Fatalf("refresh after revoke = %d %v", rec.Code, out)
+	}
+
+	// RFC 7009 token revocation endpoint.
+	revApprove := authorize(devSrv, "approve", "mcp:read")
+	revParsed, _ := url.Parse(revApprove)
+	rec, out = token(url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {revParsed.Query().Get("code")}, "redirect_uri": {redirectURI}, "code_verifier": {verifier}, "resource": {resource}})
+	revAccess, _ := out["access_token"].(string)
+	if rec.Code != 200 || revAccess == "" {
+		t.Fatalf("revoke-test token = %d %v", rec.Code, out)
+	}
+	revokeReq := httptest.NewRequest(http.MethodPost, "/oauth/revoke", strings.NewReader(url.Values{"token": {revAccess}, "client_id": {clientID}}.Encode()))
+	revokeReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	publicSrv.ServeHTTP(rec, revokeReq)
+	if rec.Code != 200 {
+		t.Fatalf("oauth revoke = %d %s", rec.Code, rec.Body.String())
+	}
+	rec, _ = mcpCall(revAccess, `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+	if rec.Code != 401 {
+		t.Fatalf("revoked access token status = %d, want 401", rec.Code)
 	}
 
 	// Confidential client must present its secret.

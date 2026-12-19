@@ -54,6 +54,15 @@ func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSe
 		return nil, fmt.Errorf("%w: process connection failed: %v", ErrUnavailable, err)
 	}
 	defer ws.Close()
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = ws.Close()
+		case <-stopWatch:
+		}
+	}()
 
 	started := time.Now()
 	deadline := started.Add(time.Duration(timeoutSeconds+5) * time.Second)
@@ -62,16 +71,21 @@ func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSe
 	}
 	_ = ws.SetReadDeadline(deadline)
 
+	writeFrame := func(body []byte) error {
+		_ = ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		return ws.WriteMessage(websocket.BinaryMessage, body)
+	}
 	startMsg := encodeStart(command, timeoutSeconds)
-	if err := ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 2, startMsg)); err != nil {
+	if err := writeFrame(encodeClientFrame(1, 2, startMsg)); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	window := encodeWindowUpdate(execInitialWindow - execWindowStep)
-	if err := ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 9, window)); err != nil {
+	if err := writeFrame(encodeClientFrame(1, 9, window)); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 
 	var stdout, stderr strings.Builder
+	expectedOut, expectedErr := 0, 0
 	for {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -93,34 +107,38 @@ func (p *ArchilProvider) Exec(ctx context.Context, id, command string, timeoutSe
 		}
 		if out, ok := fields.bytesField(4); ok {
 			offset, chunk := decodeOutput(out)
-			_ = offset
+			if offset != expectedOut {
+				return nil, fmt.Errorf("%w: unexpected output offset", ErrUnavailable)
+			}
+			expectedOut += len(chunk)
 			appendCapped(&stdout, chunk)
 			if len(chunk) > 0 {
 				credit := len(chunk)
 				if credit < 256 {
 					credit = 256
 				}
-				_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
+				_ = writeFrame(encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
 			}
 			continue
 		}
 		if out, ok := fields.bytesField(5); ok {
-			_, chunk := decodeOutput(out)
+			offset, chunk := decodeOutput(out)
+			if offset != expectedErr {
+				return nil, fmt.Errorf("%w: unexpected output offset", ErrUnavailable)
+			}
+			expectedErr += len(chunk)
 			appendCapped(&stderr, chunk)
 			if len(chunk) > 0 {
 				credit := len(chunk)
 				if credit < 256 {
 					credit = 256
 				}
-				_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
+				_ = writeFrame(encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
 			}
 			continue
 		}
 		if exit, ok := fields.bytesField(7); ok {
 			status, exitCode, reason := decodeExit(exit)
-			if status == "completed" {
-				status = "completed"
-			}
 			res := &ExecResult{
 				Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: exitCode, Status: status,
 				DurationMs: time.Since(started).Milliseconds(),

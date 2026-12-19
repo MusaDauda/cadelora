@@ -51,7 +51,6 @@ func TestArchilProviderLifecycle(t *testing.T) {
 			write(200, map[string]any{"sandbox_id": "sb-1", "status": status})
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/sandboxes/sb-1":
 			w.WriteHeader(200)
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/sandboxes/sb-1/usage":
 			write(200, map[string]any{"vcpu_hours": 1.5, "memory_gib_hours": 3, "cost": 0.1425, "as_of": "2026-12-19T00:00:00Z"})
 		default:

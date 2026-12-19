@@ -69,6 +69,9 @@ func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot create sandboxes.")
 		return
 	}
+	if !s.allow(w, r, "sandbox-create:"+p.OrgID, 20.0/60, 20) {
+		return
+	}
 	var req struct {
 		Name       string `json:"name"`
 		BaseImage  string `json:"baseImage"`
@@ -183,6 +186,9 @@ func (s *Server) execSandbox(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, 403, "FORBIDDEN", "Your role cannot run commands in sandboxes.")
 		return
 	}
+	if !s.allow(w, r, "sandbox-exec:"+p.OrgID, 60.0/60, 60) {
+		return
+	}
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil {
 		writeError(w, 400, "invalid sandbox id")
@@ -195,7 +201,7 @@ func (s *Server) execSandbox(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	result, err := s.sandboxes.Exec(r.Context(), p.OrgID, id, req.Command, req.TimeoutSeconds)
+	result, err := s.sandboxes.Exec(r.Context(), p.OrgID, actorTypeFor(p), actorIDFor(p), id, req.Command, req.TimeoutSeconds)
 	if err != nil {
 		s.writeSandboxError(w, err)
 		return

@@ -20,6 +20,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/cadelora-api ./cmd/cadelora-api \
  && CGO_ENABLED=0 go build -trimpath -o /out/cadelora-admin ./cmd/cadelora-admin
 
 FROM alpine:3.21
+ARG GIT_SHA=dev
 RUN apk add --no-cache ca-certificates tzdata \
  && adduser -D -u 10001 -h /app cadelora
 WORKDIR /app
@@ -31,7 +32,8 @@ RUN chmod +x /app/docker-entrypoint.sh \
  && mkdir -p /app/data/artifacts \
  && chown -R cadelora:cadelora /app
 USER cadelora
-ENV CADELORA_HTTP_ADDR=:8090 \
+ENV CADELORA_VERSION=$GIT_SHA \
+    CADELORA_HTTP_ADDR=:8090 \
     CADELORA_CONSOLE_DIR=/app/console/dist \
     ARTIFACT_STORAGE_DIR=/app/data/artifacts
 EXPOSE 8090

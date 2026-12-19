@@ -19,6 +19,14 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if cfg.Env == "production" {
+		if cfg.PublicURL == "" {
+			log.Fatal("CADELORA_PUBLIC_URL is required in production")
+		}
+		if cfg.WorkerToken == "" || cfg.WorkerToken == "change-me-worker-token" {
+			log.Fatal("WORKER_API_TOKEN must be set to a strong value in production")
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

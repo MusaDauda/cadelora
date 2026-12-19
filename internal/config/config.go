@@ -8,6 +8,7 @@ import (
 
 type Config struct {
 	Env                 string
+	Version             string
 	HTTPAddr            string
 	GRPCAddr            string
 	DatabaseURL         string
@@ -50,6 +51,7 @@ func Load() Config {
 	loadDotEnv()
 	return Config{
 		Env:                 env("CADELORA_ENV", "development"),
+		Version:             env("CADELORA_VERSION", "dev"),
 		HTTPAddr:            env("CADELORA_HTTP_ADDR", ":8090"),
 		GRPCAddr:            env("CADELORA_GRPC_ADDR", ":18090"),
 		DatabaseURL:         env("DATABASE_URL", "postgres://cadelora:cadelora@localhost:55004/cadelora?sslmode=disable"),

@@ -128,3 +128,5 @@ export type Sandbox = {
 export type SandboxUsage = { vcpuHours: number; memoryGiBHours: number; costUsd: number; asOf?: string }
 
 export type SandboxExecResult = { stdout: string; stderr: string; exitCode: number; status: string; durationMs: number }
+
+export type OAuthGrant = { clientId: string; clientName: string; scopes: string[]; createdAt: string }

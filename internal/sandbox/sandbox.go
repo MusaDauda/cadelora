@@ -2,6 +2,8 @@ package sandbox
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -159,6 +161,9 @@ func (s *Service) Create(ctx context.Context, orgID, actorType, actor string, in
 	if s.Provider == nil {
 		return nil, ErrNotConfigured
 	}
+	if len(orgID) < 8 {
+		return nil, ValidationError{Message: "workspace is not ready for sandboxes"}
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	if len(in.Name) < 1 || len(in.Name) > 40 || !sandboxNameRe.MatchString(in.Name) {
 		return nil, ValidationError{Message: "name must be 1-40 lowercase letters, numbers, or hyphens"}
@@ -182,7 +187,12 @@ func (s *Service) Create(ctx context.Context, orgID, actorType, actor string, in
 	if in.MemSizeMiB < 256 || in.MemSizeMiB > s.Caps.MaxMemMiB {
 		return nil, ValidationError{Message: "memSizeMiB must be between 256 and 8192"}
 	}
-	active, err := s.Store.CountActiveSandboxes(ctx, orgID)
+	unlock, err := s.Store.AcquireOrgSandboxLock(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	active, err := s.Store.CountSandboxes(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +279,7 @@ func (s *Service) Delete(ctx context.Context, orgID, actorType, actor, id string
 	return deleted, nil
 }
 
-func (s *Service) Exec(ctx context.Context, orgID, id, command string, timeoutSeconds int) (*ExecResult, error) {
+func (s *Service) Exec(ctx context.Context, orgID, actorType, actor, id, command string, timeoutSeconds int) (*ExecResult, error) {
 	if s.Provider == nil {
 		return nil, ErrNotConfigured
 	}
@@ -302,7 +312,19 @@ func (s *Service) Exec(ctx context.Context, orgID, id, command string, timeoutSe
 	if row.Status != "running" {
 		return nil, ValidationError{Message: "sandbox is not running; resume or start it first"}
 	}
-	return s.Provider.Exec(ctx, row.ProviderRef, command, timeoutSeconds)
+	result, err := s.Provider.Exec(ctx, row.ProviderRef, command, timeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(command))
+	_ = s.Store.RecordAudit(ctx, orgID, actorType, actor, "sandbox.exec", "sandbox", id, map[string]any{
+		"commandLength": len(command),
+		"commandSha256": hex.EncodeToString(sum[:]),
+		"status":        result.Status,
+		"exitCode":      result.ExitCode,
+		"durationMs":    result.DurationMs,
+	})
+	return result, nil
 }
 
 func (s *Service) Usage(ctx context.Context, orgID, id string) (*Usage, error) {

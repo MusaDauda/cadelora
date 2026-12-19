@@ -105,6 +105,9 @@ func validRedirectURI(raw string) bool {
 }
 
 func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "oauth-register:"+clientIP(r), 20.0/60, 20) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req struct {
 		ClientName              string   `json:"client_name"`
@@ -179,6 +182,9 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "oauth-token:"+clientIP(r), 60.0/60, 60) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		writeOAuthError(w, 400, "invalid_request", "invalid form body")
@@ -277,10 +283,18 @@ type oauthAuthorizeParams struct {
 	Decision            string `json:"decision"`
 }
 
-func requireOAuthSession(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+func requireSignedInSession(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 	p, _ := auth.FromContext(r.Context())
 	if isAPIKeyPrincipal(p) || strings.HasPrefix(p.UserID, "oauth:") {
 		writeErrorCode(w, 403, "FORBIDDEN", "Sign in with your account to manage app access.")
+		return p, false
+	}
+	return p, true
+}
+
+func requireOAuthSession(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+	p, ok := requireSignedInSession(w, r)
+	if !ok {
 		return p, false
 	}
 	if !canOperate(p) {
@@ -288,6 +302,53 @@ func requireOAuthSession(w http.ResponseWriter, r *http.Request) (auth.Principal
 		return p, false
 	}
 	return p, true
+}
+
+func (s *Server) oauthRevoke(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "oauth-revoke:"+clientIP(r), 60.0/60, 60) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		writeOAuthError(w, 400, "invalid_request", "invalid form body")
+		return
+	}
+	if err := s.store.RevokeOAuthToken(r.Context(), r.FormValue("token"), r.FormValue("client_id")); err != nil {
+		writeOAuthError(w, 500, "server_error", "could not revoke token")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+}
+
+func (s *Server) listOAuthGrants(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSignedInSession(w, r)
+	if !ok {
+		return
+	}
+	grants, err := s.store.ListOAuthGrants(r.Context(), p.OrgID, p.UserID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"grants": grants})
+}
+
+func (s *Server) revokeOAuthGrant(w http.ResponseWriter, r *http.Request) {
+	p, ok := requireSignedInSession(w, r)
+	if !ok {
+		return
+	}
+	clientID := r.PathValue("clientId")
+	if clientID == "" {
+		writeError(w, 400, "clientId is required")
+		return
+	}
+	if err := s.store.RevokeOAuthGrants(r.Context(), p.OrgID, p.UserID, clientID, p.UserID); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) validateOAuthAuthorize(r *http.Request, p auth.Principal, in oauthAuthorizeParams) (*postgres.OAuthClient, []string, string, error) {
