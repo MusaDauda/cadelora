@@ -177,8 +177,7 @@ export function RunDetailPage() {
     try {
       const token = await getToken()
       await apiFetch(`/api/v1/runs/${id}/cancel`, token, { method: 'POST', body: JSON.stringify({ reason: 'Cancelled from console' }) })
-      const data = await apiFetch<{ job: Job }>(`/api/v1/jobs/${id}`, token)
-      setJob(data.job)
+      window.location.reload()
     } catch (e) {
       setCancelError(e instanceof Error ? e.message : 'Could not cancel run.')
     } finally {

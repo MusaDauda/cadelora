@@ -148,6 +148,13 @@ func TestCancelRunAndMCPTools(t *testing.T) {
 		t.Fatalf("reservations after cancel = %d", reservations)
 	}
 
+	// Cancelling a running attempt records usage for the time it ran.
+	var cancelUsage int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.usage_events WHERE org_id=$1::uuid AND job_id=$2::uuid`, orgID, runningJob).Scan(&cancelUsage)
+	if cancelUsage != 1 {
+		t.Fatalf("cancel usage events = %d", cancelUsage)
+	}
+
 	// Pending action blocks cancellation.
 	heldJob := createJob()
 	if _, err := store.CreateAction(ctx, orgID, heldJob, "confirm-1", "confirm_delivery", "Confirm delivery", nil); err != nil {
@@ -156,6 +163,13 @@ func TestCancelRunAndMCPTools(t *testing.T) {
 	rec, _ = call(devSrv, http.MethodPost, "/api/v1/runs/"+heldJob+"/cancel", `{}`, "")
 	if rec.Code != 409 {
 		t.Fatalf("held cancel = %d", rec.Code)
+	}
+
+	// Cross-org cancel returns 404.
+	orgBSrv := NewWithAuth(cfg, store, orgAuth{orgID: uuid.NewString(), role: "operator"}).Handler()
+	rec, _ = call(orgBSrv, http.MethodPost, "/api/v1/runs/"+heldJob+"/cancel", `{}`, "")
+	if rec.Code != 404 {
+		t.Fatalf("cross-org cancel = %d", rec.Code)
 	}
 
 	// MCP: cancel_run (write scope), wait_for_run, preview_schedule.
@@ -195,6 +209,12 @@ func TestCancelRunAndMCPTools(t *testing.T) {
 	sc, _ := res["structuredContent"].(map[string]any)
 	if res["isError"] == true || sc["timedOut"] != false || sc["run"].(map[string]any)["status"] != "cancelled" {
 		t.Fatalf("wait_for_run = %v", res)
+	}
+	// wait_for_run times out on a run that is still waiting.
+	res = mcpCall(key.Token, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"wait_for_run","arguments":{"run_id":"`+heldJob+`","timeout_seconds":1}}}`)
+	sc, _ = res["structuredContent"].(map[string]any)
+	if res["isError"] == true || sc["timedOut"] != true {
+		t.Fatalf("wait_for_run timeout = %v", res)
 	}
 	res = mcpCall(key.Token, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"preview_schedule","arguments":{"cron":"0 9 * * 1-5","timezone":"UTC"}}}`)
 	sc, _ = res["structuredContent"].(map[string]any)

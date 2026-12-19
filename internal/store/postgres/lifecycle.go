@@ -322,14 +322,28 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 	var attemptStatus, jobStatus, task string
 	var usedSeconds int64
 	var leaseExpiresAt *time.Time
+	// Lock the job before the attempt, matching CancelRun, to avoid deadlocks.
+	err = tx.QueryRow(ctx, `SELECT job_id::text FROM cadelora.attempts WHERE attempt_id=$1::uuid`, attemptID).Scan(&jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
 	err = tx.QueryRow(ctx, `
-		SELECT a.job_id::text, j.org_id::text, a.attempt_no, j.max_attempts, a.status, j.status,
-		       CASE WHEN a.started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - a.started_at))))::bigint END,
-		       a.lease_expires_at, j.task
-		FROM cadelora.attempts a
-		JOIN cadelora.jobs j ON j.job_id = a.job_id
-		WHERE a.attempt_id = $1::uuid
-		FOR UPDATE OF a, j`, attemptID).Scan(&jobID, &orgID, &attemptNo, &maxAttempts, &attemptStatus, &jobStatus, &usedSeconds, &leaseExpiresAt, &task)
+		SELECT org_id::text, max_attempts, status, task
+		FROM cadelora.jobs WHERE job_id=$1::uuid FOR UPDATE`, jobID).Scan(&orgID, &maxAttempts, &jobStatus, &task)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = tx.QueryRow(ctx, `
+		SELECT attempt_no, status,
+		       CASE WHEN started_at IS NULL THEN 0 ELSE GREATEST(1, FLOOR(EXTRACT(EPOCH FROM (now() - started_at))))::bigint END,
+		       lease_expires_at
+		FROM cadelora.attempts WHERE attempt_id=$1::uuid FOR UPDATE`, attemptID).Scan(&attemptNo, &attemptStatus, &usedSeconds, &leaseExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -464,29 +478,58 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 		started                       bool
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT a.attempt_id::text, a.job_id::text, j.org_id::text, j.task, a.attempt_no, j.max_attempts, a.started_at IS NOT NULL
+		SELECT a.attempt_id::text, a.job_id::text
 		FROM cadelora.attempts a
 		JOIN cadelora.jobs j ON j.job_id = a.job_id
 		WHERE a.status IN ('leased', 'running') AND a.lease_expires_at < now()
-		FOR UPDATE OF a, j SKIP LOCKED
+		ORDER BY a.lease_expires_at
 		LIMIT $1`, limit)
 	if err != nil {
 		return 0, err
 	}
-	var expiredList []expired
+	type candidate struct{ attemptID, jobID string }
+	var candidates []candidate
 	for rows.Next() {
-		var e expired
-		if err := rows.Scan(&e.attemptID, &e.jobID, &e.orgID, &e.task, &e.attemptNo, &e.maxAttempts, &e.started); err != nil {
+		var c candidate
+		if err := rows.Scan(&c.attemptID, &c.jobID); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		expiredList = append(expiredList, e)
+		candidates = append(candidates, c)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return 0, err
 	}
 	rows.Close()
+
+	var expiredList []expired
+	for _, c := range candidates {
+		var e expired
+		e.attemptID, e.jobID = c.attemptID, c.jobID
+		// Lock the job before the attempt, matching CancelRun, to avoid deadlocks.
+		err := tx.QueryRow(ctx, `
+			SELECT org_id::text, task, max_attempts
+			FROM cadelora.jobs WHERE job_id=$1::uuid FOR UPDATE SKIP LOCKED`, c.jobID).Scan(&e.orgID, &e.task, &e.maxAttempts)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		err = tx.QueryRow(ctx, `
+			SELECT attempt_no, started_at IS NOT NULL
+			FROM cadelora.attempts
+			WHERE attempt_id=$1::uuid AND status IN ('leased', 'running') AND lease_expires_at < now()
+			FOR UPDATE`, c.attemptID).Scan(&e.attemptNo, &e.started)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		expiredList = append(expiredList, e)
+	}
 
 	for _, e := range expiredList {
 		if _, err := tx.Exec(ctx, `UPDATE cadelora.attempts SET status='lease_expired', finished_at=now() WHERE attempt_id=$1::uuid`, e.attemptID); err != nil {

@@ -32,6 +32,8 @@ type WorkspaceExport struct {
 	NotificationEndpoints  []NotificationEndpoint `json:"notificationEndpoints"`
 	NotificationDeliveries []NotificationDelivery `json:"notificationDeliveries"`
 	OAuthGrants            []OAuthGrantExport     `json:"oauthGrants"`
+	APIKeys                []APIKey               `json:"apiKeys"`
+	UsageRollups           []map[string]any       `json:"usageRollups"`
 	Usage                  *UsageSummary          `json:"usage,omitempty"`
 	UsageEvents            []UsageEvent           `json:"usageEvents"`
 	Audit                  []AuditEntry           `json:"audit"`
@@ -265,7 +267,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, orgID string) (*WorkspaceEx
 	rows, err = s.Pool.Query(ctx, `
 		SELECT DISTINCT ON (t.client_id, t.user_id) t.client_id, c.name, t.user_id, t.scopes, t.created_at
 		FROM cadelora.oauth_tokens t JOIN cadelora.oauth_clients c ON c.client_id = t.client_id
-		WHERE t.org_id=$1::uuid AND t.revoked_at IS NULL AND t.expires_at > now()
+		WHERE t.org_id=$1::uuid
 		ORDER BY t.client_id, t.user_id, t.created_at DESC`, orgID)
 	if err != nil {
 		return nil, err
@@ -285,6 +287,33 @@ func (s *Store) ExportWorkspace(ctx context.Context, orgID string) (*WorkspaceEx
 	}
 	rows.Close()
 
+	if out.APIKeys, err = s.ListAPIKeys(ctx, orgID); err != nil {
+		return nil, err
+	}
+	rows, err = s.Pool.Query(ctx, `
+		SELECT period_month::text, used_worker_seconds, billed_cents, sandbox_seconds, sandbox_cost_cents
+		FROM cadelora.usage_rollups WHERE org_id=$1::uuid ORDER BY period_month`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	out.UsageRollups = []map[string]any{}
+	for rows.Next() {
+		var period string
+		var used, billed, sbSeconds, sbCost int64
+		if err := rows.Scan(&period, &used, &billed, &sbSeconds, &sbCost); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.UsageRollups = append(out.UsageRollups, map[string]any{
+			"periodMonth": period, "usedWorkerSeconds": used, "billedCents": billed,
+			"sandboxSeconds": sbSeconds, "sandboxCostCents": sbCost,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
 	rows, err = s.Pool.Query(ctx, `
 		SELECT usage_event_id, COALESCE(job_id::text,''), COALESCE(attempt_id::text,''),
 		       billed_reason, billable_seconds, cost_cents, created_at
