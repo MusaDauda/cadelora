@@ -7,3 +7,4 @@ unticked `high` decisions pile up (`--max-open-decisions`, default 3).
 Format: `- [ ] high|low | TASK-ID | decision — why (alternative: …)`
 
 ## Open
+- [ ] low | TASK-2 | Legacy attempt-only workers derive offline after 90s and can be controlled via presence upsert — keeps existing workers visible and actionable (alternative: hide legacy rows until next claim)
