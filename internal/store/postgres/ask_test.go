@@ -33,7 +33,7 @@ func TestAskDataQueries(t *testing.T) {
 	if err != nil || len(events) < 2 {
 		t.Fatalf("events = %+v, err = %v", events, err)
 	}
-	state, err := s.QueueState(ctx, queueID)
+	state, err := s.QueueState(ctx, orgID, queueID)
 	if err != nil {
 		t.Fatalf("queue state: %v", err)
 	}

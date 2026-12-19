@@ -15,14 +15,14 @@ import (
 var ErrRunNotFound = errors.New("run not found")
 
 type Store interface {
-	GetJob(ctx context.Context, id string) (*postgres.Job, error)
+	GetJobForOrg(ctx context.Context, id, orgID string) (*postgres.Job, error)
 	ListAttempts(ctx context.Context, jobID string) ([]postgres.Attempt, error)
 	ListEvents(ctx context.Context, jobID string, limit int) ([]postgres.Event, error)
 	ListLogs(ctx context.Context, jobID string, limit int) ([]postgres.LogLine, error)
-	QueueState(ctx context.Context, queueID string) (*postgres.QueueState, error)
+	QueueState(ctx context.Context, orgID, queueID string) (*postgres.QueueState, error)
 	PreviewReplay(ctx context.Context, jobID string) (*postgres.ReplayPreview, error)
 	ListActionsForJob(ctx context.Context, jobID string) ([]postgres.Action, error)
-	ListArtifacts(ctx context.Context, orgID string, limit int) ([]postgres.Artifact, error)
+	ListArtifactsForJob(ctx context.Context, orgID, jobID string, limit int) ([]postgres.Artifact, error)
 	GetUsage(ctx context.Context, orgID string) (*postgres.UsageState, error)
 }
 
@@ -55,10 +55,10 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
-func (s *Service) Ask(ctx context.Context, runID, question string, history ...ChatMessage) (*Answer, error) {
+func (s *Service) Ask(ctx context.Context, orgID, runID, question string, history ...ChatMessage) (*Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	job, err := s.Store.GetJob(ctx, runID)
+	job, err := s.Store.GetJobForOrg(ctx, runID, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func (s *Service) runTool(ctx context.Context, job *postgres.Job, name string, a
 	case "get_events":
 		return s.Store.ListEvents(ctx, job.ID, 200)
 	case "get_queue_state":
-		return s.Store.QueueState(ctx, job.QueueID)
+		return s.Store.QueueState(ctx, job.OrgID, job.QueueID)
 	case "preview_replay":
 		return s.Store.PreviewReplay(ctx, job.ID)
 	case "get_actions":
@@ -214,15 +214,9 @@ func (s *Service) runTool(ctx context.Context, job *postgres.Job, name string, a
 		}
 		return map[string]any{"actions": actions}, nil
 	case "get_artifacts":
-		artifacts, err := s.Store.ListArtifacts(ctx, job.OrgID, 200)
+		attached, err := s.Store.ListArtifactsForJob(ctx, job.OrgID, job.ID, 200)
 		if err != nil {
 			return nil, err
-		}
-		attached := make([]postgres.Artifact, 0, len(artifacts))
-		for _, a := range artifacts {
-			if a.JobID == job.ID {
-				attached = append(attached, a)
-			}
 		}
 		return map[string]any{"artifacts": attached}, nil
 	case "get_usage":

@@ -104,6 +104,26 @@ func (s *Store) GetArtifact(ctx context.Context, orgID, artifactID string) (*Art
 	return a, err
 }
 
+func (s *Store) ListArtifactsForJob(ctx context.Context, orgID, jobID string, limit int) ([]Artifact, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT `+artifactCols+` FROM cadelora.artifacts WHERE org_id=$1::uuid AND job_id=$2::uuid AND state <> 'deleted' ORDER BY created_at DESC LIMIT $3`, orgID, jobID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Artifact{}
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *a)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListArtifacts(ctx context.Context, orgID string, limit int) ([]Artifact, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100

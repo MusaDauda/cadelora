@@ -396,14 +396,26 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		return msg
 	}
 	for _, tool := range []string{
-		`{"name":"get_queue","arguments":{"queue_id":"` + queueA + `"}}`,
 		`{"name":"list_workers","arguments":{}}`,
 		`{"name":"list_artifacts","arguments":{}}`,
-		`{"name":"get_usage","arguments":{}}`,
+		`{"name":"list_artifacts","arguments":{"run_id":"` + runID + `"}}`,
 	} {
 		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":`+tool+`}`, created.APIKey.Token)
 		if toolResult(out)["isError"] == true {
 			t.Fatalf("mcp read tool %s failed: %v", tool, out)
+		}
+	}
+	for _, tool := range []string{
+		`{"name":"get_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+		`{"name":"get_usage","arguments":{}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":`+tool+`}`, created.APIKey.Token)
+		if msg := toolErrorText(out); !strings.Contains(msg, "usage data") {
+			t.Fatalf("mcp usage tool via api key = %q", msg)
+		}
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":`+tool+`}`, "")
+		if toolResult(out)["isError"] == true {
+			t.Fatalf("mcp usage tool via session failed: %v", out)
 		}
 	}
 	// Operate tools work for API keys, matching the REST surface.
@@ -428,13 +440,25 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	for _, call := range []string{
 		`{"name":"pause_schedule","arguments":{"schedule_id":"` + scheduleID + `"}}`,
 		`{"name":"resume_schedule","arguments":{"schedule_id":"` + scheduleID + `"}}`,
-		`{"name":"pause_queue","arguments":{"queue_id":"` + queueA + `"}}`,
-		`{"name":"resume_queue","arguments":{"queue_id":"` + queueA + `"}}`,
 		`{"name":"cancel_batch","arguments":{"batch_id":"` + batchID + `"}}`,
 	} {
 		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
 		if toolResult(out)["isError"] == true {
 			t.Fatalf("mcp operate tool %s failed: %v", call, out)
+		}
+	}
+	// Queue pause/resume is operator-only, matching REST.
+	for _, call := range []string{
+		`{"name":"pause_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+		`{"name":"resume_queue","arguments":{"queue_id":"` + queueA + `"}}`,
+	} {
+		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
+		if msg := toolErrorText(out); !strings.Contains(msg, "operators and admins") {
+			t.Fatalf("mcp queue tool via api key = %q", msg)
+		}
+		_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":`+call+`}`, "")
+		if toolResult(out)["isError"] == true {
+			t.Fatalf("mcp queue tool via operator failed: %v", out)
 		}
 	}
 	// Operator-only tools: API keys and developer sessions are denied at the tool level.
@@ -451,6 +475,30 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":`+call+`}`, "")
 		if msg := toolErrorText(out); !strings.Contains(msg, "operators and admins") {
 			t.Fatalf("mcp operator tool via developer session = %q", msg)
+		}
+	}
+	// Cross-org UUIDs are rejected for every org-scoped tool.
+	for _, call := range []string{
+		`{"name":"get_queue","arguments":{"queue_id":"` + queueB + `"}}`,
+		`{"name":"get_batch","arguments":{"batch_id":"` + batchB + `"}}`,
+		`{"name":"replay_run","arguments":{"run_id":"` + jobB + `","reason":"cross org attempt"}}`,
+		`{"name":"create_share_link","arguments":{"run_id":"` + jobB + `"}}`,
+	} {
+		_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":`+call+`}`, "")
+		if msg := toolErrorText(out); !strings.Contains(msg, "not found") {
+			t.Fatalf("mcp cross-org tool %s = %q", call, msg)
+		}
+	}
+	_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"list_share_links","arguments":{"run_id":"`+jobB+`"}}}`, "")
+	sc, _ = toolResult(out)["structuredContent"].(map[string]any)
+	if links, _ := sc["shareLinks"].([]any); toolResult(out)["isError"] == true || len(links) != 0 {
+		t.Fatalf("mcp cross-org list_share_links leaked or failed: %v", out)
+	}
+	// Share link expiry is validated strictly, not silently rewritten.
+	for _, bad := range []string{`"expires_in_hours":-5`, `"expires_in_hours":"abc"`, `"expires_in_hours":1.5`} {
+		_, out = mcpCall(operatorSrv, `{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"create_share_link","arguments":{"run_id":"`+runID+`",`+bad+`}}}`, "")
+		if msg := toolErrorText(out); !strings.Contains(msg, "between 1 and 720") {
+			t.Fatalf("mcp share link expiry %s = %q", bad, msg)
 		}
 	}
 	// Operator sessions can use them; replay of a non-replayable run is a clean tool error.

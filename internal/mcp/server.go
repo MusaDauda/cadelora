@@ -74,8 +74,15 @@ func operatePerm(c Caller) error {
 }
 
 func operatorPerm(c Caller) error {
-	if !c.isOperator() {
+	if c.isAPIKey() || !c.isOperator() {
 		return errors.New("only operators and admins can use this tool")
+	}
+	return nil
+}
+
+func sessionPerm(c Caller) error {
+	if c.isAPIKey() {
+		return errors.New("API keys cannot read usage data")
 	}
 	return nil
 }
@@ -96,7 +103,7 @@ func (s *Server) register() {
 		return schema
 	}
 	uuidProp := func(desc string) map[string]any {
-		return map[string]any{"type": "string", "description": desc}
+		return map[string]any{"type": "string", "format": "uuid", "description": desc}
 	}
 
 	s.add(Tool{Name: "list_runs", Description: "List recent runs in the workspace, newest first.",
@@ -113,7 +120,7 @@ func (s *Server) register() {
 	s.add(Tool{Name: "get_queue", Description: "Get one queue's job counts, paused state, and usage limits.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), run: s.getQueue})
+		}, "queue_id"), perm: sessionPerm, run: s.getQueue})
 	s.add(Tool{Name: "list_workers", Description: "List workers with online state and attempt history.",
 		InputSchema: obj(map[string]any{}), run: s.listWorkers})
 	s.add(Tool{Name: "list_actions", Description: "List external actions that need a check or were resolved.",
@@ -133,7 +140,7 @@ func (s *Server) register() {
 			"run_id": uuidProp("Optional run UUID filter"),
 		}), run: s.listArtifacts})
 	s.add(Tool{Name: "get_usage", Description: "Get the workspace's plan, included allowance, used seconds, spend cap, and concurrency limit.",
-		InputSchema: obj(map[string]any{}), run: s.getUsage})
+		InputSchema: obj(map[string]any{}), perm: sessionPerm, run: s.getUsage})
 
 	s.add(Tool{Name: "run_task", Description: "Admit a new run into a queue.",
 		InputSchema: obj(map[string]any{
@@ -161,13 +168,13 @@ func (s *Server) register() {
 	s.add(Tool{Name: "pause_queue", Description: "Stop a queue from leasing new work. In-flight runs continue.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "queue_id"), perm: operatorPerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setQueuePaused(ctx, c, args, true)
 		}})
 	s.add(Tool{Name: "resume_queue", Description: "Let a paused queue lease new work again.",
 		InputSchema: obj(map[string]any{
 			"queue_id": uuidProp("Queue UUID"),
-		}, "queue_id"), perm: operatePerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
+		}, "queue_id"), perm: operatorPerm, run: func(ctx context.Context, c Caller, args map[string]any) (any, error) {
 			return s.setQueuePaused(ctx, c, args, false)
 		}})
 	s.add(Tool{Name: "pause_schedule", Description: "Disable a recurring schedule.",
@@ -402,20 +409,14 @@ func (s *Server) getQueue(ctx context.Context, c Caller, args map[string]any) (a
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, errors.New("queue_id must be a UUID")
 	}
-	queues, err := s.store.ListQueues(ctx, c.OrgID)
+	state, err := s.store.QueueState(ctx, c.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("queue not found")
+	}
 	if err != nil {
 		return nil, errors.New("could not load queue")
 	}
-	for _, q := range queues {
-		if q.ID == id {
-			state, err := s.store.QueueState(ctx, id)
-			if err != nil {
-				return nil, errors.New("could not load queue")
-			}
-			return map[string]any{"queue": state}, nil
-		}
-	}
-	return nil, errors.New("queue not found")
+	return map[string]any{"queue": state}, nil
 }
 
 func (s *Server) listWorkers(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -465,11 +466,11 @@ func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (a
 		return nil, errors.New("batch_id must be a UUID")
 	}
 	batch, err := s.store.GetBatch(ctx, c.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) || batch == nil {
+		return nil, errors.New("batch not found")
+	}
 	if err != nil {
 		return nil, errors.New("could not load batch")
-	}
-	if batch == nil {
-		return nil, errors.New("batch not found")
 	}
 	return map[string]any{"batch": batch}, nil
 }
@@ -481,18 +482,16 @@ func (s *Server) listArtifacts(ctx context.Context, c Caller, args map[string]an
 			return nil, errors.New("run_id must be a UUID")
 		}
 	}
+	if runID != "" {
+		artifacts, err := s.store.ListArtifactsForJob(ctx, c.OrgID, runID, 200)
+		if err != nil {
+			return nil, errors.New("could not list artifacts")
+		}
+		return map[string]any{"artifacts": artifacts}, nil
+	}
 	artifacts, err := s.store.ListArtifacts(ctx, c.OrgID, 200)
 	if err != nil {
 		return nil, errors.New("could not list artifacts")
-	}
-	if runID != "" {
-		filtered := artifacts[:0]
-		for _, a := range artifacts {
-			if a.JobID == runID {
-				filtered = append(filtered, a)
-			}
-		}
-		artifacts = filtered
 	}
 	return map[string]any{"artifacts": artifacts}, nil
 }
@@ -562,6 +561,10 @@ func (s *Server) createBatch(ctx context.Context, c Caller, args map[string]any)
 	}
 	payloads := make([][]byte, len(rawPayloads))
 	for i, item := range rawPayloads {
+		if item == nil {
+			payloads[i] = []byte("{}")
+			continue
+		}
 		obj, ok := item.(map[string]any)
 		if !ok {
 			return nil, errors.New("each payload must be an object")
@@ -719,12 +722,12 @@ func (s *Server) createShareLink(ctx context.Context, c Caller, args map[string]
 	if _, err := uuid.Parse(runID); err != nil {
 		return nil, errors.New("run_id must be a UUID")
 	}
-	hours := intArg(args, "expires_in_hours", 24)
-	if hours <= 0 {
-		hours = 24
+	hours, ok := intArgStrict(args, "expires_in_hours")
+	if !ok {
+		return nil, errors.New("expires_in_hours must be an integer between 1 and 720")
 	}
-	if hours < 1 || hours > 720 {
-		return nil, errors.New("expires_in_hours must be between 1 and 720")
+	if hours == 0 {
+		hours = 24
 	}
 	link, err := s.store.CreateShareLink(ctx, c.OrgID, runID, c.ActorID, time.Now().UTC().Add(time.Duration(hours)*time.Hour))
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -796,6 +799,18 @@ func objectArg(args map[string]any, key string) ([]byte, error) {
 		return nil, fmt.Errorf("%s must be an object", key)
 	}
 	return b, nil
+}
+
+func intArgStrict(args map[string]any, key string) (int, bool) {
+	v, ok := args[key]
+	if !ok {
+		return 0, true
+	}
+	f, ok := v.(float64)
+	if !ok || f != float64(int(f)) || f < 1 || f > 720 {
+		return 0, false
+	}
+	return int(f), true
 }
 
 func intArg(args map[string]any, key string, fallback int) int {

@@ -115,20 +115,19 @@ func (s *Store) ListLogs(ctx context.Context, jobID string, limit int) ([]LogLin
 	return out, rows.Err()
 }
 
-func (s *Store) QueueState(ctx context.Context, queueID string) (*QueueState, error) {
+func (s *Store) QueueState(ctx context.Context, orgID, queueID string) (*QueueState, error) {
 	var q QueueState
-	var orgID string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT q.queue_id::text, q.org_id::text, q.name, q.paused,
+		SELECT q.queue_id::text, q.name, q.paused,
 		       count(*) FILTER (WHERE j.status = 'ready'),
 		       count(*) FILTER (WHERE j.status = 'leased'),
 		       count(*) FILTER (WHERE j.status = 'retry_wait'),
 		       count(*) FILTER (WHERE j.status = 'failed')
 		FROM cadelora.queues q
 		LEFT JOIN cadelora.jobs j ON j.queue_id = q.queue_id
-		WHERE q.queue_id = $1::uuid
-		GROUP BY q.queue_id, q.org_id, q.name, q.paused`, queueID,
-	).Scan(&q.ID, &orgID, &q.Name, &q.Paused, &q.Ready, &q.Leased, &q.RetryWait, &q.Failed)
+		WHERE q.queue_id = $1::uuid AND q.org_id = $2::uuid
+		GROUP BY q.queue_id, q.name, q.paused`, queueID, orgID,
+	).Scan(&q.ID, &q.Name, &q.Paused, &q.Ready, &q.Leased, &q.RetryWait, &q.Failed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

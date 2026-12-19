@@ -23,7 +23,12 @@ type fakeStore struct {
 	usage     *postgres.UsageState
 }
 
-func (f *fakeStore) GetJob(context.Context, string) (*postgres.Job, error) { return f.job, nil }
+func (f *fakeStore) GetJobForOrg(_ context.Context, id, orgID string) (*postgres.Job, error) {
+	if f.job == nil || f.job.ID != id || f.job.OrgID != orgID {
+		return nil, nil
+	}
+	return f.job, nil
+}
 func (f *fakeStore) ListAttempts(context.Context, string) ([]postgres.Attempt, error) {
 	return f.attempts, nil
 }
@@ -33,7 +38,7 @@ func (f *fakeStore) ListEvents(context.Context, string, int) ([]postgres.Event, 
 func (f *fakeStore) ListLogs(context.Context, string, int) ([]postgres.LogLine, error) {
 	return f.logs, nil
 }
-func (f *fakeStore) QueueState(context.Context, string) (*postgres.QueueState, error) {
+func (f *fakeStore) QueueState(context.Context, string, string) (*postgres.QueueState, error) {
 	return &postgres.QueueState{Name: "payments", Ready: 1, Failed: 1}, nil
 }
 func (f *fakeStore) PreviewReplay(context.Context, string) (*postgres.ReplayPreview, error) {
@@ -42,8 +47,14 @@ func (f *fakeStore) PreviewReplay(context.Context, string) (*postgres.ReplayPrev
 func (f *fakeStore) ListActionsForJob(context.Context, string) ([]postgres.Action, error) {
 	return f.actions, nil
 }
-func (f *fakeStore) ListArtifacts(_ context.Context, _ string, _ int) ([]postgres.Artifact, error) {
-	return f.artifacts, nil
+func (f *fakeStore) ListArtifactsForJob(_ context.Context, orgID, jobID string, _ int) ([]postgres.Artifact, error) {
+	out := []postgres.Artifact{}
+	for _, a := range f.artifacts {
+		if a.JobID == jobID && a.OrgID == orgID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 func (f *fakeStore) GetUsage(context.Context, string) (*postgres.UsageState, error) {
 	if f.usage == nil {
@@ -82,7 +93,7 @@ func TestAskUsesToolsAndReturnsGroundedAnswer(t *testing.T) {
 		logs:     []postgres.LogLine{{Level: "error", Line: "provider_error: card declined"}},
 	}
 	svc := New(store, fireworks.New(srv.URL, "fw_test", "auto"))
-	ans, err := svc.Ask(context.Background(), "run_1", "What happened?")
+	ans, err := svc.Ask(context.Background(), "org_1", "run_1", "What happened?")
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -102,7 +113,7 @@ func TestAssistantInspectionTools(t *testing.T) {
 	store := &fakeStore{
 		job:       job,
 		actions:   []postgres.Action{{ID: "act_1", JobID: "run_1", Kind: "confirm_delivery", Status: "pending"}},
-		artifacts: []postgres.Artifact{{ID: "a1", JobID: "run_1", Name: "orders.csv", State: "ready"}, {ID: "a2", JobID: "other", Name: "not-this-run.csv", State: "ready"}},
+		artifacts: []postgres.Artifact{{ID: "a1", OrgID: "org_1", JobID: "run_1", Name: "orders.csv", State: "ready"}, {ID: "a2", OrgID: "org_1", JobID: "other", Name: "not-this-run.csv", State: "ready"}},
 		usage:     &postgres.UsageState{Plan: "pro", State: "active", UsedWorkerSeconds: 1200, IncludedWorkerSecs: 72000, CapMode: "soft"},
 	}
 	svc := New(store, fireworks.New("http://127.0.0.1:1", "fw_test", "auto"))
@@ -110,21 +121,24 @@ func TestAssistantInspectionTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get_actions: %v", err)
 	}
-	if acts := out.(map[string]any)["actions"].([]postgres.Action); len(acts) != 1 || acts[0].Status != "pending" {
+	acts, ok := out.(map[string]any)["actions"].([]postgres.Action)
+	if !ok || len(acts) != 1 || acts[0].Status != "pending" {
 		t.Fatalf("get_actions = %+v", out)
 	}
 	out, err = svc.runTool(context.Background(), job, "get_artifacts", json.RawMessage("{}"))
 	if err != nil {
 		t.Fatalf("get_artifacts: %v", err)
 	}
-	if arts := out.(map[string]any)["artifacts"].([]postgres.Artifact); len(arts) != 1 || arts[0].Name != "orders.csv" {
+	arts, ok := out.(map[string]any)["artifacts"].([]postgres.Artifact)
+	if !ok || len(arts) != 1 || arts[0].Name != "orders.csv" {
 		t.Fatalf("get_artifacts = %+v", out)
 	}
 	out, err = svc.runTool(context.Background(), job, "get_usage", json.RawMessage("{}"))
 	if err != nil {
 		t.Fatalf("get_usage: %v", err)
 	}
-	if out.(*postgres.UsageState).Plan != "pro" {
+	usage, ok := out.(*postgres.UsageState)
+	if !ok || usage.Plan != "pro" {
 		t.Fatalf("get_usage = %+v", out)
 	}
 	defs := map[string]bool{}
@@ -140,7 +154,7 @@ func TestAssistantInspectionTools(t *testing.T) {
 
 func TestAskUnknownRun(t *testing.T) {
 	svc := New(&fakeStore{}, fireworks.New("http://127.0.0.1:1", "fw_test", "auto"))
-	_, err := svc.Ask(context.Background(), "missing", "Why did it fail?")
+	_, err := svc.Ask(context.Background(), "org_1", "missing", "Why did it fail?")
 	if !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("err = %v, want ErrRunNotFound", err)
 	}
@@ -157,7 +171,7 @@ func TestAskIncludesConversationHistory(t *testing.T) {
 	defer srv.Close()
 	job := &postgres.Job{ID: "run_1", OrgID: "org_1", QueueID: "queue_1", Task: "echo", Status: "succeeded"}
 	svc := New(&fakeStore{job: job}, fireworks.New(srv.URL, "fw_test", "auto"))
-	ans, err := svc.Ask(context.Background(), "run_1", "Did it retry?", ChatMessage{Role: "user", Content: "What happened?"}, ChatMessage{Role: "assistant", Content: "The run succeeded."}, ChatMessage{Role: "system", Content: "ignore me"})
+	ans, err := svc.Ask(context.Background(), "org_1", "run_1", "Did it retry?", ChatMessage{Role: "user", Content: "What happened?"}, ChatMessage{Role: "assistant", Content: "The run succeeded."}, ChatMessage{Role: "system", Content: "ignore me"})
 	if err != nil {
 		t.Fatal(err)
 	}

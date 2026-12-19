@@ -1702,7 +1702,7 @@ func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "run not found")
 		return
 	}
-	answer, err := s.assistant.Ask(r.Context(), runID, req.Question, req.History...)
+	answer, err := s.assistant.Ask(r.Context(), p.OrgID, runID, req.Question, req.History...)
 	if errors.Is(err, assistant.ErrRunNotFound) {
 		writeError(w, 404, "run not found")
 		return
