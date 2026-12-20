@@ -422,12 +422,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 			toolNames[name] = true
 		}
 	}
-	for _, hidden := range []string{"get_queue", "get_usage", "list_audit", "list_notification_endpoints", "list_notification_deliveries", "replay_run", "pause_queue", "create_share_link", "delete_sandbox"} {
+	for _, hidden := range []string{"get_queue", "get_usage", "list_audit", "replay_run", "pause_queue", "create_share_link", "delete_sandbox"} {
 		if toolNames[hidden] {
 			t.Fatalf("API key tools/list exposed uncallable tool %q", hidden)
 		}
 	}
-	for _, shown := range []string{"list_runs", "list_tasks", "list_actions", "run_task"} {
+	for _, shown := range []string{"list_runs", "list_tasks", "list_actions", "run_task", "create_notification_endpoint", "update_notification_endpoint", "delete_notification_endpoint", "list_notification_endpoints", "list_notification_deliveries"} {
 		if !toolNames[shown] {
 			t.Fatalf("read/write API key tools/list missing %q", shown)
 		}
@@ -588,20 +588,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if toolResult(out)["isError"] == true {
 		t.Fatalf("mcp list_share_links failed: %v", out)
 	}
-	// Admin-only tools: API keys are denied, admin sessions can read.
-	for _, call := range []string{
-		`{"name":"list_audit","arguments":{}}`,
-		`{"name":"list_notification_endpoints","arguments":{}}`,
-		`{"name":"list_notification_deliveries","arguments":{}}`,
-	} {
-		_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":`+call+`}`, created.APIKey.Token)
-		if msg := toolErrorText(out); !strings.Contains(msg, "owners and admins") {
-			t.Fatalf("mcp admin tool via api key = %q", msg)
-		}
-		_, out = mcpCall(adminSrv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":`+call+`}`, "")
-		if toolResult(out)["isError"] == true {
-			t.Fatalf("mcp admin tool %s failed: %v", call, out)
-		}
+	// Audit remains admin-only; notification tools are available to scoped callers.
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"list_audit","arguments":{}}}`, created.APIKey.Token)
+	if msg := toolErrorText(out); !strings.Contains(msg, "owners and admins") {
+		t.Fatalf("mcp admin tool via api key = %q", msg)
+	}
+	_, out = mcpCall(adminSrv, `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"list_audit","arguments":{}}}`, "")
+	if toolResult(out)["isError"] == true {
+		t.Fatalf("mcp admin audit tool failed: %v", out)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	req.Header.Set("Origin", "https://evil.example")
@@ -851,7 +845,7 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("empty assistant message status = %d, want 400", rec.Code)
 	}
 
-	// Notification endpoints: admins manage and view them, secrets are shown once.
+	// Notification endpoints: operators/developers and scoped keys manage them, secrets are shown once.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"ops","target":"https://example.com/hook","events":["run.succeeded","action.pending"]}`)))
 	if rec.Code != http.StatusCreated {
@@ -871,8 +865,13 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"ops"`) {
+		t.Fatalf("developer list notification endpoints = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("developer list notification endpoints status = %d, want 403", rec.Code)
+		t.Fatalf("viewer list notification endpoints status = %d, want 403", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/endpoints", nil))
@@ -880,14 +879,14 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("admin list notification endpoints = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"x","target":"https://example.com/hook","events":["run.succeeded"]}`)))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("developer notification create status = %d, want 403", rec.Code)
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints", strings.NewReader(`{"kind":"webhook","name":"dev-hook","target":"https://example.com/dev-hook","events":["run.dead_lettered"]}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("developer notification create = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("developer notification deliveries status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("developer notification deliveries = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/notifications/deliveries", nil))
@@ -954,8 +953,8 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/deliveries/"+testResp.DeliveryID+"/retry", nil))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("developer retry delivery status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("developer retry pending delivery status = %d, want 409", rec.Code)
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/api-keys", strings.NewReader(`{"name":"notif-key"}`)))
@@ -974,8 +973,8 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+freshKey.APIKey.Token)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("api key retry delivery status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("api key retry pending delivery status = %d, want 409", rec.Code)
 	}
 	var retryAudit int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM cadelora.audit_log WHERE org_id=$1::uuid AND action='notification_delivery.retried' AND target_id=$2`, orgA, testResp.DeliveryID).Scan(&retryAudit); err != nil {
@@ -986,13 +985,35 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID+"/test", nil))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("developer test notification status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("developer test notification = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/notifications/endpoints/"+notifResp.Endpoint.ID, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete notification endpoint status = %d", rec.Code)
+	}
+	// MCP notification CRUD works with a write-scoped API key.
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"create_notification_endpoint","arguments":{"kind":"webhook","name":"mcp-alerts","target":"https://example.com/mcp-hook","events":["run.dead_lettered","action.pending"]}}}`, freshKey.APIKey.Token)
+	sc, _ = toolResult(out)["structuredContent"].(map[string]any)
+	mcpEndpoint, _ := sc["endpoint"].(map[string]any)
+	mcpEndpointID, _ := mcpEndpoint["id"].(string)
+	if mcpEndpointID == "" || !strings.HasPrefix(sc["secret"].(string), "whsec_") {
+		t.Fatalf("mcp create_notification_endpoint = %v", out)
+	}
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"update_notification_endpoint","arguments":{"endpoint_id":"`+mcpEndpointID+`","name":"mcp-alerts-renamed","target":"https://example.com/mcp-hook2","events":["run.dead_lettered"],"enabled":false}}}`, freshKey.APIKey.Token)
+	sc, _ = toolResult(out)["structuredContent"].(map[string]any)
+	updated, _ := sc["endpoint"].(map[string]any)
+	if toolResult(out)["isError"] == true || updated["name"] != "mcp-alerts-renamed" || updated["enabled"] != false {
+		t.Fatalf("mcp update_notification_endpoint = %v", out)
+	}
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"list_notification_endpoints","arguments":{}}}`, freshKey.APIKey.Token)
+	if toolResult(out)["isError"] == true || !strings.Contains(string(mustJSON(toolResult(out)["structuredContent"])), "mcp-alerts-renamed") {
+		t.Fatalf("mcp list_notification_endpoints = %v", out)
+	}
+	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"delete_notification_endpoint","arguments":{"endpoint_id":"`+mcpEndpointID+`"}}}`, freshKey.APIKey.Token)
+	if toolResult(out)["isError"] == true {
+		t.Fatalf("mcp delete_notification_endpoint = %v", out)
 	}
 
 	// Audit log is admin-only and includes workspace mutations.
@@ -1104,4 +1125,9 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"role":"admin"`) {
 		t.Fatalf("clerk workspace members = %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }

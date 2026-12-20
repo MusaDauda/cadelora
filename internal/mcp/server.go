@@ -10,6 +10,7 @@ import (
 
 	"encoding/base64"
 	"github.com/MusaDauda/cadelora/internal/billing"
+	"github.com/MusaDauda/cadelora/internal/notify"
 	"github.com/MusaDauda/cadelora/internal/rbac"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
@@ -84,10 +85,16 @@ func (t Tool) visibleTo(c Caller) bool {
 }
 
 type Server struct {
-	store     *postgres.Store
-	sandboxes *sandbox.Service
-	tools     []Tool
-	byKey     map[string]Tool
+	store         *postgres.Store
+	sandboxes     *sandbox.Service
+	encryptionKey []byte
+	tools         []Tool
+	byKey         map[string]Tool
+}
+
+// SetEncryptionKey enables encrypted webhook signing secrets for notification tools.
+func (s *Server) SetEncryptionKey(key []byte) {
+	s.encryptionKey = append([]byte(nil), key...)
 }
 
 func New(store *postgres.Store) *Server {
@@ -422,20 +429,40 @@ func (s *Server) register() {
 			"actor":  map[string]any{"type": "string"},
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
 		}), perm: adminPerm, scope: ScopeAdmin, run: s.listAudit})
+	notificationEvents := []string{"run.succeeded", "run.dead_lettered", "action.pending"}
 	s.add(Tool{Name: "list_notification_endpoints", Description: "List configured webhook and email notification endpoints.",
-		InputSchema: obj(map[string]any{}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationEndpoints})
+		InputSchema: obj(map[string]any{}), scope: ScopeRead, run: s.listNotificationEndpoints})
+	s.add(Tool{Name: "create_notification_endpoint", Description: "Create a webhook or email notification endpoint. Subscribe to run.dead_lettered for failed runs and action.pending for runs held for review. Webhook signing secrets are returned once.",
+		InputSchema: obj(map[string]any{
+			"kind":   map[string]any{"type": "string", "enum": []string{"webhook", "email"}},
+			"name":   map[string]any{"type": "string", "description": "Endpoint name"},
+			"target": map[string]any{"type": "string", "description": "HTTPS webhook URL or email address"},
+			"events": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": notificationEvents}},
+		}, "kind", "name", "target", "events"), perm: operatePerm, scope: ScopeWrite, run: s.createNotificationEndpoint})
+	s.add(Tool{Name: "update_notification_endpoint", Description: "Update a notification endpoint's name, target, subscribed events and enabled state.",
+		InputSchema: obj(map[string]any{
+			"endpoint_id": uuidProp("Notification endpoint UUID"),
+			"name":        map[string]any{"type": "string"},
+			"target":      map[string]any{"type": "string"},
+			"events":      map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": notificationEvents}},
+			"enabled":     map[string]any{"type": "boolean"},
+		}, "endpoint_id", "name", "target", "events", "enabled"), perm: operatePerm, scope: ScopeWrite, run: s.updateNotificationEndpoint})
+	s.add(Tool{Name: "delete_notification_endpoint", Description: "Delete a notification endpoint and stop sending its alerts.",
+		InputSchema: obj(map[string]any{
+			"endpoint_id": uuidProp("Notification endpoint UUID"),
+		}, "endpoint_id"), perm: operatePerm, scope: ScopeWrite, run: s.deleteNotificationEndpoint})
 	s.add(Tool{Name: "test_notification_endpoint", Description: "Queue a test notification to a webhook or email endpoint.",
 		InputSchema: obj(map[string]any{
 			"endpoint_id": uuidProp("Notification endpoint UUID"),
-		}, "endpoint_id"), perm: adminPerm, scope: ScopeAdmin, run: s.testNotificationEndpoint})
+		}, "endpoint_id"), perm: operatePerm, scope: ScopeWrite, run: s.testNotificationEndpoint})
 	s.add(Tool{Name: "retry_notification_delivery", Description: "Queue a failed or dead notification delivery for retry.",
 		InputSchema: obj(map[string]any{
 			"delivery_id": uuidProp("Notification delivery UUID"),
-		}, "delivery_id"), perm: adminPerm, scope: ScopeAdmin, run: s.retryNotificationDelivery})
+		}, "delivery_id"), perm: operatePerm, scope: ScopeWrite, run: s.retryNotificationDelivery})
 	s.add(Tool{Name: "list_notification_deliveries", Description: "Read recent notification delivery attempts and their outcome.",
 		InputSchema: obj(map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-		}), perm: adminPerm, scope: ScopeAdmin, run: s.listNotificationDeliveries})
+		}), scope: ScopeRead, run: s.listNotificationDeliveries})
 }
 
 type ToolSpec struct {
@@ -1158,6 +1185,121 @@ func (s *Server) listNotificationEndpoints(ctx context.Context, c Caller, _ map[
 		return nil, errors.New("could not list notification endpoints")
 	}
 	return map[string]any{"endpoints": nonNil(endpoints)}, nil
+}
+
+func (s *Server) createNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	kind, _ := args["kind"].(string)
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	name, _ := args["name"].(string)
+	target, _ := args["target"].(string)
+	events, ok := stringListArg(args, "events")
+	if !ok {
+		return nil, errors.New("events must be an array of notification event names")
+	}
+	validTarget, targetErr := notify.ValidateTarget(kind, target)
+	if targetErr != "" {
+		return nil, errors.New(targetErr)
+	}
+	var secret string
+	var cipher []byte
+	if kind == "webhook" {
+		if len(s.encryptionKey) == 0 {
+			return nil, errors.New("set CADELORA_ENCRYPTION_KEY before adding webhook endpoints")
+		}
+		plain, err := notify.GenerateSecret()
+		if err != nil {
+			return nil, errors.New("could not create webhook secret")
+		}
+		cipher, err = notify.EncryptSecret(s.encryptionKey, []byte(plain))
+		if err != nil {
+			return nil, errors.New("could not encrypt webhook secret")
+		}
+		secret = plain
+	}
+	ep, err := s.store.CreateNotificationEndpoint(ctx, c.OrgID, kind, name, validTarget, events, cipher, c.ActorID)
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("name, target and at least one valid event are required (run.succeeded, run.dead_lettered, action.pending)")
+	}
+	if err != nil {
+		return nil, errors.New("could not create notification endpoint")
+	}
+	resp := map[string]any{"endpoint": ep}
+	if secret != "" {
+		resp["secret"] = secret
+	}
+	return resp, nil
+}
+
+func (s *Server) updateNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["endpoint_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("endpoint_id must be a UUID")
+	}
+	name, _ := args["name"].(string)
+	target, _ := args["target"].(string)
+	events, ok := stringListArg(args, "events")
+	if !ok {
+		return nil, errors.New("events must be an array of notification event names")
+	}
+	enabled, ok := args["enabled"].(bool)
+	if !ok {
+		return nil, errors.New("enabled must be true or false")
+	}
+	existing, err := s.store.GetNotificationEndpoint(ctx, c.OrgID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("notification endpoint not found")
+	}
+	if err != nil {
+		return nil, errors.New("could not load notification endpoint")
+	}
+	validTarget, targetErr := notify.ValidateTarget(existing.Kind, target)
+	if targetErr != "" {
+		return nil, errors.New(targetErr)
+	}
+	ep, err := s.store.UpdateNotificationEndpoint(ctx, c.OrgID, id, name, validTarget, events, enabled, c.ActorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("notification endpoint not found")
+	}
+	if errors.Is(err, postgres.ErrInvalidState) {
+		return nil, errors.New("name, target and at least one valid event are required (run.succeeded, run.dead_lettered, action.pending)")
+	}
+	if err != nil {
+		return nil, errors.New("could not update notification endpoint")
+	}
+	return map[string]any{"endpoint": ep}, nil
+}
+
+func (s *Server) deleteNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {
+	id, _ := args["endpoint_id"].(string)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, errors.New("endpoint_id must be a UUID")
+	}
+	if err := s.store.DeleteNotificationEndpoint(ctx, c.OrgID, id, c.ActorID); errors.Is(err, postgres.ErrNotFound) {
+		return nil, errors.New("notification endpoint not found")
+	} else if err != nil {
+		return nil, errors.New("could not delete notification endpoint")
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func stringListArg(args map[string]any, key string) ([]string, bool) {
+	raw, ok := args[key]
+	if !ok {
+		return nil, false
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		value, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, value)
+	}
+	return out, true
 }
 
 func (s *Server) testNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {

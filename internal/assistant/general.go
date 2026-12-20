@@ -38,7 +38,7 @@ type GeneralAnswer struct {
 var destructiveTools = map[string]bool{
 	"cancel_run": true, "replay_run": true, "resolve_action": true,
 	"delete_queue": true, "delete_schedule": true, "delete_task": true,
-	"delete_sandbox": true, "delete_sandbox_file": true,
+	"delete_sandbox": true, "delete_sandbox_file": true, "delete_notification_endpoint": true,
 	"cancel_batch": true, "stop_worker": true, "drain_worker": true,
 }
 
@@ -91,16 +91,16 @@ var generalToolAllow = map[string]bool{
 	"get_usage": true, "list_artifacts": true,
 	"list_sandboxes": true, "get_sandbox": true, "create_sandbox": true, "pause_sandbox": true, "resume_sandbox": true, "stop_sandbox": true, "delete_sandbox": true, "run_in_sandbox": true,
 	"list_sandbox_files": true, "upload_sandbox_file": true, "download_sandbox_file": true, "delete_sandbox_file": true, "list_sandbox_ports": true, "expose_sandbox_port": true, "unexpose_sandbox_port": true,
-	"list_notification_endpoints": true, "test_notification_endpoint": true, "retry_notification_delivery": true, "list_notification_deliveries": true,
+	"list_notification_endpoints": true, "create_notification_endpoint": true, "update_notification_endpoint": true, "delete_notification_endpoint": true, "test_notification_endpoint": true, "retry_notification_delivery": true, "list_notification_deliveries": true,
 	"create_task": true, "delete_task": true,
 }
 
 const generalSystemPrompt = `You are Cadelora Assistant, the general assistant inside the Cadelora dashboard.
-You can inspect the workspace and take actions with tools: run tasks, create schedules and batches, manage queues and workers, inspect runs and actions, manage sandboxes, check usage, and handle notifications.
+You can inspect the workspace and take actions with tools: run tasks, create schedules and batches, manage queues and workers, inspect runs and actions, manage sandboxes, check usage, and create, update, test and delete notification endpoints for failures and pending actions.
 
 Use tools to look up real IDs before acting. Never invent an ID. If the user asks for something that needs a choice, pick the sensible default and say what you chose.
 For creating or running work (runs, schedules, batches, queues, sandboxes, commands inside sandboxes), do it directly.
-For destructive or hard-to-undo actions (cancel a run or batch, replay a run, resolve an action, delete a queue/task/sandbox/file, stop or drain a worker), the server will return a confirmation-required result. Ask the user to confirm in the chat and do not say the action is done until a later tool result confirms it.
+For destructive or hard-to-undo actions (cancel a run or batch, replay a run, resolve an action, delete a queue/task/sandbox/file/notification endpoint, stop or drain a worker), the server will return a confirmation-required result. Ask the user to confirm in the chat and do not say the action is done until a later tool result confirms it.
 After acting, report what you did and the key result in plain English. Keep answers scannable: short paragraphs, bullets, and Markdown tables when listing several runs, queues, files or other items. Use inline code for task names, IDs and commands, and fenced code blocks for JSON or commands when helpful. Use Markdown images only when you have a real public image URL.
 Do not mention tool names, function calls, JSON, database columns, or internal field names. Do not dump raw IDs unless they are needed to tell two things apart.
 If a tool fails, explain the failure plainly and suggest the next step. Never claim something happened unless a tool confirmed it.`

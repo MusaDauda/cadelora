@@ -14,7 +14,7 @@ const eventOptions = [
 
 export function NotificationsPage() {
   const { getToken } = useAuth()
-  const { isAdmin } = useRole()
+  const { canOperate } = useRole()
   const confirm = useConfirm()
   const toast = useToast()
   const [endpoints, setEndpoints] = useState<NotificationEndpoint[]>([])
@@ -43,7 +43,7 @@ export function NotificationsPage() {
   const [retryingId, setRetryingId] = useState('')
 
   async function load() {
-    if (!isAdmin) {
+    if (!canOperate) {
       setLoading(false)
       setLoaded(true)
       return
@@ -66,7 +66,7 @@ export function NotificationsPage() {
     }
   }
 
-  useEffect(() => { void load() }, [isAdmin])
+  useEffect(() => { void load() }, [canOperate])
 
   function toggleEvent(id: string) {
     setEvents((current) => current.includes(id) ? current.filter((e) => e !== id) : [...current, id])
@@ -208,10 +208,10 @@ export function NotificationsPage() {
     <>
       <PageHeader title="Notifications">
         <button type="button" className="icon-btn" aria-label="Refresh notifications" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
-        {isAdmin && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New endpoint</button>}
+        {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New endpoint</button>}
       </PageHeader>
       {error && <ErrorCallout message={error} onRetry={() => void load()} />}
-      {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view notification settings" /></div>}
+      {!canOperate && <div className="card"><EmptyState icon="lock" title="Only workspace members who can operate runs can manage notifications" /></div>}
       {secret && (
         <div className="callout success">
           <b>Copy your webhook signing secret now.</b> It is shown only once.
@@ -221,7 +221,7 @@ export function NotificationsPage() {
           </div>
         </div>
       )}
-      {isAdmin && <>
+      {canOperate && <>
       <div className="card">
         {loading && !loaded ? <TableSkeleton rows={5} cols={4} />
           : endpoints.length === 0 ? (error ? null : (
@@ -244,9 +244,9 @@ export function NotificationsPage() {
                       <td data-label="Target" className="mono">{ep.target}</td>
                       <td data-label="Events">{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
                       <td><div className="cell-actions">
-                        {isAdmin && <button type="button" className="btn sm" disabled={testingId === ep.id} onClick={() => void sendTest(ep)}>{testingId === ep.id ? 'Sending…' : 'Send test'}</button>}
-                        {isAdmin && <button type="button" className="btn sm" onClick={() => openEdit(ep)}>Edit</button>}
-                        {isAdmin && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}
+                        {canOperate && <button type="button" className="btn sm" disabled={testingId === ep.id} onClick={() => void sendTest(ep)}>{testingId === ep.id ? 'Sending…' : 'Send test'}</button>}
+                        {canOperate && <button type="button" className="btn sm" onClick={() => openEdit(ep)}>Edit</button>}
+                        {canOperate && <button type="button" className="btn sm danger" disabled={busy === ep.id} onClick={() => void remove(ep)}>{busy === ep.id ? 'Deleting…' : 'Delete'}</button>}
                       </div></td>
                     </tr>
                   ))}
@@ -274,7 +274,7 @@ export function NotificationsPage() {
                     <td data-label="Last error" className="muted">{d.lastError || '—'}</td>
                     <td data-label="Created" title={formatDateTime(d.createdAt)}>{relativeTime(d.createdAt)}</td>
                     <td><div className="cell-actions">
-                      {isAdmin && (d.status === 'failed' || d.status === 'dead') && (
+                      {canOperate && (d.status === 'failed' || d.status === 'dead') && (
                         <button type="button" className="btn sm" aria-label={`Retry delivery to ${d.endpointName}`} disabled={retryingId === d.id} onClick={() => void retryDelivery(d)}>{retryingId === d.id ? 'Retrying…' : 'Retry'}</button>
                       )}
                     </div></td>

@@ -10,8 +10,6 @@ import (
 	"log"
 	"mime"
 	"net/http"
-	"net/mail"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -82,6 +80,7 @@ func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authe
 	}
 	if key, err := notify.ParseKey(cfg.EncryptionKey); err == nil {
 		s.encryptionKey = key
+		s.mcp.SetEncryptionKey(key)
 	}
 	s.routes()
 	return s
@@ -869,8 +868,8 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listNotificationEndpoints(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	list, err := s.store.ListNotificationEndpoints(r.Context(), p.OrgID)
@@ -883,8 +882,8 @@ func (s *Server) listNotificationEndpoints(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	var req struct {
@@ -943,28 +942,13 @@ func (s *Server) createNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 }
 
 func validateNotificationTarget(kind, target string) (string, string) {
-	target = strings.TrimSpace(target)
-	switch kind {
-	case "webhook":
-		u, err := url.Parse(target)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-			return "", "webhook target must be an absolute https URL"
-		}
-	case "email":
-		addr, err := mail.ParseAddress(target)
-		if err != nil || addr.Address != target {
-			return "", "email target must be a valid email address"
-		}
-	default:
-		return "", "kind must be webhook or email"
-	}
-	return target, ""
+	return notify.ValidateTarget(kind, target)
 }
 
 func (s *Server) updateNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	id := r.PathValue("id")
@@ -1013,8 +997,8 @@ func (s *Server) updateNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) testNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	id := r.PathValue("id")
@@ -1036,8 +1020,8 @@ func (s *Server) testNotificationEndpoint(w http.ResponseWriter, r *http.Request
 
 func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	id := r.PathValue("id")
@@ -1057,8 +1041,8 @@ func (s *Server) deleteNotificationEndpoint(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) retryNotificationDelivery(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	id := r.PathValue("id")
@@ -1084,8 +1068,8 @@ func (s *Server) retryNotificationDelivery(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
-	if isAPIKeyPrincipal(p) || !isAdmin(p) {
-		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace owners and admins can manage notifications.")
+	if !canOperate(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Only workspace members who can operate runs can manage notifications.")
 		return
 	}
 	list, err := s.store.ListNotificationDeliveries(r.Context(), p.OrgID, 50)
@@ -2649,6 +2633,7 @@ curl -s ` + origin + `/mcp \
 - Create an hourly schedule for echo on the default queue.
 - Show my failed runs and explain the latest one.
 - Create a sandbox, run node --version inside it, and show me the output.
+- Notify my Slack webhook when a run is dead-lettered or needs a review.
 
 ## REST API and SDK
 
