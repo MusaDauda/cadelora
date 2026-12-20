@@ -23,22 +23,30 @@ function speechCtor(): SpeechCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null
 }
 
-export function useVoiceInput({ value, onChange, onError }: {
+export function useVoiceInput({ value, onChange, onError, autoSubmit = false, onSubmit }: {
   value: string
   onChange: (next: string) => void
   onError?: (message: string) => void
+  autoSubmit?: boolean
+  onSubmit?: (text: string) => void
 }) {
   const [listening, setListening] = useState(false)
   const [supported, setSupported] = useState(false)
   const recRef = useRef<SpeechRecognitionLike | null>(null)
   const baseRef = useRef('')
+  const latestRef = useRef('')
+  const manualStopRef = useRef(false)
   const onChangeRef = useRef(onChange)
   const onErrorRef = useRef(onError)
+  const onSubmitRef = useRef(onSubmit)
   const valueRef = useRef(value)
+  const autoSubmitRef = useRef(autoSubmit)
   const listeningRef = useRef(false)
   onChangeRef.current = onChange
   onErrorRef.current = onError
+  onSubmitRef.current = onSubmit
   valueRef.current = value
+  autoSubmitRef.current = autoSubmit
   listeningRef.current = listening
 
   useEffect(() => {
@@ -50,7 +58,9 @@ export function useVoiceInput({ value, onChange, onError }: {
   }, [])
 
   const stop = useCallback(() => {
+    manualStopRef.current = true
     const rec = recRef.current
+    recRef.current = null
     if (rec) {
       try { rec.stop() } catch { /* ignore */ }
     }
@@ -64,8 +74,11 @@ export function useVoiceInput({ value, onChange, onError }: {
       return
     }
     if (listeningRef.current) return
+    try { recRef.current?.abort() } catch { /* ignore */ }
     const rec = new Ctor()
-    rec.continuous = true
+    manualStopRef.current = false
+    latestRef.current = ''
+    rec.continuous = !autoSubmitRef.current
     rec.interimResults = true
     rec.lang = navigator.language || 'en-US'
     baseRef.current = valueRef.current.trimEnd()
@@ -74,13 +87,15 @@ export function useVoiceInput({ value, onChange, onError }: {
       for (let i = 0; i < event.results.length; i++) {
         transcript += event.results[i]?.[0]?.transcript ?? ''
       }
+      latestRef.current = transcript.trim()
       const base = baseRef.current
       onChangeRef.current(base + (base && transcript ? ' ' : '') + transcript)
     }
     rec.onerror = (event) => {
+      recRef.current = null
       setListening(false)
       const code = event.error || ''
-      if (code === 'aborted') return
+      if (code === 'aborted' || manualStopRef.current) return
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         onErrorRef.current?.('Microphone permission was denied. Allow microphone access and try again.')
       } else if (code === 'no-speech') {
@@ -91,12 +106,21 @@ export function useVoiceInput({ value, onChange, onError }: {
         onErrorRef.current?.('Voice input stopped. Check your microphone and try again.')
       }
     }
-    rec.onend = () => setListening(false)
+    rec.onend = () => {
+      recRef.current = null
+      setListening(false)
+      if (autoSubmitRef.current && !manualStopRef.current) {
+        const text = latestRef.current.trim()
+        latestRef.current = ''
+        if (text) onSubmitRef.current?.(text)
+      }
+    }
     recRef.current = rec
     try {
       rec.start()
       setListening(true)
     } catch {
+      recRef.current = null
       setListening(false)
       onErrorRef.current?.('Could not start voice input. Check your microphone permission.')
     }

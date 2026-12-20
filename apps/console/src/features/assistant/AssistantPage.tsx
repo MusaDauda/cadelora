@@ -31,6 +31,17 @@ function fileDataUrl(file: AssistantFile) {
   return `data:${file.mediaType || 'application/octet-stream'};base64,${file.dataBase64}`
 }
 
+function stripMarkdown(text: string) {
+  return text
+    .replace(/```[\s\S]*?```/g, ' code block omitted. ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_~|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function decodeBase64Text(base64: string) {
   try {
     const binary = atob(base64)
@@ -96,11 +107,66 @@ export function AssistantPage() {
   const [error, setError] = useState('')
   const [pending, setPending] = useState<{ tool: string; arguments: Record<string, unknown>; originalMessage: string } | null>(null)
   const [composerCollapsed, setComposerCollapsed] = useState(false)
+  const [voiceMode, setVoiceMode] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
   const threadRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastScrollRef = useRef(0)
-  const voice = useVoiceInput({ value: message, onChange: setMessage, onError: setError })
+  const voiceModeRef = useRef(false)
+  const voice = useVoiceInput({
+    value: message, onChange: setMessage, onError: setError,
+    autoSubmit: voiceMode,
+    onSubmit: (text) => { void send(text, { fromVoice: true }) },
+  })
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+  }, [])
+
+  function speakAndResume(text: string, resume: boolean) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      if (resume && voiceModeRef.current) voice.start()
+      return
+    }
+    window.speechSynthesis.cancel()
+    const clean = stripMarkdown(text).slice(0, 4000)
+    if (!clean) {
+      if (resume && voiceModeRef.current) voice.start()
+      return
+    }
+    const utterance = new SpeechSynthesisUtterance(clean)
+    utterance.lang = navigator.language || 'en-US'
+    utterance.rate = 1
+    const done = () => {
+      setSpeaking(false)
+      if (resume && voiceModeRef.current) voice.start()
+    }
+    utterance.onend = done
+    utterance.onerror = done
+    setSpeaking(true)
+    window.speechSynthesis.speak(utterance)
+  }
+
+  function startVoiceMode() {
+    if (!voice.supported) {
+      setError('Voice conversation is not supported in this browser. Try Chrome or Edge.')
+      return
+    }
+    setError('')
+    setVoiceMode(true)
+    voiceModeRef.current = true
+    setComposerCollapsed(false)
+    voice.start()
+  }
+
+  function stopVoiceMode() {
+    setVoiceMode(false)
+    voiceModeRef.current = false
+    voice.stop()
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+    setSpeaking(false)
+  }
 
   useEffect(() => {
     if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight
@@ -158,10 +224,10 @@ export function AssistantPage() {
     }
   }
 
-  async function send(text?: string) {
+  async function send(text?: string, opts?: { fromVoice?: boolean }) {
     const typed = (text ?? message).trim()
     if ((!typed && attachments.length === 0) || asking) return
-    voice.stop()
+    if (!opts?.fromVoice) voice.stop()
     setComposerCollapsed(false)
     const content = typed || 'Please review the attached file.'
     const outgoingAttachments = attachments
@@ -183,11 +249,13 @@ export function AssistantPage() {
       })
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
       if (data.pendingConfirmation) setPending({ ...data.pendingConfirmation, originalMessage: content })
+      if (voiceModeRef.current) speakAndResume(data.answer, !data.pendingConfirmation)
     } catch (e) {
       setChat((prev) => prev.slice(0, -1))
       setMessage(typed)
       setAttachments(outgoingAttachments)
       setError(e instanceof Error ? e.message : 'Could not reach the assistant.')
+      if (voiceModeRef.current) stopVoiceMode()
     } finally {
       setAsking(false)
     }
@@ -206,6 +274,7 @@ export function AssistantPage() {
       })
       setPending(null)
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
+      if (voiceModeRef.current) speakAndResume(data.answer, true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not complete the action.')
     } finally {
@@ -214,6 +283,7 @@ export function AssistantPage() {
   }
 
   function newChat() {
+    if (voiceModeRef.current) stopVoiceMode()
     voice.stop()
     setChat([])
     setPending(null)
@@ -230,7 +300,7 @@ export function AssistantPage() {
     const scrollingUp = el.scrollTop < lastScrollRef.current - 6
     const awayFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight > 100
     if (scrollingUp && awayFromBottom && !composerCollapsed) {
-      voice.stop()
+      if (!voiceModeRef.current) voice.stop()
       setComposerCollapsed(true)
     }
     lastScrollRef.current = el.scrollTop
@@ -280,11 +350,11 @@ export function AssistantPage() {
             <button type="button" className="icon-btn assistant-attach-btn" aria-label="Attach files" title="Attach files (max 3, 5 MB each)" disabled={asking || attachments.length >= maxFiles} onClick={() => fileInputRef.current?.click()}>
               <Icon name="paperclip" size={15} />
             </button>
-            <button type="button" className={`icon-btn assistant-mic-btn ${voice.listening ? 'listening' : ''}`} aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={voice.listening} title={voice.supported ? (voice.listening ? 'Stop voice input' : 'Speak instead of typing') : 'Voice input is not supported in this browser'} disabled={asking || !voice.supported} onClick={voice.toggle}>
+            <button type="button" className={`icon-btn assistant-mic-btn ${voice.listening ? 'listening' : ''}`} aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={voice.listening} title={voice.supported ? (voice.listening ? 'Stop voice input' : 'Speak instead of typing') : 'Voice input is not supported in this browser'} disabled={asking || !voice.supported || voiceMode} onClick={voice.toggle}>
               <Icon name={voice.listening ? 'stop' : 'mic'} size={15} />
             </button>
-            {voice.listening ? (
-              <span className="assistant-listening" role="status"><span className="voice-dot" aria-hidden="true" />Listening…</span>
+            {(voice.listening || voiceMode) ? (
+              <span className="assistant-listening" role="status"><span className="voice-dot" aria-hidden="true" />{speaking ? 'Speaking…' : asking ? 'Thinking…' : voice.listening ? 'Listening…' : 'Voice mode'}</span>
             ) : (
               <span className="muted small assistant-hint">Enter to send · Shift+Enter for a new line</span>
             )}
@@ -307,7 +377,12 @@ export function AssistantPage() {
   return (
     <div className="assistant-page">
       <PageHeader title="Assistant">
-        {hasChat && <button type="button" className="btn sm" disabled={asking} onClick={newChat}>New chat</button>}
+        <div className="assistant-head-actions">
+          <button type="button" className={`btn sm ${voiceMode ? 'voice-mode-on' : ''}`} aria-pressed={voiceMode} disabled={!voice.supported || asking} title={voice.supported ? (voiceMode ? 'Stop voice conversation' : 'Talk to the assistant with your voice') : 'Voice conversation is not supported in this browser'} onClick={voiceMode ? stopVoiceMode : startVoiceMode}>
+            <Icon name={voiceMode ? 'stop' : 'mic'} size={14} /> {voiceMode ? 'Stop voice' : 'Voice mode'}
+          </button>
+          {hasChat && <button type="button" className="btn sm" disabled={asking} onClick={newChat}>New chat</button>}
+        </div>
       </PageHeader>
 
       <div className={`assistant-shell ${hasChat ? 'active' : 'welcome'}`}>
@@ -387,7 +462,7 @@ export function AssistantPage() {
                   {error && <div className="callout error" role="alert">{error}</div>}
                   <button type="button" className="assistant-composer-collapsed" onClick={expandComposer} aria-label="Expand message composer">
                     <Icon name={voice.listening ? 'mic' : 'assistant'} size={15} />
-                    <span>{voice.listening ? 'Listening…' : 'Message Cadelora…'}</span>
+                    <span>{speaking ? 'Speaking…' : asking ? 'Thinking…' : voice.listening ? 'Listening…' : voiceMode ? 'Voice mode' : 'Message Cadelora…'}</span>
                     <Icon name="chevronUp" size={15} />
                   </button>
                 </>

@@ -1042,3 +1042,5 @@ tr.clickable { cursor: pointer; }
 }
 .assistant-file-preview audio, .assistant-file-preview video { display: block; width: 100%; max-height: 280px; }
 .assistant-file-preview audio, .assistant-file-preview video { display: block; width: 100%; max-height: 280px; }
+.assistant-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.voice-mode-on { border-color: var(--accent-border); background: var(--bg-raised); }
