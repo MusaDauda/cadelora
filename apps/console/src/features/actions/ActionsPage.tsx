@@ -63,29 +63,22 @@ export function ActionsPage() {
   }
 
   const pending = actions.filter((a) => a.status === 'pending').length
-  const applied = actions.filter((a) => a.status === 'applied').length
-  const absent = actions.filter((a) => a.status === 'absent').length
   const visible = useMemo(() => actions.filter((a) => tab === 'all' || (tab === 'pending' ? a.status === 'pending' : a.status !== 'pending')), [actions, tab])
 
   return (
     <>
-      <PageHeader title="Actions" subtitle="External actions that need a person to confirm what happened.">
+      <PageHeader title="Actions" subtitle="Check what happened before a run retries.">
         <button type="button" className="icon-btn" aria-label="Refresh actions" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {message && <div className="callout success">{message}</div>}
       {error && <div className="callout error" role="alert">{error}</div>}
-      {actions.length > 0 && (
-      <div className="stat-grid">
-        <div className="stat"><div className="label">Needs a check</div><div className="value">{pending}</div><div className="muted">waiting for a decision</div></div>
-        <div className="stat"><div className="label">Applied</div><div className="value">{applied}</div><div className="muted">completed without replay</div></div>
-        <div className="stat"><div className="label">Absent</div><div className="value">{absent}</div><div className="muted">safe to replay</div></div>
-        <div className="stat"><div className="label">Total</div><div className="value">{actions.length}</div><div className="muted">in this workspace</div></div>
-      </div>
-      )}
-      <div className="tabs">
-        <button className={`tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>All<span className="tab-count">{actions.length}</span></button>
-        <button className={`tab ${tab === 'pending' ? 'active' : ''}`} onClick={() => setTab('pending')}>Pending<span className="tab-count">{pending}</span></button>
-        <button className={`tab ${tab === 'resolved' ? 'active' : ''}`} onClick={() => setTab('resolved')}>Resolved<span className="tab-count">{applied + absent}</span></button>
+      <div className="tabs" role="group" aria-label="Filter actions">
+        {(['all', 'pending', 'resolved'] as const).map((id) => (
+          <button type="button" key={id} className={`tab ${tab === id ? 'active' : ''}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
+            {{ all: 'All', pending: 'Pending', resolved: 'Resolved' }[id]}
+            {loaded && <span className="tab-count">{{ all: actions.length, pending, resolved: actions.length - pending }[id]}</span>}
+          </button>
+        ))}
       </div>
       <div className="card">
         {loading && !loaded ? <div className="empty">Loading actions…</div>
@@ -96,11 +89,6 @@ export function ActionsPage() {
                 icon="actions"
                 title="Nothing needs a decision"
                 description="When a run pauses for a person, it appears here so you can confirm what happened before it retries."
-                hints={[
-                  { title: 'It happened', subtitle: 'Finish the run without retrying' },
-                  { title: "It didn't happen", subtitle: 'Queue the run for another try' },
-                  { title: 'Always audited', subtitle: 'Reason and actor recorded' },
-                ]}
               />
             ) : (
               <EmptyState icon="actions" title="No actions match this filter" description="Try a different tab." />
@@ -113,11 +101,11 @@ export function ActionsPage() {
                 <tbody>
                   {visible.map((a) => (
                     <tr key={a.id}>
-                      <td><span className="cell-main"><span className="mono">{shortId(a.id)}</span><CopyButton value={a.id} label="Copy action ID" /></span></td>
-                      <td><Link className="mono" to={`/runs/${a.jobId}`}>{shortId(a.jobId)}</Link></td>
-                      <td><span className="cell-strong">{a.summary || a.kind}</span><div className="cell-sub">{a.createdAt ? relativeTime(a.createdAt) : ''}</div></td>
-                      <td><StatusChip status={a.status} /></td>
-                      <td>
+                      <td data-label="Action"><span className="cell-main"><span className="mono">{shortId(a.id)}</span><CopyButton value={a.id} label="Copy action ID" /></span></td>
+                      <td data-label="Run"><Link className="mono" to={`/runs/${a.jobId}`}>{shortId(a.jobId)}</Link></td>
+                      <td data-label="Summary"><span className="cell-strong">{a.summary || a.kind}</span><div className="cell-sub">{a.createdAt ? relativeTime(a.createdAt) : ''}</div></td>
+                      <td data-label="Status"><StatusChip status={a.status} /></td>
+                      <td data-label="Decision">
                         {a.status === 'pending' ? (isOperator ? (
                           <div className="decision">
                             <input className="input" aria-label="Resolution reason" placeholder="Reason (required)" value={reasons[a.id] || ''} onChange={(e) => setReasons({ ...reasons, [a.id]: e.target.value })} />

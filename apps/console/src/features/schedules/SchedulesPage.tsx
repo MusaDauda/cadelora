@@ -182,17 +182,17 @@ export function SchedulesPage() {
 
   return (
     <>
-      <PageHeader title="Schedules" subtitle="Recurring runs evaluated in the schedule's timezone.">
+      <PageHeader title="Schedules" subtitle="Times follow each schedule’s time zone.">
         <button type="button" className="icon-btn" aria-label="Refresh schedules" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New schedule</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       {schedules.length > 0 && (
       <div className="stat-grid">
-        <div className="stat"><span className="stat-icon"><Icon name="schedules" size={15} /></span><div className="label">Active</div><div className="value">{active}</div><div className="muted">firing on schedule</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="pause" size={15} /></span><div className="label">Paused</div><div className="value">{paused}</div><div className="muted">not firing</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="layers" size={15} /></span><div className="label">Total schedules</div><div className="value">{schedules.length}</div><div className="muted">in this workspace</div></div>
-        <div className="stat"><span className="stat-icon"><Icon name="clock" size={15} /></span><div className="label">Next run</div><div className="value">{nextSchedule?.nextRunAt ? relativeTime(nextSchedule.nextRunAt) : '—'}</div><div className="muted">{nextSchedule?.name || 'nothing scheduled'}</div></div>
+        <div className="stat"><div className="label">Active</div><div className="value">{active}</div><div className="muted">firing on schedule</div></div>
+        <div className="stat"><div className="label">Paused</div><div className="value">{paused}</div><div className="muted">not firing</div></div>
+        <div className="stat"><div className="label">Total schedules</div><div className="value">{schedules.length}</div><div className="muted">in this workspace</div></div>
+        <div className="stat"><div className="label">Next run</div><div className="value">{nextSchedule?.nextRunAt ? relativeTime(nextSchedule.nextRunAt) : '—'}</div><div className="muted">{nextSchedule?.name || 'nothing scheduled'}</div></div>
       </div>
       )}
       <div className="card">
@@ -203,12 +203,6 @@ export function SchedulesPage() {
               icon="schedules"
               title="Run tasks on a schedule"
               description="Pick a task, queue and cron expression in any timezone. Preview the next run times and test-run a schedule before it goes live."
-              action={canOperate ? <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New schedule</button> : undefined}
-              hints={[
-                { title: 'Any timezone', subtitle: 'DST-aware cron' },
-                { title: 'Next runs preview', subtitle: 'See five upcoming times' },
-                { title: 'Run now', subtitle: 'Test before it fires' },
-              ]}
             />
           ))
           : (
@@ -218,12 +212,12 @@ export function SchedulesPage() {
                 <tbody>
                   {schedules.map((s) => (
                     <tr key={s.id}>
-                      <td><span className="cell-strong">{s.name}</span></td>
-                      <td><span className="mono">{s.task}</span></td>
-                      <td>{queues.find((q) => q.id === s.queueId)?.name || s.queueId.slice(0, 8)}</td>
-                      <td><span className="mono">{s.cron}</span> <span className="muted small">{s.timezone}</span></td>
-                      <td title={s.nextRunAt ? formatDateTime(s.nextRunAt) : undefined}>{s.enabled && s.nextRunAt ? relativeTime(s.nextRunAt) : '—'}</td>
-                      <td><StatusChip status={s.enabled ? 'active' : 'paused'} /></td>
+                      <td data-label="Name"><span className="cell-strong">{s.name}</span></td>
+                      <td data-label="Task"><span className="mono">{s.task}</span></td>
+                      <td data-label="Queue">{queues.find((q) => q.id === s.queueId)?.name || s.queueId.slice(0, 8)}</td>
+                      <td data-label="Schedule"><span className="mono">{s.cron}</span> <span className="muted small">{s.timezone}</span></td>
+                      <td data-label="Next run" title={s.nextRunAt ? formatDateTime(s.nextRunAt) : undefined}>{s.enabled && s.nextRunAt ? relativeTime(s.nextRunAt) : '—'}</td>
+                      <td data-label="Status"><StatusChip status={s.enabled ? 'active' : 'paused'} /></td>
                       <td>
                         <div className="cell-actions">
                           {canOperate && <button type="button" className="btn sm" disabled={busy === s.id + 'run'} onClick={() => void runNow(s)}>{busy === s.id + 'run' ? 'Starting…' : 'Run now'}</button>}

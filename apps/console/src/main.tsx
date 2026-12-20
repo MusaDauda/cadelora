@@ -18,7 +18,7 @@ function Root() {
   if (!key) {
     return (
       <div className="auth-screen">
-        <div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div>
+        <div className="auth-brand"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></div>
         <div className="card pad">
           <h1>Console is not configured</h1>
           <p className="muted">Set <code className="code-inline">VITE_CLERK_PUBLISHABLE_KEY</code> to enable sign-in.</p>

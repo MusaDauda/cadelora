@@ -195,7 +195,7 @@ export function SettingsPage() {
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="pill-tabs" role="tablist" aria-label="Settings sections" onKeyDown={handleTabKeys}>
         <button type="button" role="tab" id="tab-keys" aria-controls="panel-keys" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
-        <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="spark" size={13} /> Connected apps</button>
+        <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="connection" size={13} /> Connected apps</button>
         <button type="button" role="tab" id="tab-members" aria-controls="panel-members" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
         <button type="button" role="tab" id="tab-data" aria-controls="panel-data" aria-selected={tab === 'data'} className={`pill-tab ${tab === 'data' ? 'active' : ''}`} onClick={() => setTab('data')}><Icon name="lock" size={13} /> Data & compliance</button>
       </div>
@@ -213,7 +213,7 @@ export function SettingsPage() {
                 </div>
               </div>
               {!isAdmin ? <EmptyState icon="lock" title="Only owners and admins can manage API keys" /> : keys.length === 0 ? (
-                <EmptyState icon="key" title="No API keys yet" description="Create a key for CI, scripts or AI clients." action={<button type="button" className="btn primary" onClick={() => setKeyOpen(true)}><Icon name="plus" size={14} /> New API key</button>} />
+                <EmptyState icon="key" title="No API keys yet" description="Create a key for CI, scripts or AI clients." />
               ) : (
                 <div className="table-wrap">
                   <table>
@@ -224,12 +224,12 @@ export function SettingsPage() {
                         const status = k.revokedAt ? 'revoked' : expired ? 'expired' : 'active'
                         return (
                           <tr key={k.id}>
-                            <td><span className="cell-strong">{k.name}</span></td>
-                            <td><span className="mono">{k.prefix}…</span></td>
-                            <td>{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
-                            <td>{k.expiresAt ? formatDateTime(k.expiresAt) : 'Never'}</td>
-                            <td>{k.lastUsedAt ? relativeTime(k.lastUsedAt) : 'Never'}</td>
-                            <td><StatusChip status={status} /></td>
+                            <td data-label="Name"><span className="cell-strong">{k.name}</span></td>
+                            <td data-label="Key"><span className="mono">{k.prefix}…</span></td>
+                            <td data-label="Access">{(k.scopes ?? []).includes('mcp:write') ? 'Read and write' : 'Read only'}</td>
+                            <td data-label="Expires">{k.expiresAt ? formatDateTime(k.expiresAt) : 'Never'}</td>
+                            <td data-label="Last used">{k.lastUsedAt ? relativeTime(k.lastUsedAt) : 'Never'}</td>
+                            <td data-label="Status"><StatusChip status={status} /></td>
                             <td><div className="cell-actions">{!k.revokedAt && <button type="button" className="btn sm danger" disabled={busy === k.id} onClick={() => void revokeKey(k)}>{busy === k.id ? 'Revoking…' : 'Revoke'}</button>}</div></td>
                           </tr>
                         )
@@ -266,11 +266,11 @@ export function SettingsPage() {
                 <h2 style={{ marginBottom: 4 }}>Connected apps</h2>
                 <p className="muted">Apps you've allowed to use Cadelora on your behalf.</p>
               </div>
-              {grants.length === 0 ? <EmptyState icon="spark" title="No connected apps" description="Connect Claude, ChatGPT or another AI client. Authorized apps show up here and can be disconnected at any time." /> : (
+              {grants.length === 0 ? <EmptyState icon="connection" title="No connected apps" description="Connect Claude, ChatGPT or another AI client. Authorized apps show up here and can be disconnected at any time." /> : (
                 <div className="sandbox-list">
                   {grants.map((g) => (
                     <div className="sandbox-row" key={g.clientId}>
-                      <div className="sandbox-card-icon">{brandForAppName(g.clientName) ? <BrandIcon name={brandForAppName(g.clientName)!} size={17} /> : <Icon name="spark" size={15} />}</div>
+                      <div className="sandbox-card-icon">{brandForAppName(g.clientName) ? <BrandIcon name={brandForAppName(g.clientName)!} size={17} /> : <Icon name="connection" size={15} />}</div>
                       <div className="sandbox-main">
                         <div className="sandbox-head"><span className="sandbox-name">{g.clientName}</span><span className="muted small">connected {relativeTime(g.createdAt)}</span></div>
                         <div className="chip-row">{g.scopes.map((scope) => <span className="sandbox-pill" key={scope}>{scopeLabels[scope] ?? scope}</span>)}</div>
@@ -297,10 +297,10 @@ export function SettingsPage() {
                     <tbody>
                       {members.map((m) => (
                         <tr key={m.userId}>
-                          <td><span className="cell-strong">{m.name || m.userId}</span></td>
-                          <td>{m.email}</td>
-                          <td><span className="chip neutral">{m.role}</span></td>
-                          <td>{formatDateTime(m.createdAt)}</td>
+                          <td data-label="Member"><span className="cell-strong">{m.name || m.userId}</span></td>
+                          <td data-label="Email">{m.email}</td>
+                          <td data-label="Role"><span className="chip neutral">{m.role}</span></td>
+                          <td data-label="Joined">{formatDateTime(m.createdAt)}</td>
                         </tr>
                       ))}
                     </tbody>

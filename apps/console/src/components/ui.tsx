@@ -1,97 +1,46 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  Activity, ArrowLeft, ArrowUp, Bell, BookOpen, Box, CalendarClock, Check, ChevronDown, ChevronLeft,
+  ChevronRight, CircleCheck, CirclePlay, CircleX, Clock, Copy, Cpu, CreditCard, Download, Ellipsis,
+  ExternalLink, Eye, Folder, Info, KeyRound, Layers, LayoutGrid, ListChecks, ListFilter, ListOrdered,
+  LoaderCircle, Lock, MessageSquare, Moon, PanelLeft, Pause, Play, Plus, RefreshCw, RotateCcw,
+  Search, Settings, ShieldCheck, Square, SquareTerminal, Sun, Terminal, Trash2, TriangleAlert,
+  Upload, Webhook, Workflow, X,
+} from 'lucide-react'
 
-export type IconName =
-  | 'runs' | 'actions' | 'schedules' | 'batches' | 'queues' | 'workers' | 'artifacts' | 'sandboxes'
-  | 'notifications' | 'billing' | 'settings' | 'audit' | 'search' | 'bell' | 'sun' | 'moon'
-  | 'menu' | 'close' | 'plus' | 'refresh' | 'copy' | 'check' | 'chevronDown' | 'chevronRight'
-  | 'chevronLeft' | 'more' | 'external' | 'book' | 'activity' | 'terminal' | 'play' | 'pause'
-  | 'stop' | 'trash' | 'alert' | 'clock' | 'lock' | 'key' | 'download' | 'arrowLeft' | 'filter'
-  | 'spark' | 'box' | 'zap' | 'info' | 'layers' | 'eye' | 'upload' | 'arrowUp'
-
-const iconPaths: Record<IconName, ReactNode> = {
-  runs: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></>,
-  actions: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>,
-  schedules: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
-  batches: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5M3 16l9 5 9-5" /></>,
-  queues: <><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></>,
-  workers: <><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" rx="1" /><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" /></>,
-  artifacts: <><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h6" /></>,
-  sandboxes: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></>,
-  notifications: <><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
-  billing: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h3" /></>,
-  settings: <><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" /><circle cx="4" cy="12" r="2" /><circle cx="12" cy="10" r="2" /><circle cx="20" cy="16" r="2" /></>,
-  audit: <><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></>,
-  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
-  bell: <><path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
-  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
-  moon: <><path d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z" /></>,
-  menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
-  close: <><path d="M6 6l12 12M18 6L6 18" /></>,
-  plus: <><path d="M12 5v14M5 12h14" /></>,
-  refresh: <><path d="M21 12a9 9 0 11-2.64-6.36" /><path d="M21 3v6h-6" /></>,
-  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 012-2h9" /></>,
-  check: <><path d="M20 6L9 17l-5-5" /></>,
-  chevronDown: <><path d="M6 9l6 6 6-6" /></>,
-  chevronRight: <><path d="M9 6l6 6-6 6" /></>,
-  chevronLeft: <><path d="M15 6l-6 6 6 6" /></>,
-  more: <><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" /></>,
-  external: <><path d="M14 3h7v7M10 14L21 3" /><path d="M21 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h5" /></>,
-  book: <><path d="M2 4h6a4 4 0 014 4v12a3 3 0 00-3-3H2z" /><path d="M22 4h-6a4 4 0 00-4 4v12a3 3 0 013-3h7z" /></>,
-  activity: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
-  terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M13 15h4" /></>,
-  play: <><path d="M8 5l11 7-11 7z" /></>,
-  pause: <><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></>,
-  stop: <><rect x="6" y="6" width="12" height="12" rx="2" /></>,
-  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></>,
-  alert: <><path d="M10.3 3.9L2.8 17a2 2 0 001.7 3h15a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
-  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-  lock: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 018 0v3" /></>,
-  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></>,
-  download: <><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></>,
-  arrowLeft: <><path d="M19 12H5M11 6l-6 6 6 6" /></>,
-  filter: <><path d="M3 5h18l-7 8v6l-4 2v-8z" /></>,
-  spark: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 3v4M21 5h-4" /></>,
-  box: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
-  zap: <><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></>,
-  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
-  layers: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5M3 16l9 5 9-5" /></>,
-  eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
-  upload: <><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></>,
-  arrowUp: <><path d="M12 19V5M6 11l6-6 6 6" /></>,
+const icons = {
+  runs: CirclePlay, actions: ListChecks, schedules: CalendarClock, batches: Layers, queues: ListOrdered,
+  workers: Cpu, artifacts: Folder, sandboxes: SquareTerminal, notifications: Bell, billing: CreditCard,
+  settings: Settings, audit: ShieldCheck, search: Search, sidebar: PanelLeft, sun: Sun, moon: Moon,
+  grid: LayoutGrid, close: X, plus: Plus, refresh: RefreshCw, copy: Copy, check: Check,
+  chevronDown: ChevronDown, chevronRight: ChevronRight, chevronLeft: ChevronLeft, more: Ellipsis,
+  external: ExternalLink, book: BookOpen, activity: Activity, terminal: Terminal, play: Play,
+  pause: Pause, stop: Square, trash: Trash2, alert: TriangleAlert, clock: Clock, lock: Lock,
+  key: KeyRound, download: Download, arrowLeft: ArrowLeft, filter: ListFilter, assistant: MessageSquare,
+  box: Box, tasks: Workflow, info: Info, layers: Layers, eye: Eye, upload: Upload, arrowUp: ArrowUp,
+  success: CircleCheck, failed: CircleX, progress: LoaderCircle, retry: RotateCcw, connection: Webhook,
 }
 
+export type IconName = keyof typeof icons
+
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      {iconPaths[name]}
-    </svg>
-  )
+  const Glyph = icons[name]
+  return <Glyph size={size} strokeWidth={1.8} aria-hidden="true" className={className} />
 }
 
 const statusMap: Record<string, { tone: string; icon: IconName }> = {
-  succeeded: { tone: 'success', icon: 'check' }, applied: { tone: 'success', icon: 'check' },
-  active: { tone: 'success', icon: 'check' }, completed: { tone: 'success', icon: 'check' },
-  delivered: { tone: 'success', icon: 'check' }, available: { tone: 'success', icon: 'check' },
-  failed: { tone: 'failed', icon: 'alert' }, dead_lettered: { tone: 'failed', icon: 'alert' },
-  dead: { tone: 'failed', icon: 'alert' }, completed_with_failures: { tone: 'failed', icon: 'alert' },
-  error: { tone: 'failed', icon: 'alert' },
-  running: { tone: 'running', icon: 'refresh' }, leased: { tone: 'running', icon: 'refresh' },
-  sending: { tone: 'running', icon: 'refresh' }, pausing: { tone: 'running', icon: 'refresh' },
-  resuming: { tone: 'running', icon: 'refresh' }, stopping: { tone: 'running', icon: 'refresh' },
-  retry_wait: { tone: 'retry', icon: 'refresh' }, pending: { tone: 'retry', icon: 'clock' },
-  failed_retry: { tone: 'retry', icon: 'refresh' }, held: { tone: 'retry', icon: 'pause' },
+  succeeded: { tone: 'success', icon: 'success' }, applied: { tone: 'success', icon: 'success' },
+  active: { tone: 'success', icon: 'success' }, completed: { tone: 'success', icon: 'success' },
+  delivered: { tone: 'success', icon: 'success' }, available: { tone: 'success', icon: 'success' },
+  failed: { tone: 'failed', icon: 'failed' }, dead_lettered: { tone: 'failed', icon: 'failed' },
+  dead: { tone: 'failed', icon: 'failed' }, completed_with_failures: { tone: 'failed', icon: 'failed' },
+  error: { tone: 'failed', icon: 'failed' },
+  running: { tone: 'running', icon: 'progress' }, leased: { tone: 'running', icon: 'runs' },
+  sending: { tone: 'running', icon: 'progress' }, pausing: { tone: 'running', icon: 'progress' },
+  resuming: { tone: 'running', icon: 'progress' }, stopping: { tone: 'running', icon: 'progress' },
+  retry_wait: { tone: 'retry', icon: 'retry' }, pending: { tone: 'retry', icon: 'clock' },
+  failed_retry: { tone: 'retry', icon: 'retry' }, held: { tone: 'retry', icon: 'pause' },
   paused: { tone: 'retry', icon: 'pause' }, draining: { tone: 'retry', icon: 'pause' }, queued: { tone: 'retry', icon: 'clock' },
   ready: { tone: 'neutral', icon: 'clock' }, scheduled: { tone: 'neutral', icon: 'clock' },
   cancelled: { tone: 'neutral', icon: 'stop' }, canceled: { tone: 'neutral', icon: 'stop' },
@@ -104,11 +53,11 @@ const statusMap: Record<string, { tone: string; icon: IconName }> = {
 }
 
 const statusLabels: Record<string, string> = {
-  dead_lettered: 'Dead-lettered',
+  dead_lettered: 'Retries exhausted',
+  retry_wait: 'Retry pending',
+  leased: 'Claimed',
   completed_with_failures: 'Completed with failures',
 }
-
-const spinning = new Set(['running', 'leased', 'sending', 'pausing', 'resuming', 'stopping', 'retry_wait', 'failed_retry'])
 
 function statusLabel(status: string) {
   if (statusLabels[status]) return statusLabels[status]
@@ -120,7 +69,7 @@ export function StatusChip({ status }: { status: string }) {
   const info = statusMap[status] ?? { tone: 'neutral', icon: 'clock' as IconName }
   return (
     <span className={`chip ${info.tone}`}>
-      <Icon name={info.icon} size={12} className={spinning.has(status) ? 'spin' : undefined} />
+      <Icon name={info.icon} size={14} className={info.icon === 'progress' ? 'spin' : undefined} />
       {statusLabel(status)}
     </span>
   )
@@ -409,19 +358,21 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
         triggerRef.current?.focus()
       }
     }
-    const close = () => setOpen(false)
+    const anchor = triggerRef.current?.getBoundingClientRect()
+    const closeIfMoved = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      if (rect?.top !== anchor?.top || rect?.left !== anchor?.left) setOpen(false)
+    }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
-    window.addEventListener('resize', close)
-    window.addEventListener('scroll', close, true)
-    window.setTimeout(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
-    }, 0)
+    window.addEventListener('resize', closeIfMoved)
+    window.addEventListener('scroll', closeIfMoved, true)
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true })
     return () => {
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', close)
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', closeIfMoved)
+      window.removeEventListener('scroll', closeIfMoved, true)
     }
   }, [open])
   function menuButtons() {
@@ -479,13 +430,12 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
   )
 }
 
-export function EmptyState({ icon = 'box', title, description, action, hero = false, hints }: {
+export function EmptyState({ icon = 'box', title, description, action, hero = false }: {
   icon?: IconName
   title: string
   description?: string
   action?: ReactNode
   hero?: boolean
-  hints?: { title: string; subtitle: string }[]
 }) {
   return (
     <div className={`empty-state ${hero ? 'hero' : ''}`}>
@@ -493,16 +443,6 @@ export function EmptyState({ icon = 'box', title, description, action, hero = fa
       <div className="empty-title">{title}</div>
       {description && <p className="empty-desc">{description}</p>}
       {action && <div className="empty-action">{action}</div>}
-      {hints && hints.length > 0 && (
-        <div className="empty-hints">
-          {hints.map((h) => (
-            <div className="empty-hint" key={h.title}>
-              <b>{h.title}</b>
-              <span>{h.subtitle}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

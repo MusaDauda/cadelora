@@ -141,15 +141,15 @@ export function ArtifactsPage() {
 
   return (
     <>
-      <PageHeader title="Files" subtitle="Uploaded files attached to runs, checked for integrity on upload.">
+      <PageHeader title="Files">
         <button type="button" className="icon-btn" aria-label="Refresh files" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setUploadOpen(true) }}><Icon name="upload" size={14} /> Upload file</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       {artifacts.length > 0 && (
         <div className="stat-grid cols-2">
-          <div className="stat"><span className="stat-icon"><Icon name="artifacts" size={15} /></span><div className="label">Ready files</div><div className="value">{ready}</div><div className="muted">verified and downloadable</div></div>
-          <div className="stat"><span className="stat-icon"><Icon name="layers" size={15} /></span><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
+          <div className="stat"><div className="label">Ready files</div><div className="value">{ready}</div><div className="muted">verified and downloadable</div></div>
+          <div className="stat"><div className="label">Stored</div><div className="value">{formatBytes(totalBytes)}</div><div className="muted">across {artifacts.length} files</div></div>
         </div>
       )}
       <div className="card">
@@ -159,13 +159,7 @@ export function ArtifactsPage() {
               hero
               icon="artifacts"
               title="Keep files with your workspace"
-              description="Upload files up to 10 MiB to share between runs and people. Every upload is checked for integrity before it becomes ready."
-              action={canOperate ? <button type="button" className="btn primary" onClick={() => setUploadOpen(true)}><Icon name="upload" size={14} /> Upload file</button> : undefined}
-              hints={[
-                { title: '10 MiB limit', subtitle: 'Per file' },
-                { title: 'Integrity checked', subtitle: 'SHA-256 on upload' },
-                { title: 'Org scoped', subtitle: 'Downloads require sign-in' },
-              ]}
+              description="Upload a file up to 10 MiB. You can share it once it passes verification."
             />
           ))
           : (
@@ -175,11 +169,11 @@ export function ArtifactsPage() {
                 <tbody>
                   {artifacts.map((a) => (
                     <tr key={a.id}>
-                      <td><span className="cell-strong">{a.name}</span></td>
-                      <td className="muted">{a.mediaType}</td>
-                      <td className="mono">{formatBytes(a.byteCount)}</td>
-                      <td><StatusChip status={a.state} /></td>
-                      <td title={formatDateTime(a.createdAt)}>{relativeTime(a.createdAt)}</td>
+                      <td data-label="Name"><span className="cell-strong">{a.name}</span></td>
+                      <td data-label="Type" className="muted">{a.mediaType}</td>
+                      <td data-label="Size" className="mono">{formatBytes(a.byteCount)}</td>
+                      <td data-label="State"><StatusChip status={a.state} /></td>
+                      <td data-label="Created" title={formatDateTime(a.createdAt)}>{relativeTime(a.createdAt)}</td>
                       <td>
                         <div className="cell-actions">
                           <button type="button" className="btn sm" disabled={busy === a.id || a.state !== 'ready'} onClick={() => void download(a)}>Download</button>

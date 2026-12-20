@@ -2,13 +2,20 @@
 
 `Current Status`
 =================
-**Last Updated:** 2026-12-19
-**Tasks Completed:** 6 of 6
-**Current Task:** TASK-6 complete
+**Last Updated:** 2026-12-20
+**Tasks Completed:** 7 of 7
+**Current Task:** TASK-7 complete
 
 ----------------------------------------------
 
 ## Session Log
+
+### 2026-12-20 — TASK-7: Redesign the operator console and daily usage chart
+
+- Added phone navigation, run lists, search, keyboard controls, a new mark and labeled Lucide status icons. Added 10 mobile and 5 desktop frames to the [Figma file](https://www.figma.com/design/xmKy8npbg2D2zKTY3TxlHh?node-id=133-2).
+- The usage endpoint now reports daily worker seconds for the past 14 UTC days independently of the recent event limit. Tests cover organization isolation, date boundaries and sandbox exclusion.
+- Passed go vet ./..., go build ./..., go test -count=1 ./... against local PostgreSQL and npm --prefix apps/console run build. Vite warned about a 607.56 kB JavaScript chunk.
+- Chromium checks covered 14 destinations and run detail at six widths from 320 to 1440 px with a local test identity. Checked navigation, search, menus, queue editing, chart interaction, viewer permissions and status contrast in both themes. No production deployment or live sign-in test.
 
 ### 2026-12-19 — TASK-6: Verify deployed build end to end
 

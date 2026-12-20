@@ -127,42 +127,16 @@ export function TasksPage() {
 
   return (
     <>
-      <PageHeader title="Tasks" subtitle="What runs can execute. Built-in tasks handle testing, delays, API calls, email and webhooks; HTTP tasks call your own service.">
+      <PageHeader title="Tasks">
         <button type="button" className="icon-btn" aria-label="Refresh tasks" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New HTTP task</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="card" style={{ marginBottom: 14 }}>
-        <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 10 }}>
-          <h2 style={{ marginBottom: 2 }}>Built-in tasks</h2>
-          <p className="muted">Ready to use in every workspace.</p>
-        </div>
-        <div className="sandbox-list">
-          {tasks.filter((t) => t.builtin).map((t) => (
-            <div className="sandbox-row" key={t.name}>
-              <div className="sandbox-card-icon"><BrandIcon name={brandForTask(t.name) ?? 'http'} size={17} /></div>
-              <div className="sandbox-main">
-                <div className="sandbox-head"><span className="sandbox-name mono">{t.name}</span><span className="chip neutral">Built-in</span></div>
-                <div className="muted">{t.description}</div>
-                {t.payloadHint && <div className="sandbox-usage">payload {t.payloadHint}</div>}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
       <div className="card">
-        <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 10 }}>
-          <div className="timeline-head">
-            <div>
-              <h2 style={{ marginBottom: 2 }}>Your HTTP tasks</h2>
-              <p className="muted">Each run sends its payload as JSON to the configured URL with Cadelora headers and an idempotency key.</p>
-            </div>
-            {canOperate && <button type="button" className="btn sm" onClick={startCreate}><Icon name="plus" size={13} /> Add task</button>}
-          </div>
-        </div>
+        <h2 className="task-heading">HTTP tasks</h2>
         {loading && !loaded ? <div className="empty">Loading tasks…</div>
           : custom.length === 0 ? (
-            <EmptyState icon="zap" title="No custom tasks yet" description="Point a task at your API, then start runs, schedules or batches that call it." action={canOperate ? <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New HTTP task</button> : undefined} />
+            <EmptyState icon="tasks" title="No custom tasks yet" description="Point a task at your API, then start runs, schedules or batches that call it." />
           ) : (
             <div className="table-wrap">
               <table>
@@ -170,11 +144,11 @@ export function TasksPage() {
                 <tbody>
                   {custom.map((t) => (
                     <tr key={t.id}>
-                      <td><span className="cell-main"><span className="sandbox-card-icon" style={{ width: 24, height: 24 }}><BrandIcon name={brandForTask(t.name, t.kind) ?? 'http'} size={14} /></span><span className="cell-strong mono">{t.name}</span></span></td>
-                      <td><span className="chip neutral">{t.config?.method ?? 'POST'}</span> <span className="mono">{t.config?.url}</span></td>
-                      <td className="muted">{t.description || '—'}</td>
-                      <td><StatusChip status={t.enabled ? 'active' : 'disabled'} /></td>
-                      <td>{t.createdAt ? relativeTime(t.createdAt) : '—'}</td>
+                      <td data-label="Name"><span className="cell-main"><span className="sandbox-card-icon" style={{ width: 24, height: 24 }}><BrandIcon name={brandForTask(t.name, t.kind) ?? 'http'} size={14} /></span><span className="cell-strong mono">{t.name}</span></span></td>
+                      <td data-label="Request"><span className="chip neutral">{t.config?.method ?? 'POST'}</span> <span className="mono">{t.config?.url}</span></td>
+                      <td data-label="Description" className="muted">{t.description || '—'}</td>
+                      <td data-label="Status"><StatusChip status={t.enabled ? 'active' : 'disabled'} /></td>
+                      <td data-label="Updated">{t.createdAt ? relativeTime(t.createdAt) : '—'}</td>
                       <td>
                         <div className="cell-actions">
                           {canOperate && <button type="button" className="btn sm" onClick={() => startEdit(t)}>Edit</button>}
@@ -188,6 +162,24 @@ export function TasksPage() {
             </div>
           )}
       </div>
+
+      {tasks.some(t => t.builtin) && (
+        <section className="card">
+          <h2 className="task-heading">Built-in tasks</h2>
+          <div className="sandbox-list">
+            {tasks.filter((t) => t.builtin).map((t) => (
+              <div className="sandbox-row" key={t.name}>
+                <div className="sandbox-card-icon"><BrandIcon name={brandForTask(t.name) ?? 'http'} size={17} /></div>
+                <div className="sandbox-main">
+                  <div className="sandbox-head"><span className="sandbox-name mono">{t.name}</span></div>
+                  <div className="muted">{t.description}</div>
+                  {t.payloadHint && <details className="task-example"><summary>Example payload</summary><code>{t.payloadHint}</code></details>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <Modal
         open={open}

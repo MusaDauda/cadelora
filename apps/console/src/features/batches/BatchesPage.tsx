@@ -169,7 +169,7 @@ export function BatchesPage() {
 
   return (
     <>
-      <PageHeader title="Batches" subtitle="Group related runs and cancel the whole batch safely.">
+      <PageHeader title="Batches">
         <button type="button" className="icon-btn" aria-label="Refresh batches" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New batch</button>}
       </PageHeader>
@@ -189,13 +189,7 @@ export function BatchesPage() {
               hero
               icon="batches"
               title="Run one task across many payloads"
-              description="Admit a batch to process a list of items together. Track progress and cancel everything that hasn't started in one click."
-              action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New batch</button> : undefined}
-              hints={[
-                { title: 'Up to 1,000 runs', subtitle: 'One payload per run' },
-                { title: 'Shared progress', subtitle: 'Live success and failure counts' },
-                { title: 'Safe cancel', subtitle: 'Stops runs before they start' },
-              ]}
+              description="Run a task for each item in a list. You can cancel items that haven’t started."
             />
           ))
           : (
@@ -205,15 +199,15 @@ export function BatchesPage() {
               <tbody>
                 {batches.map((b) => (
                   <tr key={b.id}>
-                    <td><button type="button" className="link-btn" onClick={() => void openBatch(b)}>{b.name}</button></td>
-                    <td>{b.task}</td>
-                    <td><StatusChip status={b.status} /></td>
-                    <td>{b.total}</td>
-                    <td>{b.ready}</td>
-                    <td>{b.running}</td>
-                    <td>{b.succeeded}</td>
-                    <td>{b.failed + b.deadLettered}</td>
-                    <td>{b.cancelled}</td>
+                    <td data-label="Name"><button type="button" className="link-btn" onClick={() => void openBatch(b)}>{b.name}</button></td>
+                    <td data-label="Task">{b.task}</td>
+                    <td data-label="Status"><StatusChip status={b.status} /></td>
+                    <td data-label="Total">{b.total}</td>
+                    <td data-label="Ready">{b.ready}</td>
+                    <td data-label="Running">{b.running}</td>
+                    <td data-label="Succeeded">{b.succeeded}</td>
+                    <td data-label="Failed">{b.failed + b.deadLettered}</td>
+                    <td data-label="Cancelled">{b.cancelled}</td>
                     <td><div className="cell-actions">{canOperate && b.status === 'running' && <button type="button" className="btn sm danger" disabled={busy === b.id} onClick={() => void cancel(b)}>{busy === b.id ? 'Cancelling…' : 'Cancel batch'}</button>}</div></td>
                   </tr>
                 ))}
@@ -256,11 +250,11 @@ export function BatchesPage() {
                     : detailJobs.length === 0 ? <tr><td colSpan={5} className="muted">No runs in this batch.</td></tr>
                     : detailJobs.map((j) => (
                       <tr key={j.id}>
-                        <td><Link className="mono" to={`/runs/${j.id}`} onClick={closeDetail}>{j.id.slice(0, 8)}</Link></td>
-                        <td><StatusChip status={j.status} /></td>
-                        <td>{j.attemptCount} / {j.maxAttempts}</td>
-                        <td><code className="mono" style={{ fontSize: 11 }}>{JSON.stringify(j.payload ?? {}).slice(0, 80)}</code></td>
-                        <td className="muted">{new Date(j.createdAt).toLocaleString()}</td>
+                        <td data-label="Run"><Link className="mono" to={`/runs/${j.id}`} onClick={closeDetail}>{j.id.slice(0, 8)}</Link></td>
+                        <td data-label="Status"><StatusChip status={j.status} /></td>
+                        <td data-label="Attempts">{j.attemptCount} / {j.maxAttempts}</td>
+                        <td data-label="Payload"><code className="mono" style={{ fontSize: 11 }}>{JSON.stringify(j.payload ?? {}).slice(0, 80)}</code></td>
+                        <td data-label="Created" className="muted">{new Date(j.createdAt).toLocaleString()}</td>
                       </tr>
                     ))}
                 </tbody>

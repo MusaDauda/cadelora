@@ -7,7 +7,12 @@ import { EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTab
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
-type Tab = 'all' | 'running' | 'attention' | 'succeeded'
+const filters = [
+  { id: 'all', label: 'All', count: 'total' },
+  { id: 'running', label: 'Running', count: 'running' },
+  { id: 'attention', label: 'Attention', count: 'attention' },
+  { id: 'succeeded', label: 'Succeeded', count: 'succeeded' },
+] as const
 type Counts = { total: number; running: number; attention: number; succeeded: number }
 
 const PAGE_SIZE = 50
@@ -28,32 +33,48 @@ export function RunsPage() {
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState<Tab>('all')
-  const [query, setQuery] = useState(searchParams.get('q') ?? '')
-  const [search, setSearch] = useState(searchParams.get('q') ?? '')
-  const [page, setPage] = useState(0)
+  const tab = filters.find(f => f.id === searchParams.get('status'))?.id ?? 'all'
+  const search = searchParams.get('q')?.trim() ?? ''
+  const pageNumber = Number(searchParams.get('page'))
+  const page = Number.isInteger(pageNumber) && pageNumber > 0 && Number.isSafeInteger(pageNumber * PAGE_SIZE) ? pageNumber - 1 : 0
   const [refreshTick, setRefreshTick] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
   const [queueId, setQueueId] = useState('')
   const [task, setTask] = useState('echo')
   const [payload, setPayload] = useState('{}')
-  const [creating, setCreating] = useState('')
+  const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
 
+  function changePage(nextPage: number, status = tab) {
+    const next = new URLSearchParams(searchParams)
+    if (status === 'all') next.delete('status')
+    else next.set('status', status)
+    if (nextPage) next.set('page', String(nextPage + 1))
+    else next.delete('page')
+    setSearchParams(next)
+  }
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = query.trim()
-      setSearch(next)
-      setPage(0)
-      setSearchParams((prev) => {
-        const params = new URLSearchParams(prev)
-        if (next) params.set('q', next)
-        else params.delete('q')
-        return params
-      }, { replace: true })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [query, setSearchParams])
+    let active = true
+    async function loadOptions() {
+      const token = await getToken()
+      const [queueData, taskData] = await Promise.all([
+        apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
+        apiFetch<{ tasks: TaskDefinition[] }>('/api/v1/tasks', token),
+      ])
+      if (!active) return
+      const available = queueData.queues ?? []
+      setQueues(available)
+      const enabled = (taskData.tasks ?? []).filter(t => t.enabled)
+      setTasks(enabled)
+      setTask(current => enabled.some(t => t.name === current) ? current : enabled[0]?.name ?? '')
+      setQueueId(current => available.some(q => q.id === current) ? current : available[0]?.id ?? '')
+    }
+    void loadOptions().catch(() => {
+      if (active) toast('Could not load queues and tasks. Refresh to try again.', 'error')
+    })
+    return () => { active = false }
+  }, [getToken, refreshTick, toast])
 
   useEffect(() => {
     let active = true
@@ -65,18 +86,11 @@ export function RunsPage() {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) })
         if (tab !== 'all') params.set('status', tab)
         if (search) params.set('q', search)
-        const [jobData, queueData, taskData] = await Promise.all([
-          apiFetch<{ jobs: Job[]; total: number; counts: Counts }>(`/api/v1/jobs?${params.toString()}`, token),
-          apiFetch<{ queues: QueueSummary[] }>('/api/v1/queues', token),
-          apiFetch<{ tasks: TaskDefinition[] }>('/api/v1/tasks', token),
-        ])
+        const jobData = await apiFetch<{ jobs: Job[]; total: number; counts: Counts }>(`/api/v1/jobs?${params}`, token)
         if (!active) return
         setJobs(jobData.jobs ?? [])
         setTotal(jobData.total ?? 0)
         setCounts(jobData.counts ?? { total: 0, running: 0, attention: 0, succeeded: 0 })
-        setQueues(queueData.queues ?? [])
-        setTasks(taskData.tasks ?? [])
-        setQueueId((current) => current || queueData.queues?.[0]?.id || '')
         setLoaded(true)
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Could not load runs.')
@@ -88,12 +102,6 @@ export function RunsPage() {
     return () => { active = false }
   }, [tab, search, page, refreshTick, getToken])
 
-  const tabs: { id: Tab; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: counts.total },
-    { id: 'running', label: 'Running', count: counts.running },
-    { id: 'attention', label: 'Needs attention', count: counts.attention },
-    { id: 'succeeded', label: 'Succeeded', count: counts.succeeded },
-  ]
   const queueMap = useMemo(() => new Map(queues.map((q) => [q.id, q.name])), [queues])
   const start = total === 0 ? 0 : page * PAGE_SIZE + 1
   const end = Math.min(total, page * PAGE_SIZE + jobs.length)
@@ -131,7 +139,7 @@ export function RunsPage() {
         return
       }
     }
-    setCreating('1')
+    setCreating(true)
     try {
       const token = await getToken()
       const data = await apiFetch<Job>('/api/v1/jobs', token, {
@@ -140,111 +148,73 @@ export function RunsPage() {
       })
       toast('Run started')
       setCreateOpen(false)
-      setTask('')
+      setTask('echo')
       setPayload('{}')
       navigate(`/runs/${data.id}`)
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Could not create run.')
     } finally {
-      setCreating('')
+      setCreating(false)
     }
   }
 
   return (
     <>
-      <PageHeader title="Runs" subtitle="Every task execution across your workspace, newest first.">
-        <button type="button" className="icon-btn" aria-label="Refresh runs" onClick={() => setRefreshTick((n) => n + 1)}>
-          <Icon name="refresh" size={15} />
+      <PageHeader title="Runs">
+        <button type="button" className="icon-btn" title="Refresh runs" aria-label="Refresh runs" onClick={() => setRefreshTick((n) => n + 1)}>
+          <Icon name="refresh" size={16} className={loading ? 'spin' : undefined} />
         </button>
         {canOperate && (
           <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}>
-            <Icon name="plus" size={14} /> Run a task
+            <Icon name="plus" size={16} /> Run a task
           </button>
         )}
       </PageHeader>
-      {counts.total > 0 && (
-      <div className="stat-grid cols-3">
-        <div className="stat">
-          <span className="stat-icon"><Icon name="activity" size={15} /></span>
-          <div className="label">Running now</div>
-          <div className="value">{counts.running}</div>
-          <div className="muted">in progress</div>
-        </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="alert" size={15} /></span>
-          <div className="label">Needs attention</div>
-          <div className="value">{counts.attention}</div>
-          <div className="muted">failed, held or gave up</div>
-        </div>
-        <div className="stat">
-          <span className="stat-icon"><Icon name="check" size={15} /></span>
-          <div className="label">Succeeded</div>
-          <div className="value">{counts.succeeded}</div>
-          <div className="muted">of {counts.total} runs</div>
-        </div>
-      </div>
-      )}
-      <div className="tabs" role="tablist" aria-label="Filter runs by status" onKeyDown={handleTabKeys}>
-        {tabs.map((t) => (
-          <button type="button" role="tab" id={`runs-tab-${t.id}`} aria-controls="runs-panel" aria-selected={tab === t.id} key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => { setTab(t.id); setPage(0) }}>
-            {t.label}<span className="tab-count">{t.count}</span>
+      <div className="run-filters" role="tablist" aria-label="Filter runs by status" onKeyDown={handleTabKeys}>
+        {filters.map(f => (
+          <button type="button" role="tab" key={f.id} id={`runs-tab-${f.id}`} aria-controls="runs-panel"
+            aria-selected={tab === f.id} tabIndex={tab === f.id ? 0 : -1} onClick={() => changePage(0, f.id)}>
+            <span>{f.label}</span>
+            {!search && <strong>{loaded ? counts[f.count].toLocaleString() : '—'}</strong>}
           </button>
         ))}
       </div>
-      <div className="filter-bar">
-        <div className="search-wrap">
-          <Icon name="search" size={14} />
-          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by run ID or task…" aria-label="Search runs" />
-          {query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="close" size={12} /></button>}
-        </div>
-        <span className="muted small" style={{ marginLeft: 'auto' }}>{loading ? 'Refreshing…' : total > 0 ? `${total} run${total === 1 ? '' : 's'}` : ''}</span>
-      </div>
       {error && <div className="callout error" role="alert">{error}</div>}
-      <div className="card" role="tabpanel" id="runs-panel" aria-labelledby={`runs-tab-${tab}`}>
+      <div className="card" role="tabpanel" id="runs-panel" aria-labelledby={`runs-tab-${tab}`} aria-busy={loading}>
         {loading && !loaded ? <TableSkeleton rows={7} cols={6} />
-          : error && !loaded ? <div className="empty error">{error}</div>
+          : error ? null
           : jobs.length === 0 ? (
-            counts.total === 0 ? (
-              <EmptyState
-                hero
-                icon="runs"
-                title="Run your first task"
-                description="Start a run from the console, API, schedule or batch. Every attempt is tracked with retries, logs and a full audit trail."
-                action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> Run a task</button> : undefined}
-                hints={[
-                  { title: 'Built-in tasks', subtitle: 'echo, sleep, webhook' },
-                  { title: 'HTTP tasks', subtitle: 'Call your own API' },
-                  { title: 'Schedules', subtitle: 'Run on a cron' },
-                ]}
-              />
+            counts.total === 0 && !search && tab === 'all' ? (
+              <EmptyState hero icon="runs" title="No runs yet"
+                description={canOperate ? 'Choose Run a task to start a run and track its attempts here.' : 'Runs will appear here when someone starts a task.'} />
             ) : (
-              <EmptyState
-                icon="runs"
-                title="No runs match these filters"
-                description="Try a different search or status tab."
-                action={<button type="button" className="btn" onClick={() => { setQuery(''); setTab('all') }}>Clear filters</button>}
-              />
+              <EmptyState icon="search" title="No matching runs"
+                description="Try another task name, run ID or status."
+                action={<button type="button" className="btn" onClick={() => setSearchParams({})}>Clear filters</button>} />
             )
           ) : (
             <div className="table-wrap">
-              <table>
-                <thead><tr><th>Run</th><th>Task</th><th>Status</th><th>Attempts</th><th>Created</th><th aria-label="Actions" /></tr></thead>
+              <table className="runs-table">
+                <thead><tr><th>Task</th><th>Status</th><th>Queue</th><th>Attempts</th><th>Created</th><th aria-label="Actions" /></tr></thead>
                 <tbody>
                   {jobs.map((job) => (
                     <tr key={job.id} className="clickable" onClick={() => navigate(`/runs/${job.id}`)}>
-                      <td>
-                        <Link className="mono" to={`/runs/${job.id}`} onClick={(e) => e.stopPropagation()}>{shortId(job.id)}</Link>
+                      <td className="run-task">
+                        <Link className="cell-main" to={`/runs/${job.id}`} onClick={(e) => e.stopPropagation()}>
+                          {brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={16} />}
+                          <span><span className="cell-strong">{job.task}</span><span className="cell-sub mono">{shortId(job.id)}</span></span>
+                        </Link>
                       </td>
-                      <td>
-                        <span className="cell-main">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}<span className="cell-strong">{job.task}</span></span>
-                        <div className="cell-sub">{queueMap.get(job.queueId) || shortId(job.queueId)}</div>
+                      <td className="run-status"><StatusChip status={job.status} /></td>
+                      <td className="run-queue">
+                        {queueMap.get(job.queueId) || shortId(job.queueId)}
+                        <span> · {job.attemptCount}/{job.maxAttempts} attempts</span>
                       </td>
-                      <td><StatusChip status={job.status} /></td>
-                      <td><span className="mono">{job.attemptCount} / {job.maxAttempts}</span></td>
-                      <td title={formatDateTime(job.createdAt)}>{relativeTime(job.createdAt)}</td>
-                      <td>
+                      <td className="run-attempts">{job.attemptCount} / {job.maxAttempts}</td>
+                      <td className="run-time" title={formatDateTime(job.createdAt)}>{relativeTime(job.createdAt)}</td>
+                      <td className="run-menu">
                         <div className="cell-actions">
-                          <Menu
+                          <Menu label={`Actions for ${job.task} ${shortId(job.id)}`}
                             items={[
                               { label: 'View details', icon: 'eye', onClick: () => navigate(`/runs/${job.id}`) },
                               { label: 'Copy run ID', icon: 'copy', onClick: () => { void navigator.clipboard.writeText(job.id); toast('Run ID copied') } },
@@ -259,13 +229,13 @@ export function RunsPage() {
               </table>
             </div>
           )}
-        {loaded && total > 0 && (
+        {loaded && !error && jobs.length > 0 && (
           <div className="table-foot">
-            <span className="muted small">Showing {start}–{end} of {total} runs</span>
-            <div className="pager">
-              <button type="button" className="btn sm" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><Icon name="chevronLeft" size={13} /> Previous</button>
-              <button type="button" className="btn sm" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>Next <Icon name="chevronRight" size={13} /></button>
-            </div>
+            <span className="muted small">{start}–{end} of {total} {total === 1 ? 'run' : 'runs'}</span>
+            {total > PAGE_SIZE && <div className="pager">
+              <button type="button" className="btn sm" disabled={page === 0} onClick={() => changePage(page - 1)}><Icon name="chevronLeft" size={13} /> Previous</button>
+              <button type="button" className="btn sm" disabled={!hasNext} onClick={() => changePage(page + 1)}>Next <Icon name="chevronRight" size={13} /></button>
+            </div>}
           </div>
         )}
       </div>
@@ -279,12 +249,13 @@ export function RunsPage() {
         footer={(
           <>
             <button type="button" className="btn" onClick={() => setCreateOpen(false)}>Cancel</button>
-            <button type="submit" form="create-run-form" className="btn primary" disabled={Boolean(creating) || !queueId || !task.trim()}>{creating ? 'Starting…' : 'Run task'}</button>
+            <button type="submit" form="create-run-form" className="btn primary" disabled={creating || !queueId || !task || !tasks.length}>{creating ? 'Starting…' : 'Run task'}</button>
           </>
         )}
       >
         <form id="create-run-form" className="field-wide" style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void submitCreate(e)}>
           {createError && <div className="callout error" role="alert" id="create-run-error">{createError}</div>}
+          {!queues.length && <p className="muted">A queue is required to start a run. <Link className="link" to="/queues">View queues</Link></p>}
           <label className="field"><span>Queue</span>
             <select className="input" value={queueId} onChange={(e) => setQueueId(e.target.value)} required>
               {queues.map((q) => <option key={q.id} value={q.id}>{q.name}{q.paused ? ' (paused)' : ''}</option>)}
@@ -297,7 +268,7 @@ export function RunsPage() {
               const found = tasks.find((t) => t.name === next)
               if (found?.payloadHint) setPayload(found.payloadHint)
             }}>
-              {tasks.filter((t) => t.enabled).map((t) => (
+              {tasks.map((t) => (
                 <option key={t.name} value={t.name}>{t.name}{t.builtin ? '' : ' (HTTP)'}</option>
               ))}
             </select>

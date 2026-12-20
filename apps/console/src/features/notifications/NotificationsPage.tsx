@@ -206,7 +206,7 @@ export function NotificationsPage() {
 
   return (
     <>
-      <PageHeader title="Notifications" subtitle="Send webhook or email alerts when runs finish or need a decision.">
+      <PageHeader title="Notifications">
         <button type="button" className="icon-btn" aria-label="Refresh notifications" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isAdmin && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New endpoint</button>}
       </PageHeader>
@@ -229,13 +229,7 @@ export function NotificationsPage() {
               hero
               icon="notifications"
               title="Get notified when runs finish"
-              description="Send a webhook or email when a run succeeds, gives up after all attempts, or needs a person to check an action."
-              action={isAdmin ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New endpoint</button> : undefined}
-              hints={[
-                { title: 'Webhooks', subtitle: 'Signed with HMAC-SHA256' },
-                { title: 'Email', subtitle: 'Sent through Resend' },
-                { title: 'Retries', subtitle: 'Backoff and delivery log' },
-              ]}
+              description="Send an email or webhook when a run succeeds, runs out of attempts or needs a decision."
             />
           ))
           : (
@@ -245,10 +239,10 @@ export function NotificationsPage() {
                 <tbody>
                   {endpoints.map((ep) => (
                     <tr key={ep.id}>
-                      <td><span className="cell-strong">{ep.name}</span>{!ep.enabled && <span className="muted" style={{ marginLeft: 6 }}>· disabled</span>}</td>
-                      <td><span className="chip neutral brand-pill"><BrandIcon name={ep.kind === 'email' ? 'email' : 'webhook'} size={12} /> {ep.kind}</span></td>
-                      <td className="mono">{ep.target}</td>
-                      <td>{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
+                      <td data-label="Name"><span className="cell-strong">{ep.name}</span>{!ep.enabled && <span className="muted" style={{ marginLeft: 6 }}>· disabled</span>}</td>
+                      <td data-label="Type"><span className="chip neutral brand-pill"><BrandIcon name={ep.kind === 'email' ? 'email' : 'webhook'} size={12} /> {ep.kind}</span></td>
+                      <td data-label="Target" className="mono">{ep.target}</td>
+                      <td data-label="Events">{ep.events.map((e) => e.replaceAll('.', ' ')).join(', ')}</td>
                       <td><div className="cell-actions">
                         {isAdmin && <button type="button" className="btn sm" disabled={testingId === ep.id} onClick={() => void sendTest(ep)}>{testingId === ep.id ? 'Sending…' : 'Send test'}</button>}
                         {isAdmin && <button type="button" className="btn sm" onClick={() => openEdit(ep)}>Edit</button>}
@@ -273,12 +267,12 @@ export function NotificationsPage() {
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id}>
-                    <td>{d.eventType.replaceAll('.', ' ')}</td>
-                    <td><span className="brand-pill"><BrandIcon name={d.endpointKind === 'email' ? 'email' : 'webhook'} size={13} /> {d.endpointName}</span></td>
-                    <td><StatusChip status={d.status} /></td>
-                    <td className="mono">{d.attempts}</td>
-                    <td className="muted">{d.lastError || '—'}</td>
-                    <td title={formatDateTime(d.createdAt)}>{relativeTime(d.createdAt)}</td>
+                    <td data-label="Event">{d.eventType.replaceAll('.', ' ')}</td>
+                    <td data-label="Endpoint"><span className="brand-pill"><BrandIcon name={d.endpointKind === 'email' ? 'email' : 'webhook'} size={13} /> {d.endpointName}</span></td>
+                    <td data-label="Status"><StatusChip status={d.status} /></td>
+                    <td data-label="Attempts" className="mono">{d.attempts}</td>
+                    <td data-label="Last error" className="muted">{d.lastError || '—'}</td>
+                    <td data-label="Created" title={formatDateTime(d.createdAt)}>{relativeTime(d.createdAt)}</td>
                     <td><div className="cell-actions">
                       {isAdmin && (d.status === 'failed' || d.status === 'dead') && (
                         <button type="button" className="btn sm" aria-label={`Retry delivery to ${d.endpointName}`} disabled={retryingId === d.id} onClick={() => void retryDelivery(d)}>{retryingId === d.id ? 'Retrying…' : 'Retry'}</button>

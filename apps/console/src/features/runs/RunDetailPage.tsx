@@ -5,7 +5,6 @@ import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job,
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, Icon, Modal, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
-import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
 type DetailTab = 'logs' | 'events' | 'payload'
@@ -246,27 +245,20 @@ export function RunDetailPage() {
 
   return (
     <>
-      <div className="crumb back"><Link to="/"><Icon name="arrowLeft" size={13} /> Runs</Link> / <span className="mono">{shortId(job.id)}</span></div>
-      <PageHeader eyebrow="Run details" title={job.task} subtitle={`Attempt ${job.attemptCount} of ${job.maxAttempts} · created ${relativeTime(job.createdAt)}`}>
-        <StatusChip status={job.status} />
+      <div className="crumb back"><Link to="/"><Icon name="arrowLeft" size={13} /> Runs</Link></div>
+      <PageHeader title={job.task} status={<StatusChip status={job.status} />}>
         {canOperate && ['ready', 'retry_wait', 'leased', 'held', 'scheduled'].includes(job.status) && (
           <button type="button" className="btn" disabled={cancelBusy} onClick={() => void cancelRun()}><Icon name="stop" size={13} /> {cancelBusy ? 'Cancelling…' : 'Cancel run'}</button>
         )}
         {isOperator && <button type="button" className="btn" onClick={() => setShareOpen(true)}><Icon name="copy" size={13} /> Share</button>}
-        {canOperate && <button type="button" className="btn primary" onClick={() => setAskOpen(true)}><Icon name="spark" size={14} /> Ask Cadelora</button>}
+        {canOperate && <button type="button" className="btn" onClick={() => setAskOpen(true)}><Icon name="assistant" size={14} /> Ask Cadelora</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="meta-line">
         <span>Run <b className="mono">{shortId(job.id, 12)}</b></span>
         <CopyButton value={job.id} label="Copy run ID" />
         <span className="dot" />
-        <span>Queue <b>{shortId(job.queueId)}</b></span>
-        <span className="dot" />
-        <span>Attempts <b>{job.attemptCount} of {job.maxAttempts}</b></span>
-        <span className="dot" />
-        <span>Created <b>{relativeTime(job.createdAt)}</b></span>
-        <span className="dot" />
-        <span>Duration <b>{lastAttempt ? formatDuration(lastAttempt.startedAt, lastAttempt.finishedAt) : '—'}</b></span>
+        <span>Last attempt <b>{lastAttempt ? formatDuration(lastAttempt.startedAt, lastAttempt.finishedAt) : '—'}</b></span>
       </div>
 
       <div className="detail-grid">
@@ -274,7 +266,7 @@ export function RunDetailPage() {
           <section className="card pad">
             <div className="timeline-head" style={{ marginBottom: 12 }}>
               <h2 style={{ margin: 0 }}>Attempts</h2>
-              <span className="muted small">{attempts.length} recorded</span>
+              <span className="muted small">{job.attemptCount} of {job.maxAttempts} used</span>
             </div>
             {attempts.length === 0 ? (
               <EmptyState icon="clock" title="No attempts yet" description="This run is waiting for a worker to pick it up." />
@@ -371,8 +363,6 @@ export function RunDetailPage() {
           <section className="card pad">
             <h2>Details</h2>
             <dl className="kv">
-              <dt>Status</dt><dd><StatusChip status={job.status} /></dd>
-              <dt>Task</dt><dd><span className="brand-pill">{brandForTask(job.task) && <BrandIcon name={brandForTask(job.task)!} size={14} />}{job.task}</span></dd>
               <dt>Queue</dt><dd className="mono">{shortId(job.queueId)}</dd>
               <dt>Created</dt><dd title={formatDateTime(job.createdAt)}>{formatDateTime(job.createdAt)}</dd>
               <dt>Updated</dt><dd title={formatDateTime(job.updatedAt)}>{relativeTime(job.updatedAt)}</dd>
@@ -449,7 +439,7 @@ export function RunDetailPage() {
             <div className="chat-thread" ref={threadRef} aria-live="polite">
               {chat.length === 0 && (
                 <div className="chat-empty">
-                  <div className="chat-mark">C</div>
+                  <img className="brand-mark" src="/favicon.svg" alt="" />
                   <p>Ask about this run. I can check what happened, why it stopped, and what to do next.</p>
                   <div className="suggestions">
                     {suggestions.map((s) => (
@@ -463,14 +453,14 @@ export function RunDetailPage() {
                   <div className="chat-row user" key={i}><div className="chat-bubble user">{m.content}</div></div>
                 ) : (
                   <div className="chat-row assistant" key={i}>
-                    <div className="chat-mark small">C</div>
+                    <img className="brand-mark" src="/favicon.svg" alt="" />
                     <div className="chat-bubble assistant"><Markdown text={m.content} /></div>
                   </div>
                 )
               ))}
               {asking && (
                 <div className="chat-row assistant">
-                  <div className="chat-mark small">C</div>
+                  <img className="brand-mark" src="/favicon.svg" alt="" />
                   <div className="chat-bubble assistant typing">Checking the run<span className="dots"><span>.</span><span>.</span><span>.</span></span></div>
                 </div>
               )}

@@ -73,7 +73,7 @@ export function OAuthConsentPage() {
 
   return (
     <div className="share-page oauth-page">
-      <header className="share-header"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></header>
+      <header className="share-header"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></header>
       <main className="share-card card pad">
         {!organization ? (
           <div className="oauth-pick">

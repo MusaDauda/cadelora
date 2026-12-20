@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, shortId, EmptyState, Icon, Menu, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function QueuesPage() {
@@ -141,7 +141,7 @@ export function QueuesPage() {
 
   return (
     <>
-      <PageHeader title="Queues" subtitle="Waiting, running and failed work by queue.">
+      <PageHeader title="Queues">
         <button type="button" className="icon-btn" aria-label="Refresh queues" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isOperator && <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New queue</button>}
       </PageHeader>
@@ -149,13 +149,17 @@ export function QueuesPage() {
       {queues.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Queues</div><div className="value">{queues.length}</div><div className="muted">{active} active · {queues.length - active} paused</div></div>
-        <div className="stat"><div className="label">Runs waiting</div><div className="value">{waiting}</div><div className="muted">across all queues</div></div>
-        <div className="stat"><div className="label">Running now</div><div className="value">{running}</div><div className="muted">across all queues</div></div>
-        <div className="stat"><div className="label">Needs a check</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div><div className="muted">pending actions</div></div>
+        <div className="stat"><div className="label">Runs waiting</div><div className="value">{waiting}</div></div>
+        <div className="stat"><div className="label">Running now</div><div className="value">{running}</div></div>
+        <div className="stat"><div className="label">Pending actions</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div></div>
       </div>
       )}
       {loading && !loaded ? <div className="card"><EmptyState icon="queues" title="Loading queues…" /></div>
-        : queues.length === 0 ? (error ? null : <div className="card"><EmptyState hero icon="queues" title="Group work into queues" description="Queues let you pause intake, watch waiting and running work, and tune capacity independently." action={isOperator ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New queue</button> : undefined} hints={[{ title: 'Pause intake', subtitle: 'In-flight runs finish' }, { title: 'Live counts', subtitle: 'Waiting, running, failed' }, { title: 'Independent', subtitle: 'One queue per workflow' }]} /></div>)
+        : queues.length === 0 ? (error ? null : (
+          <div className="card">
+            <EmptyState hero icon="queues" title="No queues yet" description="Use a queue to group runs, pause new work or set a retry limit." />
+          </div>
+        ))
         : (
           <div className="queue-grid">
             {queues.map((q) => (
@@ -163,7 +167,7 @@ export function QueuesPage() {
                 <div className="queue-head">
                   <div>
                     <div className="queue-name">{q.name}</div>
-                    <div className="muted mono mono-id">{q.id}<CopyButton value={q.id} label="Copy queue ID" /></div>
+                    <div className="muted mono mono-id" title={q.id}>{shortId(q.id)}<CopyButton value={q.id} label="Copy queue ID" /></div>
                   </div>
                   <StatusChip status={q.paused ? 'paused' : 'active'} />
                 </div>
@@ -177,9 +181,11 @@ export function QueuesPage() {
                   <span className="muted small">Max {q.maxAttempts} attempts · {q.pendingActions > 0 ? `${q.pendingActions} waiting for a check` : q.paused ? 'Paused' : 'No pending actions'}</span>
                   {isOperator && (
                     <div className="cell-actions">
-                      <button type="button" className="btn sm" aria-label={`Edit queue ${q.name}`} onClick={() => openEdit(q)}>Edit</button>
-                      <button type="button" className="btn sm danger" disabled={busy === q.id + 'delete'} onClick={() => void deleteQueue(q)}>{busy === q.id + 'delete' ? 'Deleting…' : 'Delete'}</button>
-                      <button type="button" className="btn sm" disabled={busy === q.id} onClick={() => void toggle(q)}>{busy === q.id ? 'Saving…' : q.paused ? 'Resume' : 'Pause'}</button>
+                      <Menu label={`Actions for ${q.name}`} items={[
+                        { label: 'Edit queue', icon: 'settings', onClick: () => openEdit(q) },
+                        { label: q.paused ? 'Resume queue' : 'Pause queue', icon: q.paused ? 'play' : 'pause', disabled: busy === q.id, onClick: () => void toggle(q) },
+                        { label: 'Delete queue', icon: 'trash', danger: true, disabled: busy === q.id + 'delete', onClick: () => void deleteQueue(q) },
+                      ]} />
                     </div>
                   )}
                 </div>

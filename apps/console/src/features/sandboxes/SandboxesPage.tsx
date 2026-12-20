@@ -348,7 +348,7 @@ export function SandboxesPage() {
 
   return (
     <>
-      <PageHeader title="Sandboxes" subtitle="Run code, preview web apps and keep files in isolated Linux machines.">
+      <PageHeader title="Sandboxes">
         <button type="button" className="icon-btn" aria-label="Refresh sandboxes" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {configured && canOperate && (
           <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New sandbox</button>
@@ -357,9 +357,9 @@ export function SandboxesPage() {
       {error && <div className="callout error" role="alert">{error}</div>}
       {sandboxes.length > 0 && (
         <div className="stat-grid cols-3">
-          <div className="stat"><span className="stat-icon"><Icon name="sandboxes" size={15} /></span><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
-          <div className="stat"><span className="stat-icon"><Icon name="billing" size={15} /></span><div className="label">Estimated compute</div><div className="value">${hourlyText(hourly)}/hr</div><div className="muted">while powered on</div></div>
-          <div className="stat"><span className="stat-icon"><Icon name="lock" size={15} /></span><div className="label">Limits</div><div className="value">3 active</div><div className="muted">up to 4 vCPU · 8 GiB each</div></div>
+          <div className="stat"><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
+          <div className="stat"><div className="label">Estimated compute</div><div className="value">${hourlyText(hourly)}/hr</div><div className="muted">while powered on</div></div>
+          <div className="stat"><div className="label">Limits</div><div className="value">3 active</div><div className="muted">up to 4 vCPU · 8 GiB each</div></div>
         </div>
       )}
       {!configured ? (
@@ -371,14 +371,8 @@ export function SandboxesPage() {
           <EmptyState
             hero
             icon="sandboxes"
-            title="Run code without managing a server"
-            description="Start an isolated Linux machine, run commands, upload files and share a live preview URL. Pause it when you're done and resume from the same files."
-            action={canOperate ? <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}><Icon name="plus" size={14} /> New sandbox</button> : undefined}
-            hints={[
-              { title: 'Any OCI image', subtitle: 'Node, Python, Debian, Ubuntu' },
-              { title: 'Files & ports', subtitle: 'Upload files, share previews' },
-              { title: '1–4 vCPU', subtitle: 'Up to 8 GiB memory each' },
-            ]}
+            title="No sandboxes yet"
+            description="Start a Linux machine to run commands, upload files or share a preview."
           />
         </div>
       ) : (
@@ -388,7 +382,7 @@ export function SandboxesPage() {
             const entries = history[sb.id] ?? []
             return (
               <div className="sandbox-row" key={sb.id} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                <div className="sandbox-summary">
                   <div className="sandbox-card-icon"><BrandIcon name={brandForImage(sb.baseImage)} size={17} /></div>
                   <div className="sandbox-main">
                     <div className="sandbox-head">

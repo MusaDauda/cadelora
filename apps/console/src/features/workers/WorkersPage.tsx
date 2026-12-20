@@ -133,16 +133,16 @@ export function WorkersPage() {
 
   return (
     <>
-      <PageHeader title="Workers" subtitle="Machines that claim runs from your queues and report their health.">
+      <PageHeader title="Workers">
         <button type="button" className="icon-btn" aria-label="Refresh workers" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isAdmin && <button type="button" className="btn primary" onClick={openConnect}><Icon name="plus" size={14} /> Connect worker</button>}
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
       {workers.length > 0 && (
         <div className="stat-grid cols-3">
-          <div className="stat"><span className="stat-icon"><Icon name="workers" size={15} /></span><div className="label">Workers</div><div className="value">{workers.length}</div><div className="muted">{active} active</div></div>
-          <div className="stat"><span className="stat-icon"><Icon name="activity" size={15} /></span><div className="label">Active runs</div><div className="value">{workers.reduce((n, w) => n + w.activeLeases, 0)}</div><div className="muted">{workers.reduce((n, w) => n + w.running, 0)} running now</div></div>
-          <div className="stat"><span className="stat-icon"><Icon name="check" size={15} /></span><div className="label">Attempts</div><div className="value">{workers.reduce((n, w) => n + w.totalAttempts, 0)}</div><div className="muted">{workers.reduce((n, w) => n + w.succeeded, 0)} succeeded</div></div>
+          <div className="stat"><div className="label">Workers</div><div className="value">{workers.length}</div><div className="muted">{active} active</div></div>
+          <div className="stat"><div className="label">Active runs</div><div className="value">{workers.reduce((n, w) => n + w.activeLeases, 0)}</div><div className="muted">{workers.reduce((n, w) => n + w.running, 0)} running now</div></div>
+          <div className="stat"><div className="label">Attempts</div><div className="value">{workers.reduce((n, w) => n + w.totalAttempts, 0)}</div><div className="muted">{workers.reduce((n, w) => n + w.succeeded, 0)} succeeded</div></div>
         </div>
       )}
       <div className="card">
@@ -152,13 +152,7 @@ export function WorkersPage() {
               hero
               icon="workers"
               title="Connect your first worker"
-              description="Workers claim runs from your queues, send heartbeats and complete attempts. A workspace token only lets a worker claim this workspace's queues."
-              action={isAdmin ? <button type="button" className="btn primary" onClick={openConnect}><Icon name="plus" size={14} /> Connect worker</button> : undefined}
-              hints={[
-                { title: 'Scoped token', subtitle: 'One workspace only' },
-                { title: 'Fenced leases', subtitle: 'Stale workers cannot finish work' },
-                { title: 'Revoke anytime', subtitle: 'Access ends immediately' },
-              ]}
+              description="Connect a worker to pick up runs from one queue or the whole workspace."
             />
           ))
           : (
@@ -168,15 +162,15 @@ export function WorkersPage() {
                 <tbody>
                   {workers.map((w) => (
                     <tr key={w.id}>
-                      <td className="mono" title={w.id}>{shortId(w.id, 16)}</td>
-                      <td><StatusChip status={w.status} /></td>
-                      <td>{w.queueName || 'All queues'}</td>
-                      <td className="mono">{w.activeLeases}</td>
-                      <td className="mono">{w.running}</td>
-                      <td className="mono">{w.totalAttempts}</td>
-                      <td className="mono">{w.succeeded}</td>
-                      <td className="mono">{w.failed}</td>
-                      <td title={w.lastSeenAt ? formatDateTime(w.lastSeenAt) : undefined}>{relativeTime(w.lastSeenAt)}</td>
+                      <td data-label="Worker" className="mono" title={w.id}>{shortId(w.id, 16)}</td>
+                      <td data-label="Status"><StatusChip status={w.status} /></td>
+                      <td data-label="Queue">{w.queueName || 'All queues'}</td>
+                      <td data-label="Active runs" className="mono">{w.activeLeases}</td>
+                      <td data-label="Running" className="mono">{w.running}</td>
+                      <td data-label="Attempts" className="mono">{w.totalAttempts}</td>
+                      <td data-label="Succeeded" className="mono">{w.succeeded}</td>
+                      <td data-label="Failed" className="mono">{w.failed}</td>
+                      <td data-label="Last seen" title={w.lastSeenAt ? formatDateTime(w.lastSeenAt) : undefined}>{relativeTime(w.lastSeenAt)}</td>
                       <td><div className="cell-actions">
                         {isOperator && (w.status === 'active' || w.status === 'idle') && <button type="button" className="btn sm" disabled={busy === 'worker:' + w.id} aria-label={`Drain worker ${w.id}`} onClick={() => void controlWorker(w, 'drain')}>Drain</button>}
                         {isOperator && (w.status === 'active' || w.status === 'idle') && <button type="button" className="btn sm danger" disabled={busy === 'worker:' + w.id} aria-label={`Stop worker ${w.id}`} onClick={() => void controlWorker(w, 'stop')}>Stop</button>}
@@ -208,12 +202,12 @@ export function WorkersPage() {
                 <tbody>
                   {tokens.map((t) => (
                     <tr key={t.id}>
-                      <td><span className="cell-strong">{t.name}</span></td>
-                      <td className="mono">{t.prefix}…</td>
-                      <td>{t.queueName || 'All queues'}</td>
-                      <td>{formatDateTime(t.createdAt)}</td>
-                      <td>{t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'Never'}</td>
-                      <td><StatusChip status={t.revokedAt ? 'revoked' : 'active'} /></td>
+                      <td data-label="Name"><span className="cell-strong">{t.name}</span></td>
+                      <td data-label="Token" className="mono">{t.prefix}…</td>
+                      <td data-label="Queue">{t.queueName || 'All queues'}</td>
+                      <td data-label="Created">{formatDateTime(t.createdAt)}</td>
+                      <td data-label="Last used">{t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'Never'}</td>
+                      <td data-label="Status"><StatusChip status={t.revokedAt ? 'revoked' : 'active'} /></td>
                       <td><div className="cell-actions">{!t.revokedAt && <button type="button" className="btn sm danger" disabled={busy === t.id} onClick={() => void revokeToken(t)}>{busy === t.id ? 'Revoking…' : 'Revoke'}</button>}</div></td>
                     </tr>
                   ))}

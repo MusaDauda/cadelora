@@ -81,5 +81,22 @@
     ],
     "specFilePath": ".agent/tasks/TASK-6.json",
     "passes": true
+  },
+  {
+    "id": "TASK-7",
+    "title": "Redesign the operator console and daily usage chart",
+    "category": "design",
+    "milestone": "M6",
+    "flows": [
+      "FLOW-1",
+      "FLOW-2",
+      "FLOW-3",
+      "FLOW-4"
+    ],
+    "dependencies": [
+      "TASK-6"
+    ],
+    "specFilePath": ".agent/tasks/TASK-7.json",
+    "passes": true
   }
 ]

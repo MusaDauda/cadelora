@@ -29,7 +29,7 @@ export function SharePage() {
 
   return (
     <div className="share-page">
-      <header className="share-header"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></header>
+      <header className="share-header"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></header>
       {loading ? <div className="card pad"><div className="empty">Loading run status…</div></div>
         : error ? <div className="card pad share-error"><h1>Link unavailable</h1><p className="muted">{error}</p></div>
         : run && (

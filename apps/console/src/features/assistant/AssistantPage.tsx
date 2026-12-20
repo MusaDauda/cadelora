@@ -119,14 +119,14 @@ export function AssistantPage() {
 
   return (
     <div className="assistant-page">
-      <PageHeader title="Assistant" subtitle="Ask about runs or tell Cadelora to run tasks, schedules and sandboxes.">
+      <PageHeader title="Assistant">
         {hasChat && <button type="button" className="btn sm" disabled={asking} onClick={newChat}>New chat</button>}
       </PageHeader>
 
-      <div className={`assistant-shell ${hasChat ? 'active' : 'empty'}`}>
+      <div className={`assistant-shell ${hasChat ? 'active' : 'welcome'}`}>
         {!hasChat ? (
           <div className="assistant-empty">
-            <div className="assistant-empty-mark" aria-hidden="true"><Icon name="spark" size={18} /></div>
+            <div className="assistant-empty-mark" aria-hidden="true"><Icon name="assistant" size={18} /></div>
             <h2>What can I help you run?</h2>
             <p>Ask about a run, or tell me to start work across your queues, schedules and sandboxes.</p>
             {composer}
@@ -148,7 +148,7 @@ export function AssistantPage() {
                   <div className="assistant-row user" key={i}><div className="assistant-bubble user">{m.content}</div></div>
                 ) : (
                   <div className="assistant-row assistant" key={i}>
-                    <div className="assistant-avatar" aria-hidden="true">C</div>
+                    <img className="brand-mark" src="/favicon.svg" alt="" />
                     <div className="assistant-bubble assistant"><Markdown text={m.content} /></div>
                   </div>
                 )
@@ -164,7 +164,7 @@ export function AssistantPage() {
               )}
               {asking && (
                 <div className="assistant-row assistant">
-                  <div className="assistant-avatar" aria-hidden="true">C</div>
+                  <img className="brand-mark" src="/favicon.svg" alt="" />
                   <div className="assistant-bubble assistant typing">Working on it<span className="dots"><span>.</span><span>.</span><span>.</span></span></div>
                 </div>
               )}

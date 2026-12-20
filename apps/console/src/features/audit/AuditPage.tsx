@@ -65,7 +65,7 @@ export function AuditPage() {
 
   return (
     <>
-      <PageHeader title="Audit log" subtitle="Who changed what, and when.">
+      <PageHeader title="Audit log">
         <button type="button" className="icon-btn" aria-label="Refresh audit log" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
@@ -92,11 +92,11 @@ export function AuditPage() {
                     <tbody>
                       {entries.map((e) => (
                         <tr key={e.id}>
-                          <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
-                          <td><div className="cell-strong">{e.actorId || 'system'}</div><div className="cell-sub">{e.actorType}</div></td>
-                          <td><span className="chip neutral brand-pill" title={e.action}>{brandForAuditAction(e.action) && <BrandIcon name={brandForAuditAction(e.action)!} size={12} />}{actionLabel(e.action)}</span></td>
-                          <td className="mono">{e.targetType ? `${e.targetType} ${shortId(e.targetId)}` : '—'}</td>
-                          <td className="muted small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.metadata ? JSON.stringify(e.metadata) : undefined}>{metadataSummary(e.metadata)}</td>
+                          <td data-label="When" title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
+                          <td data-label="Actor"><div className="cell-strong">{e.actorId || 'system'}</div><div className="cell-sub">{e.actorType}</div></td>
+                          <td data-label="Action"><span className="chip neutral brand-pill" title={e.action}>{brandForAuditAction(e.action) && <BrandIcon name={brandForAuditAction(e.action)!} size={12} />}{actionLabel(e.action)}</span></td>
+                          <td data-label="Target" className="mono">{e.targetType ? `${e.targetType} ${shortId(e.targetId)}` : '—'}</td>
+                          <td data-label="Details" className="muted small" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.metadata ? JSON.stringify(e.metadata) : undefined}>{metadataSummary(e.metadata)}</td>
                         </tr>
                       ))}
                     </tbody>

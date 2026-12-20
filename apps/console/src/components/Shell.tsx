@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { OrganizationSwitcher, UserButton, useOrganization } from '@clerk/react'
+import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { OrganizationSwitcher, UserButton } from '@clerk/react'
 import { Icon, StatusChip, useTheme, type IconName } from './ui'
 
 export { StatusChip }
@@ -9,14 +9,19 @@ type NavItem = { label: string; path: string; icon: IconName }
 
 const groups: { label: string; items: NavItem[] }[] = [
   {
-    label: 'Workspace',
+    label: 'Operations',
     items: [
       { label: 'Runs', path: '/', icon: 'runs' },
-      { label: 'Assistant', path: '/assistant', icon: 'spark' },
-      { label: 'Tasks', path: '/tasks', icon: 'zap' },
+      { label: 'Assistant', path: '/assistant', icon: 'assistant' },
+      { label: 'Tasks', path: '/tasks', icon: 'tasks' },
       { label: 'Actions', path: '/actions', icon: 'actions' },
       { label: 'Schedules', path: '/schedules', icon: 'schedules' },
       { label: 'Batches', path: '/batches', icon: 'batches' },
+    ],
+  },
+  {
+    label: 'Infrastructure',
+    items: [
       { label: 'Queues', path: '/queues', icon: 'queues' },
       { label: 'Workers', path: '/workers', icon: 'workers' },
       { label: 'Files', path: '/artifacts', icon: 'artifacts' },
@@ -24,7 +29,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: 'Manage',
+    label: 'Workspace',
     items: [
       { label: 'Notifications', path: '/notifications', icon: 'notifications' },
       { label: 'Usage & billing', path: '/usage-billing', icon: 'billing' },
@@ -34,31 +39,94 @@ const groups: { label: string; items: NavItem[] }[] = [
   },
 ]
 
-const pageTitles: [string, string][] = [
-  ['/runs', 'Runs'], ['/assistant', 'Assistant'], ['/tasks', 'Tasks'], ['/actions', 'Actions'], ['/schedules', 'Schedules'], ['/batches', 'Batches'],
-  ['/artifacts', 'Files'], ['/sandboxes', 'Sandboxes'], ['/queues', 'Queues'], ['/workers', 'Workers'],
-  ['/notifications', 'Notifications'], ['/usage-billing', 'Usage & billing'], ['/settings', 'Settings'],
-  ['/audit', 'Audit log'],
-]
+const pages = groups.flatMap(group => group.items)
 
-function pageTitle(pathname: string) {
-  if (pathname === '/') return 'Runs'
-  const match = pageTitles.find(([prefix]) => pathname.startsWith(prefix))
-  return match ? match[1] : 'Cadelora'
+const shortcuts = pages.filter(item => ['/', '/tasks', '/sandboxes'].includes(item.path))
+
+function RunSearch() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const onRuns = pathname === '/'
+  const current = onRuns ? params.get('q') ?? '' : ''
+  const [query, setQuery] = useState(current)
+  const [expanded, setExpanded] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => { setQuery(current) }, [current])
+
+  useEffect(() => {
+    const value = query.trim()
+    if (!onRuns || value === current) return
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(params)
+      if (value) next.set('q', value)
+      else next.delete('q')
+      next.delete('page')
+      setParams(next, { replace: true })
+    }, 220)
+    return () => window.clearTimeout(timer)
+  }, [onRuns, current, query, params, setParams])
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!onRuns) navigate(query.trim() ? `/?q=${encodeURIComponent(query.trim())}` : '/')
+    input.current?.blur()
+  }
+
+  useEffect(() => {
+    if (expanded) input.current?.focus()
+  }, [expanded])
+
+  useEffect(() => {
+    function focusSearch(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || document.body.style.overflow === 'hidden') return
+      e.preventDefault()
+      setExpanded(true)
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [])
+
+  return (
+    <>
+      <button ref={trigger} type="button" className="icon-btn open-search" aria-label="Search runs"
+        aria-expanded={expanded || Boolean(onRuns && query)} onClick={() => { setExpanded(true); input.current?.focus() }}>
+        <Icon name="search" size={21} />
+      </button>
+      <form className={`global-search ${expanded || (onRuns && query) ? 'expanded' : ''}`} role="search" onSubmit={submit}
+        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setExpanded(false) }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            setQuery('')
+            setExpanded(false)
+            trigger.current?.focus()
+          }
+        }}>
+        <Icon name="search" size={16} />
+        <input ref={input} value={query} onChange={e => setQuery(e.target.value)}
+          aria-label="Search runs by ID or task" placeholder="Search runs" title="Search by run ID or task" />
+        {query ? (
+          <button type="button" className="search-clear" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus() }}>
+            <Icon name="close" size={14} />
+          </button>
+        ) : <kbd>{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
+      </form>
+    </>
+  )
 }
 
 export function Shell() {
-  const { organization } = useOrganization()
   const location = useLocation()
-  const navigate = useNavigate()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const searchRef = useRef<HTMLInputElement>(null)
+  const [compact, setCompact] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
-  const menuBtnRef = useRef<HTMLButtonElement>(null)
-  const workspace = organization?.name || 'Workspace'
-  const title = pageTitle(location.pathname)
+  const activePath = location.pathname.startsWith('/runs/') ? '/' : location.pathname
+  const title = pages.find(item => item.path === activePath)?.label ?? 'Cadelora'
+  const themeLabel = theme === 'dark' ? 'Light mode' : 'Dark mode'
 
   useEffect(() => {
     document.title = `${title} · Cadelora`
@@ -66,10 +134,14 @@ export function Shell() {
 
   useEffect(() => {
     setNavOpen(false)
+    window.scrollTo(0, 0)
   }, [location.pathname])
 
   useEffect(() => {
     if (!navOpen) return
+    const desktop = window.matchMedia('(min-width: 921px)')
+    const close = () => setNavOpen(false)
+    desktop.addEventListener('change', close)
     const previous = document.activeElement as HTMLElement | null
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
@@ -93,58 +165,35 @@ export function Shell() {
       }
     }
     document.addEventListener('keydown', onKey)
-    window.setTimeout(() => sidebarRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus(), 0)
+    const timer = window.setTimeout(() => sidebarRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus(), 0)
     return () => {
+      window.clearTimeout(timer)
+      desktop.removeEventListener('change', close)
       document.removeEventListener('keydown', onKey)
       document.body.style.overflow = ''
-      ;(previous ?? menuBtnRef.current)?.focus?.()
+      previous?.focus()
     }
   }, [navOpen])
 
-  useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    if (location.pathname === '/') setQuery(params.get('q') ?? '')
-  }, [location.pathname, location.search])
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        searchRef.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  function submitSearch(e: FormEvent) {
-    e.preventDefault()
-    const q = query.trim()
-    navigate(q ? `/?q=${encodeURIComponent(q)}` : '/')
-  }
-
   return (
-    <div className="app">
+    <div className={compact ? 'app compact' : 'app'}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside ref={sidebarRef} className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Sidebar" aria-hidden={undefined}>
+      <aside ref={sidebarRef} className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Sidebar" id="sidebar">
         <div className="brand">
-          <span className="brand-mark">C</span>
-          <span className="brand-word">cadelora</span>
+          <img className="brand-mark" src="/favicon.svg" alt="" />
+          <span className="brand-word">Cadelora</span>
           <button type="button" className="icon-btn sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}>
             <Icon name="close" size={15} />
           </button>
-        </div>
-        <div className="workspace-row" title={workspace}>
-          <div className="workspace-avatar small">{workspace.slice(0, 1).toUpperCase()}</div>
-          <span className="workspace-name">{workspace}</span>
         </div>
         <nav className="nav-groups" aria-label="Main navigation">
           {groups.map((group) => (
             <div className="nav-group" key={group.label}>
               <div className="nav-label">{group.label}</div>
               {group.items.map((item) => (
-                <NavLink key={item.path} to={item.path} end={item.path === '/'} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                  <Icon name={item.icon} size={15} />
+                <NavLink key={item.path} to={item.path} title={item.label} aria-label={item.label} onClick={() => setNavOpen(false)}
+                  className={`nav-item ${item.path === activePath ? 'active' : ''}`}>
+                  <Icon name={item.icon} size={17} />
                   <span>{item.label}</span>
                 </NavLink>
               ))}
@@ -152,64 +201,59 @@ export function Shell() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <a className="nav-item subtle" href="/api/v1/status" target="_blank" rel="noreferrer">
+          <a className="nav-item" title="Status" aria-label="Status" href="/api/v1/status" target="_blank" rel="noreferrer">
             <Icon name="activity" size={15} />
             <span>Status</span>
             <Icon name="external" size={11} className="nav-ext" />
           </a>
-          <a className="nav-item subtle" href="https://github.com/MusaDauda/cadelora#readme" target="_blank" rel="noreferrer">
+          <a className="nav-item" title="Docs" aria-label="Docs" href="https://github.com/MusaDauda/cadelora#readme" target="_blank" rel="noreferrer">
             <Icon name="book" size={15} />
             <span>Docs</span>
             <Icon name="external" size={11} className="nav-ext" />
           </a>
-          <button type="button" className="nav-item subtle nav-button" aria-pressed={theme === 'light'} onClick={toggle}>
+          <button type="button" className="nav-item" title={themeLabel} aria-label={themeLabel} onClick={toggle}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
-            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            <span>{themeLabel}</span>
           </button>
         </div>
       </aside>
       {navOpen && <div className="nav-scrim" role="presentation" onClick={() => setNavOpen(false)} />}
-      <div className="main">
+      <div className="main" inert={navOpen}>
         <header className="topbar">
-          <button ref={menuBtnRef} type="button" className="icon-btn mobile-menu" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
-            <Icon name="menu" size={16} />
+          <img className="brand-mark" src="/favicon.svg" alt="Cadelora" />
+          <button type="button" className="icon-btn desktop-menu" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-controls="sidebar" aria-expanded={!compact} onClick={() => setCompact(!compact)}>
+            <Icon name="sidebar" size={18} />
           </button>
-          <div className="crumb">
-            <span>{workspace}</span>
-            <span className="crumb-sep">/</span>
-            <b>{title}</b>
-          </div>
-          <form className="global-search" onSubmit={submitSearch} role="search">
-            <Icon name="search" size={14} />
-            <input
-              ref={searchRef}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search runs, queues, workers…"
-              aria-label="Search runs, queues and workers"
-            />
-            <kbd>⌘K</kbd>
-          </form>
-          <div className="topbar-right">
-            <NavLink to="/notifications" className="icon-btn" aria-label="Notifications">
-              <Icon name="bell" size={16} />
-            </NavLink>
-            <OrganizationSwitcher hidePersonal />
-            <UserButton />
-          </div>
+          <div className="workspace-switcher"><OrganizationSwitcher hidePersonal appearance={{ elements: {
+            organizationSwitcherTrigger: { color: 'var(--ink)', maxWidth: '100%' },
+            organizationPreviewMainIdentifier: { color: 'var(--ink)' },
+          } }} /></div>
+          <RunSearch key={location.pathname} />
+          <UserButton />
         </header>
         <main className="content" id="main-content"><Outlet /></main>
+        <nav className="bottom-nav" aria-label="Quick navigation">
+          {shortcuts.map(item => (
+            <NavLink key={item.path} to={item.path} className={activePath === item.path ? 'selected' : ''}>
+              <Icon name={item.icon} size={22} />{item.label}
+            </NavLink>
+          ))}
+          <button type="button" className={shortcuts.some(item => item.path === activePath) ? '' : 'selected'}
+            aria-label="More" aria-controls="sidebar" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+            <Icon name="grid" size={22} />More
+          </button>
+        </nav>
       </div>
     </div>
   )
 }
 
-export function PageHeader({ title, subtitle, children, eyebrow }: { title: string; subtitle?: string; children?: ReactNode; eyebrow?: string }) {
+export function PageHeader({ title, subtitle, children, status }: { title: string; subtitle?: string; children?: ReactNode; status?: ReactNode }) {
   return (
     <div className="page-head">
       <div>
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h1>{title}</h1>
+        <div className="page-title"><h1>{title}</h1>{status}</div>
         {subtitle && <p className="sub">{subtitle}</p>}
       </div>
       {children && <div className="actions">{children}</div>}

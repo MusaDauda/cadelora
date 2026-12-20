@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
@@ -10,12 +10,47 @@ function minutes(seconds: number) { return Math.round(seconds / 60) }
 function capLabel(mode: string) { return mode === 'hard_cap' ? 'Stops at limit' : mode === 'soft_cap' ? 'Billed overage' : mode.replaceAll('_', ' ') }
 function reasonLabel(reason: string) { return reason.replaceAll('_', ' ') }
 
+type WorkerDay = { date: string; seconds: number }
+
+function WorkerChart({ days }: { days: WorkerDay[] }) {
+  const [selected, setSelected] = useState<string>()
+  const active = days.find(day => day.date === selected) ?? days.at(-1)
+  if (!active) return <p className="muted">Daily usage is unavailable.</p>
+  const peak = Math.max(...days.map(day => day.seconds))
+  if (!peak) return <EmptyState icon="activity" title="No worker usage in the last 14 days" />
+  const scale = Math.ceil(peak / 60)
+  const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const label = (day: WorkerDay) => date.format(new Date(day.date))
+  const duration = (day: WorkerDay) => `${Math.floor(day.seconds / 60)}m ${day.seconds % 60}s`
+
+  return (
+    <figure className="worker-chart">
+      <figcaption>
+        <span>Worker time · Last 14 days (UTC)</span>
+        <output>{label(active)} · {duration(active)}</output>
+      </figcaption>
+      <div className="usage-chart">
+        <div className="usage-scale" aria-hidden="true"><span>{scale} min</span><span>{scale / 2}</span><span>0</span></div>
+        {days.map((day, i) => (
+          <button type="button" key={day.date} className="usage-bar-col" aria-pressed={active === day}
+            aria-label={`${label(day)}, ${duration(day)}`} onClick={() => setSelected(day.date)}
+            onFocus={() => setSelected(day.date)} onPointerEnter={() => setSelected(day.date)}>
+            <span className="usage-bar" style={{ height: `${day.seconds / (scale * 60) * 100}%` }} />
+            {(i === 0 || i === 4 || i === 9 || i === days.length - 1) && <span className="usage-bar-label">{label(day)}</span>}
+          </button>
+        ))}
+      </div>
+    </figure>
+  )
+}
+
 export function UsageBillingPage() {
   const { getToken } = useAuth()
   const { canBill } = useRole()
   const confirm = useConfirm()
   const toast = useToast()
   const [summary, setSummary] = useState<UsageSummary | null>(null)
+  const [days, setDays] = useState<WorkerDay[]>([])
   const [events, setEvents] = useState<UsageEvent[]>([])
   const [billing, setBilling] = useState<Billing | null>(null)
   const [plans, setPlans] = useState<BillingPlan[]>([])
@@ -32,11 +67,12 @@ export function UsageBillingPage() {
     try {
       const token = await getToken()
       const [usageData, billingData] = await Promise.all([
-        apiFetch<{ summary: UsageSummary; events: UsageEvent[] }>('/api/v1/usage', token),
+        apiFetch<{ summary: UsageSummary; events: UsageEvent[]; dailyWorkerUsage: WorkerDay[] }>('/api/v1/usage', token),
         apiFetch<{ billing: Billing | null; configured: boolean; plans: BillingPlan[] }>('/api/v1/billing', token),
       ])
       setSummary(usageData.summary)
       setEvents(usageData.events ?? [])
+      setDays(usageData.dailyWorkerUsage ?? [])
       setBilling(billingData.billing)
       setPlans(billingData.plans ?? [])
       setConfigured(billingData.configured)
@@ -123,27 +159,9 @@ export function UsageBillingPage() {
     : 0
   const barTone = usedPercent >= 95 ? 'over' : usedPercent >= 70 ? 'warn' : ''
 
-  const chart = useMemo(() => {
-    const days: { key: string; label: string; seconds: number }[] = []
-    const now = new Date()
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
-      days.push({ key: `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`, label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), seconds: 0 })
-    }
-    const byKey = new Map(days.map((d) => [d.key, d]))
-    for (const e of events) {
-      const d = new Date(e.createdAt)
-      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-      const bucket = byKey.get(key)
-      if (bucket) bucket.seconds += e.seconds
-    }
-    const max = Math.max(1, ...days.map((d) => d.seconds))
-    return { days, max }
-  }, [events])
-
   return (
     <>
-      <PageHeader title="Usage & billing" subtitle="Worker minutes, spend and plan for the current billing period.">
+      <PageHeader title="Usage & billing">
         <button type="button" className="icon-btn" aria-label="Refresh usage" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {error && <div className="callout error" role="alert">{error}</div>}
@@ -151,19 +169,16 @@ export function UsageBillingPage() {
         <>
           <div className="stat-grid cols-3">
             <div className="stat">
-              <span className="stat-icon"><Icon name="layers" size={15} /></span>
               <div className="label">Plan</div>
               <div className="value" style={{ textTransform: 'capitalize' }}>{summary.plan}</div>
               <div className="muted">{summary.state.replaceAll('_', ' ')} · {capLabel(summary.capMode)}</div>
             </div>
             <div className="stat">
-              <span className="stat-icon"><Icon name="clock" size={15} /></span>
               <div className="label">Used this month</div>
               <div className="value">{minutes(summary.usedSeconds)} min</div>
               <div className="muted">of {minutes(summary.includedSeconds)} min · {minutes(summary.remainingSeconds)} left</div>
             </div>
             <div className="stat">
-              <span className="stat-icon"><Icon name="billing" size={15} /></span>
               <div className="label">Spend</div>
               <div className="value">{formatUsd(summary.billedCents)}</div>
               <div className="muted">{summary.spendCapCents > 0 ? `of ${formatUsd(summary.spendCapCents)} spend cap` : 'no spend cap set'}</div>
@@ -172,7 +187,7 @@ export function UsageBillingPage() {
 
           <section className="card pad">
             <div className="timeline-head" style={{ marginBottom: 10 }}>
-              <h2 style={{ margin: 0 }}>Usage this period</h2>
+              <h2 style={{ margin: 0 }}>Monthly allowance</h2>
               <span className="muted small">{usedPercent}% of allowance</span>
             </div>
             <div className="progress" role="progressbar" aria-valuenow={usedPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Monthly allowance used">
@@ -185,17 +200,7 @@ export function UsageBillingPage() {
               {summary.sandboxSeconds ? <><span className="dot" /><span>{Math.round((summary.sandboxSeconds ?? 0) / 60)} vCPU-min · {formatUsd(summary.sandboxCostCents ?? 0)} sandbox</span></> : null}
             </div>
             <div className="divider" />
-            <h2>Last 14 days</h2>
-            {events.length === 0 ? <EmptyState icon="activity" title="No usage yet this month" description="Completed attempts and sandbox usage will show up here." /> : (
-              <div className="usage-chart" aria-label="Worker seconds used per day">
-                {chart.days.map((d, i) => (
-                  <div className="usage-bar-col" key={d.key} title={`${d.label}: ${minutes(d.seconds)} min`}>
-                    <div className="usage-bar" style={{ height: `${Math.max(2, Math.round((d.seconds / chart.max) * 100))}%`, opacity: d.seconds === 0 ? .18 : .85 }} />
-                    {(i % 3 === 0 || i === chart.days.length - 1) && <span className="usage-bar-label">{d.label.split(' ')[0]}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
+            <WorkerChart days={days} />
           </section>
 
           <section className="card pad" style={{ marginTop: 14 }}>
@@ -234,9 +239,9 @@ export function UsageBillingPage() {
                     </div>
                     <div className="muted">{minutes(plan.includedSeconds)} worker minutes / month</div>
                     <div className="muted">Up to {plan.maxConcurrency} concurrent runs</div>
-                    {canBill && (
-                      <button type="button" className="btn primary" style={{ marginTop: 8 }} disabled={!configured || !plan.available || busy === plan.id || current || hasSubscription} onClick={() => void startCheckout(plan.id)}>
-                        {current ? 'Current plan' : busy === plan.id ? 'Starting…' : hasSubscription ? 'Manage plan above' : `Choose ${plan.name}`}
+                    {canBill && !current && !hasSubscription && configured && (
+                      <button type="button" className="btn primary" style={{ marginTop: 8 }} disabled={!plan.available || busy === plan.id} onClick={() => void startCheckout(plan.id)}>
+                        {busy === plan.id ? 'Starting…' : `Choose ${plan.name}`}
                       </button>
                     )}
                   </div>
@@ -251,7 +256,7 @@ export function UsageBillingPage() {
               <div className="timeline-head">
                 <div>
                   <h2 style={{ marginBottom: 2 }}>Usage events</h2>
-                  <p className="muted">Recent billable and free usage recorded for this workspace.</p>
+                  <p className="muted">Up to 50 recent events this month.</p>
                 </div>
                 {events.length > 5 && <button type="button" className="btn sm" onClick={() => setShowAllEvents((v) => !v)}>{showAllEvents ? 'Show less' : `Show all ${events.length}`}</button>}
               </div>
@@ -263,11 +268,11 @@ export function UsageBillingPage() {
                   <tbody>
                     {(showAllEvents ? events : events.slice(0, 5)).map((e) => (
                       <tr key={e.id}>
-                        <td title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
-                        <td className="mono">{e.jobId ? shortId(e.jobId) : e.sandboxId ? `sandbox ${shortId(e.sandboxId, 6)}` : '—'}</td>
-                        <td><span className="chip neutral">{reasonLabel(e.reason)}</span></td>
-                        <td className="mono">{e.metricCode === 'sandbox_vcpu_seconds' ? `${Math.round(e.seconds / 60)} vCPU-min` : `${e.seconds}s`}</td>
-                        <td>{e.costCents === 0 ? <span className="muted">Included</span> : formatUsd(e.costCents)}</td>
+                        <td data-label="When" title={formatDateTime(e.createdAt)}>{relativeTime(e.createdAt)}</td>
+                        <td data-label="Run" className="mono">{e.jobId ? shortId(e.jobId) : e.sandboxId ? `sandbox ${shortId(e.sandboxId, 6)}` : '—'}</td>
+                        <td data-label="Reason"><span className="chip neutral">{reasonLabel(e.reason)}</span></td>
+                        <td data-label="Amount" className="mono">{e.metricCode === 'sandbox_vcpu_seconds' ? `${Math.round(e.seconds / 60)} vCPU-min` : `${e.seconds}s`}</td>
+                        <td data-label="Cost">{e.costCents === 0 ? <span className="muted">Included</span> : formatUsd(e.costCents)}</td>
                       </tr>
                     ))}
                   </tbody>

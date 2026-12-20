@@ -26,7 +26,7 @@ export default function App() {
   }
   return (
     <>
-      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><span className="brand-mark">C</span><span className="brand-word">cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div></Show>
+      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div></Show>
       <Show when="signed-in">
         <Routes>
           <Route path="/oauth/authorize" element={<OAuthConsentPage />} />
