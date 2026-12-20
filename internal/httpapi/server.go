@@ -154,7 +154,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/healthz" || path == "/readyz" || path == "/metrics" || path == "/openapi.yaml" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
+		if path == "/healthz" || path == "/readyz" || path == "/metrics" || path == "/openapi.yaml" || path == "/llms.txt" || path == "/api/v1/status" || path == "/api/v1/billing/webhook" ||
 			strings.HasPrefix(path, "/api/v1/share/") || strings.HasPrefix(path, "/.well-known/") ||
 			path == "/oauth/register" || path == "/oauth/token" || path == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
@@ -367,6 +367,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
 	s.mux.HandleFunc("POST /api/v1/assistant", s.generalAssistantChat)
+	s.mux.HandleFunc("GET /llms.txt", s.llmsTxt)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancelRun)
 	s.mux.HandleFunc("GET /api/v1/share/{token}", s.getSharedRun)
@@ -2566,6 +2567,84 @@ func (s *Server) replayRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"job": job})
+}
+
+func (s *Server) publicOrigin(r *http.Request) string {
+	if origin := strings.TrimRight(s.cfg.PublicURL, "/"); origin != "" {
+		return origin
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func (s *Server) llmsTxt(w http.ResponseWriter, r *http.Request) {
+	origin := s.publicOrigin(r)
+	body := `# Cadelora
+
+Cadelora is a durable job orchestration platform for background work and AI agents. Use it to run tasks on queues, schedule recurring work, process batches, inspect runs, manage workers, and run isolated sandboxes.
+
+## Connect an AI assistant with MCP
+
+MCP endpoint: ` + origin + `/mcp
+Transport: Streamable HTTP (JSON-RPC 2.0)
+Auth: OAuth 2.1 for ChatGPT/Claude connectors, or a Cadelora API key as a Bearer token.
+
+OAuth discovery:
+- ` + origin + `/.well-known/oauth-protected-resource
+- ` + origin + `/.well-known/oauth-authorization-server
+
+### ChatGPT
+1. Open ChatGPT Settings -> Connectors (or Apps) -> Advanced settings -> enable Developer mode if needed.
+2. Create a custom connector with URL: ` + origin + `/mcp
+3. Sign in to Cadelora and approve the requested workspace access.
+4. Ask ChatGPT: "List my Cadelora queues and run echo on the default queue."
+
+### Claude
+1. Open Claude Settings -> Connectors -> Add custom connector.
+2. Use URL: ` + origin + `/mcp
+3. Sign in to Cadelora and approve access.
+
+### API key auth
+Create an API key in Cadelora Settings -> API keys (starts with cdlr_live_). Send it as:
+Authorization: Bearer cdlr_live_...
+
+Test the MCP server:
+curl -s ` + origin + `/mcp \
+  -H 'Authorization: Bearer cdlr_live_...' \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+
+## Useful MCP tools
+
+- list_queues, list_tasks, run_task, get_run, wait_for_run, cancel_run, replay_run
+- create_schedule, list_schedules, run_schedule_now
+- create_batch, get_batch, cancel_batch
+- list_workers, drain_worker, resume_worker, stop_worker
+- list_sandboxes, create_sandbox, run_in_sandbox, list_sandbox_files, expose_sandbox_port
+- get_usage, list_artifacts, list_notification_endpoints
+
+## Example prompts
+
+- List my queues and run echo on the default queue.
+- Run http.request to GET https://example.com, then show me the result.
+- Create an hourly schedule for echo on the default queue.
+- Show my failed runs and explain the latest one.
+- Create a sandbox, run node --version inside it, and show me the output.
+
+## REST API and SDK
+
+- OpenAPI: ` + origin + `/openapi.yaml
+- Status: ` + origin + `/api/v1/status
+- Node SDK: install from this repository with npm install ./sdk/node, then use CadeloraClient from @cadelora/sdk.
+- Quickstart demo: examples/quickstart
+`
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write([]byte(body))
 }
 
 func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {

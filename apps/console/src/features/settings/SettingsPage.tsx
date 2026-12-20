@@ -37,6 +37,7 @@ export function SettingsPage() {
   const [creating, setCreating] = useState(false)
   const [keyError, setKeyError] = useState('')
   const [createdKey, setCreatedKey] = useState<CreatedAPIKey | null>(null)
+  const [copyingSetup, setCopyingSetup] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -106,6 +107,21 @@ export function SettingsPage() {
       toast(e instanceof Error ? e.message : 'Could not revoke API key.', 'error')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function copySetup() {
+    setCopyingSetup(true)
+    try {
+      const resp = await fetch('/llms.txt')
+      if (!resp.ok) throw new Error('Could not load setup instructions.')
+      const text = await resp.text()
+      await navigator.clipboard.writeText(text)
+      toast('Setup instructions copied. Paste them into ChatGPT or Claude.')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't copy setup instructions.", 'error')
+    } finally {
+      setCopyingSetup(false)
     }
   }
 
@@ -226,7 +242,26 @@ export function SettingsPage() {
           )}
 
           {tab === 'apps' && (
-            <section className="card" role="tabpanel" id="panel-apps" aria-labelledby="tab-apps">
+            <div role="tabpanel" id="panel-apps" aria-labelledby="tab-apps">
+              <section className="card pad">
+                <div className="timeline-head" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
+                  <div>
+                    <h2 style={{ marginBottom: 4 }}>Connect an AI app</h2>
+                    <p className="muted">Use Cadelora from ChatGPT, Claude, or any MCP client. Copy the setup instructions and paste them into your AI app.</p>
+                  </div>
+                  <button type="button" className="btn primary" disabled={copyingSetup} onClick={() => void copySetup()}>
+                    <Icon name={copyingSetup ? 'refresh' : 'copy'} size={13} className={copyingSetup ? 'spin' : undefined} />
+                    {copyingSetup ? 'Copying…' : 'Copy setup instructions'}
+                  </button>
+                </div>
+                <div className="key-reveal" style={{ marginTop: 0 }}>
+                  <code className="code" style={{ flex: 1 }}>{window.location.origin}/mcp</code>
+                  <CopyButton value={`${window.location.origin}/mcp`} label="Copy MCP URL" className="btn sm" />
+                  <a className="btn sm" href="/llms.txt" target="_blank" rel="noreferrer"><Icon name="external" size={12} /> Open llms.txt</a>
+                </div>
+                <p className="muted small" style={{ marginTop: 8 }}>ChatGPT and Claude use OAuth when you add this URL as a custom connector. API keys work too with an Authorization header.</p>
+              </section>
+              <section className="card" style={{ marginTop: 12 }}>
               <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 12 }}>
                 <h2 style={{ marginBottom: 4 }}>Connected apps</h2>
                 <p className="muted">Apps you've allowed to use Cadelora on your behalf.</p>
@@ -245,7 +280,8 @@ export function SettingsPage() {
                   ))}
                 </div>
               )}
-            </section>
+              </section>
+            </div>
           )}
 
           {tab === 'members' && (

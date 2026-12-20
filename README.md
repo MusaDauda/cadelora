@@ -103,6 +103,14 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 - Hosted Postgres providers that require direct TLS (for example Archil) can use `?sslnegotiation=direct&sslmode=verify-full` in `DATABASE_URL`; Cadelora handles that TLS mode.
 - `CADELORA_CONSOLE_ORIGIN` is the allowed console origin for CORS and Stripe redirects.
 
+## SDK, quickstart and MCP
+
+- **Node SDK:** `sdk/node` (`@cadelora/sdk`) with `runTask`, `waitForRun`, queues, schedules, batches, usage and sandboxes. Install locally with `npm install ./sdk/node`.
+- **Quickstart demo:** `examples/quickstart` installs the SDK, admits a real `http.request` run to `https://example.com` and waits for the worker result. See `examples/quickstart/README.md`.
+- **MCP server:** deployed with the API at `<public-origin>/mcp` (same service as the console). OAuth discovery lives at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`; API keys also work as `Authorization: Bearer cdlr_live_...`.
+- **Test MCP:** `CADELORA_API_KEY=cdlr_live_... node scripts/mcp-smoke.mjs https://<public-origin>` checks initialize, tools/list and list_queues.
+- **Connect ChatGPT or Claude:** open Settings → Connected apps → **Copy setup instructions**, or fetch `<public-origin>/llms.txt`. Add `<public-origin>/mcp` as a custom connector and approve OAuth access.
+
 ## Tests
 
 Tests use a real PostgreSQL database.

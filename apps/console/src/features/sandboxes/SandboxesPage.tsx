@@ -21,9 +21,9 @@ const quickCommands = ['pwd', 'ls -la', 'node --version', 'python3 --version']
 
 function demoServerCommand(image: string) {
   if (image.startsWith('python')) {
-    return "setsid python3 -m http.server 8000 --directory /workspace </dev/null >/tmp/server.log 2>&1 & echo 'Server listening on port 8000. Open the Ports tab to expose it.'"
+    return "setsid python3 -m http.server 8000 --directory /workspace </dev/null >/tmp/server.log 2>&1 & for i in $(seq 1 20); do python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000', timeout=1).status == 200 else 1)\" 2>/dev/null && { echo 'Demo server is running on port 8000.'; exit 0; }; sleep 0.25; done; echo 'Demo server did not start:'; cat /tmp/server.log; exit 1"
   }
-  return `setsid node -e "require('http').createServer((req,res)=>res.end('Hello from Cadelora sandbox')).listen(8000)" </dev/null >/tmp/server.log 2>&1 & echo 'Server listening on port 8000. Open the Ports tab to expose it.'`
+  return `setsid node -e "require('http').createServer((req,res)=>res.end('Hello from Cadelora sandbox')).listen(8000)" </dev/null >/tmp/server.log 2>&1 & for i in $(seq 1 20); do node -e "fetch('http://127.0.0.1:8000').then(r=>r.text()).then(t=>process.exit(t.includes('Hello')?0:1)).catch(()=>process.exit(1))" 2>/dev/null && { echo 'Demo server is running on port 8000.'; exit 0; }; sleep 0.25; done; echo 'Demo server did not start:'; cat /tmp/server.log; exit 1`
 }
 
 function hourlyUsd(vcpu: number, mem: number) {
@@ -182,9 +182,9 @@ export function SandboxesPage() {
     }
   }
 
-  async function runCommand(sb: Sandbox, presetCommand?: string) {
+  async function runCommand(sb: Sandbox, presetCommand?: string): Promise<SandboxExecResult | null> {
     const cmd = (presetCommand ?? command).trim()
-    if (!cmd) return
+    if (!cmd) return null
     setExecBusy(sb.id)
     setHistory((prev) => ({ ...prev, [sb.id]: [...(prev[sb.id] ?? []), { command: cmd }] }))
     if (!presetCommand) setCommand('')
@@ -198,14 +198,33 @@ export function SandboxesPage() {
         list[list.length - 1] = { command: cmd, result: data.exec }
         return { ...prev, [sb.id]: list }
       })
+      return data.exec
     } catch (e) {
       setHistory((prev) => {
         const list = [...(prev[sb.id] ?? [])]
         list[list.length - 1] = { command: cmd, error: e instanceof Error ? e.message : "Couldn't run command." }
         return { ...prev, [sb.id]: list }
       })
+      return null
     } finally {
       setExecBusy('')
+    }
+  }
+
+  async function startDemoServer(sb: Sandbox) {
+    const result = await runCommand(sb, demoServerCommand(sb.baseImage))
+    if (!result || result.exitCode !== 0) return
+    setPortsBusy(sb.id + 'expose')
+    try {
+      const token = await getToken()
+      await apiFetch(`/api/v1/sandboxes/${sb.id}/ports`, token, { method: 'POST', body: JSON.stringify({ port: 8000 }) })
+      setTab('ports')
+      await loadPorts(sb.id)
+      toast('Demo server started. Port 8000 is exposed.')
+    } catch (e) {
+      toast(e instanceof Error ? `Server started, but port 8000 could not be exposed: ${e.message}` : 'Server started, but port 8000 could not be exposed.', 'error')
+    } finally {
+      setPortsBusy('')
     }
   }
 
@@ -414,7 +433,7 @@ export function SandboxesPage() {
                       {tab === 'terminal' && (
                         <>
                           <div className="quick-commands">
-                            <button type="button" className="btn sm primary" disabled={execBusy === sb.id} onClick={() => void runCommand(sb, demoServerCommand(sb.baseImage))}><Icon name="play" size={12} /> Start demo server</button>
+                            <button type="button" className="btn sm primary" disabled={execBusy === sb.id} onClick={() => void startDemoServer(sb)}><Icon name="play" size={12} /> Start demo server</button>
                             {quickCommands.map((c) => <button type="button" key={c} className="btn sm" disabled={execBusy === sb.id} onClick={() => void runCommand(sb, c)}>{c}</button>)}
                           </div>
                           <div className="terminal">
@@ -476,7 +495,7 @@ export function SandboxesPage() {
                       {tab === 'ports' && (
                         <>
                           <div className="timeline-head">
-                            <span className="workspace-hint">Expose a port your app listens on to get a public HTTPS preview URL. Start the server in the background first, e.g. <span className="mono">setsid python3 -m http.server 8000 --directory /workspace &gt;/tmp/server.log 2&gt;&amp;1 &amp;</span>, or use <b>Start demo server</b> in the Terminal tab.</span>
+                            <span className="workspace-hint">Expose a port your app listens on to get a public HTTPS preview URL. The demo server listens on port 8000. Start a server in the background first, e.g. <span className="mono">setsid python3 -m http.server 8000 --directory /workspace &gt;/tmp/server.log 2&gt;&amp;1 &amp;</span>, or use <b>Start demo server</b> in the Terminal tab.</span>
                           </div>
                           {canOperate && (
                             <div className="sandbox-exec" style={{ marginTop: 0 }}>

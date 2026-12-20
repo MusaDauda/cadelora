@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export type IconName =
   | 'runs' | 'actions' | 'schedules' | 'batches' | 'queues' | 'workers' | 'artifacts' | 'sandboxes'
@@ -379,13 +380,28 @@ export type MenuItem = { label: string; icon?: IconName; onClick: () => void; da
 
 export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState({ top: 0, left: 0 })
   const ref = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return
+    const rect = triggerRef.current.getBoundingClientRect()
+    const menu = menuRef.current
+    const width = menu?.offsetWidth || 190
+    const height = menu?.offsetHeight || items.length * 34 + 10
+    let left = rect.right - width
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+    let top = rect.bottom + 4
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4)
+    setPos({ top, left })
+  }, [open, items.length])
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if ((ref.current && ref.current.contains(target)) || (menuRef.current && menuRef.current.contains(target))) return
+      setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -393,14 +409,19 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
         triggerRef.current?.focus()
       }
     }
+    const close = () => setOpen(false)
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
     window.setTimeout(() => {
       menuRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
     }, 0)
     return () => {
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
     }
   }, [open])
   function menuButtons() {
@@ -424,11 +445,12 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
       <button ref={triggerRef} type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}>
         <Icon name="more" size={16} />
       </button>
-      {open && (
+      {open && createPortal(
         <div
           ref={menuRef}
           className="menu"
           role="menu"
+          style={{ position: 'fixed', top: pos.top, left: pos.left, right: 'auto', zIndex: 120 }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(1) }
             if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(-1) }
@@ -450,7 +472,8 @@ export function Menu({ items, label = 'More actions' }: { items: MenuItem[]; lab
               <span>{item.label}</span>
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

@@ -134,13 +134,9 @@ export function Shell() {
             <Icon name="close" size={15} />
           </button>
         </div>
-        <div className="workspace-card">
-          <div className="workspace-avatar">{workspace.slice(0, 1).toUpperCase()}</div>
-          <div className="workspace-meta">
-            <div className="workspace-label">Workspace</div>
-            <div className="workspace-name">{workspace}</div>
-          </div>
-          <Icon name="chevronDown" size={13} className="workspace-chevron" />
+        <div className="workspace-row" title={workspace}>
+          <div className="workspace-avatar small">{workspace.slice(0, 1).toUpperCase()}</div>
+          <span className="workspace-name">{workspace}</span>
         </div>
         <nav className="nav-groups" aria-label="Main navigation">
           {groups.map((group) => (

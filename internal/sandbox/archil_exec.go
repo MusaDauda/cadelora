@@ -123,7 +123,32 @@ func (p *ArchilProvider) ExecInput(ctx context.Context, id, command string, inpu
 	}
 
 	var stdout, stderr strings.Builder
-	expectedOut, expectedErr := 0, 0
+	// Archil uses one byte cursor shared by stdout and stderr, so interleaved
+	// streams must advance the same expected offset.
+	cursor := 0
+	appendOutput := func(out []byte, stream *strings.Builder) error {
+		offset, chunk := decodeOutput(out)
+		end := offset + len(chunk)
+		if end <= cursor {
+			return nil
+		}
+		if offset > cursor {
+			return fmt.Errorf("%w: unexpected output offset", ErrUnavailable)
+		}
+		skip := cursor - offset
+		if skip < len(chunk) {
+			appendCapped(stream, chunk[skip:])
+		}
+		cursor = end
+		if len(chunk) > 0 {
+			credit := len(chunk)
+			if credit < 256 {
+				credit = 256
+			}
+			_ = writeFrame(encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
+		}
+		return nil
+	}
 	for {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -153,34 +178,14 @@ func (p *ArchilProvider) ExecInput(ctx context.Context, id, command string, inpu
 			continue
 		}
 		if out, ok := fields.bytesField(4); ok {
-			offset, chunk := decodeOutput(out)
-			if offset != expectedOut {
-				return nil, fmt.Errorf("%w: unexpected output offset", ErrUnavailable)
-			}
-			expectedOut += len(chunk)
-			appendCapped(&stdout, chunk)
-			if len(chunk) > 0 {
-				credit := len(chunk)
-				if credit < 256 {
-					credit = 256
-				}
-				_ = writeFrame(encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
+			if err := appendOutput(out, &stdout); err != nil {
+				return nil, err
 			}
 			continue
 		}
 		if out, ok := fields.bytesField(5); ok {
-			offset, chunk := decodeOutput(out)
-			if offset != expectedErr {
-				return nil, fmt.Errorf("%w: unexpected output offset", ErrUnavailable)
-			}
-			expectedErr += len(chunk)
-			appendCapped(&stderr, chunk)
-			if len(chunk) > 0 {
-				credit := len(chunk)
-				if credit < 256 {
-					credit = 256
-				}
-				_ = writeFrame(encodeClientFrame(1, 9, encodeWindowUpdate(credit)))
+			if err := appendOutput(out, &stderr); err != nil {
+				return nil, err
 			}
 			continue
 		}

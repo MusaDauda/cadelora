@@ -190,6 +190,49 @@ func TestArchilExecProtocol(t *testing.T) {
 	}
 }
 
+func TestArchilExecInterleavedOutputOffsets(t *testing.T) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/connections") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"endpoint": "ws://" + r.Host + "/ws", "token": "tok"}})
+			return
+		}
+		if r.URL.Path == "/ws" {
+			ws, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_, _, _ = ws.ReadMessage()
+			_, _, _ = ws.ReadMessage()
+			out := appendBytesField(appendVarintField(nil, 1, 0), 2, []byte("out1\n"))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out))
+			errOut := appendBytesField(appendVarintField(nil, 1, 5), 2, []byte("err1\n"))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 5, errOut))
+			out2 := appendBytesField(appendVarintField(nil, 1, 10), 2, []byte("out2\n"))
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 4, out2))
+			exit := appendVarintField(appendVarintField(nil, 1, 1), 2, 0)
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeClientFrame(1, 7, exit))
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}
+		w.WriteHeader(404)
+	}))
+	defer srv.Close()
+	p := NewArchilProvider("key-test", "aws-us-east-1", srv.URL)
+	res, err := p.Exec(context.Background(), "sb-1", "echo hi", 5)
+	if err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+	if res.Stdout != "out1\nout2\n" || res.Stderr != "err1\n" || res.Status != "completed" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 func TestArchilExecRejectsOffsetGap(t *testing.T) {
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, Subprotocols: []string{"archil.connect.v2"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

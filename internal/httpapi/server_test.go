@@ -74,3 +74,22 @@ func TestClerkRequiredWhenNotConfigured(t *testing.T) {
 		t.Fatalf("unauthenticated jobs status = %d, want 401", rec.Code)
 	}
 }
+
+func TestLLMsTxtServesMCPInstructions(t *testing.T) {
+	cfg := config.Config{ConsoleOrigin: "https://cadelora.test", PublicURL: "https://app.cadelora.test"}
+	srv := NewWithAuth(cfg, nil, fakeAuth{}).Handler()
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/llms.txt", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("llms.txt status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"MCP endpoint: https://app.cadelora.test/mcp", "Authorization: Bearer", "ChatGPT", "Claude", "/openapi.yaml", "@cadelora/sdk"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("llms.txt missing %q", want)
+		}
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("content type = %q", ct)
+	}
+}
