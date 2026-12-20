@@ -25,6 +25,7 @@ var Builtins = []Builtin{
 	{Name: "ai.generate", Kind: "builtin", Description: "Generates text with Fireworks using FIREWORKS_API_KEY from the environment. Returns the text, model, token usage and finish reason in the run logs.", PayloadHint: `{"prompt":"Summarize this support ticket in one sentence.","system":"You are a concise assistant.","max_tokens":256,"temperature":0.2}`},
 	{Name: "notify", Kind: "builtin", Description: "Posts a message to a Slack or Discord incoming webhook. Holds the run for review if delivery is uncertain.", PayloadHint: `{"channel":"slack","webhook_url":"https://hooks.slack.com/services/…","text":"Run finished"}`},
 	{Name: "ai.embed", Kind: "builtin", Description: "Creates embeddings with Fireworks using FIREWORKS_API_KEY from the environment. Accepts one string or an array of up to 32 strings.", PayloadHint: `{"input":["first document","second document"],"model":"optional-model"}`},
+	{Name: "sandbox.run", Kind: "builtin", Description: "Runs a shell command in a sandbox. Reuses a running workspace sandbox or creates an ephemeral one and deletes it afterward. Non-zero exit codes fail the run.", PayloadHint: `{"command":"node -e 'console.log(1+1)'","image":"node:24-bookworm","timeout_seconds":30}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -248,4 +249,31 @@ func ValidateEmbedPayload(p EmbedPayload) (ValidatedEmbed, error) {
 		}
 	}
 	return out, nil
+}
+
+type SandboxRunPayload struct {
+	Command        string `json:"command"`
+	Image          string `json:"image,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+}
+
+func ValidateSandboxRunPayload(p SandboxRunPayload) (SandboxRunPayload, error) {
+	p.Command = strings.TrimSpace(p.Command)
+	p.Image = strings.TrimSpace(p.Image)
+	if p.Command == "" {
+		return p, errors.New("command is required")
+	}
+	if len(p.Command) > 4000 {
+		return p, errors.New("command must be 4000 characters or fewer")
+	}
+	if len(p.Image) > 200 {
+		return p, errors.New("image must be 200 characters or fewer")
+	}
+	if p.TimeoutSeconds == 0 {
+		p.TimeoutSeconds = 30
+	}
+	if p.TimeoutSeconds < 1 || p.TimeoutSeconds > 60 {
+		return p, errors.New("timeout_seconds must be between 1 and 60")
+	}
+	return p, nil
 }

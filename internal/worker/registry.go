@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 type Job struct {
@@ -17,6 +19,7 @@ type Job struct {
 	Task         string                         `json:"task"`
 	TaskKind     string                         `json:"taskKind,omitempty"`
 	TaskConfig   json.RawMessage                `json:"taskConfig,omitempty"`
+	OrgID        string                         `json:"orgId"`
 	Payload      json.RawMessage                `json:"payload"`
 	Log          func(level, line string) error `json:"-"`
 }
@@ -61,7 +64,19 @@ func NewRegistry() *Registry {
 	return NewRegistryWithConfig(config.Config{})
 }
 
+type SandboxRunner interface {
+	List(ctx context.Context, orgID string) ([]postgres.Sandbox, error)
+	Get(ctx context.Context, orgID, id string) (*postgres.Sandbox, error)
+	Create(ctx context.Context, orgID, actorType, actor string, in sandbox.CreateInput) (*postgres.Sandbox, error)
+	Exec(ctx context.Context, orgID, actorType, actor, id, command string, timeoutSeconds int) (*sandbox.ExecResult, error)
+	Delete(ctx context.Context, orgID, actorType, actor, id string) (*postgres.Sandbox, error)
+}
+
 func NewRegistryWithConfig(cfg config.Config) *Registry {
+	return NewRegistryWithSandbox(cfg, nil)
+}
+
+func NewRegistryWithSandbox(cfg config.Config, sandboxes SandboxRunner) *Registry {
 	r := &Registry{handlers: map[string]Handler{}}
 	r.Register("echo", HandlerFunc(echoHandler))
 	r.Register("sleep", HandlerFunc(sleepHandler))
@@ -71,6 +86,7 @@ func NewRegistryWithConfig(cfg config.Config) *Registry {
 	r.Register("ai.generate", aiGenerateHandler(cfg))
 	r.Register("notify", HandlerFunc(notifyHandler))
 	r.Register("ai.embed", aiEmbedHandler(cfg))
+	r.Register("sandbox.run", sandboxRunHandler(sandboxes))
 	return r
 }
 

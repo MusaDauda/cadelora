@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/MusaDauda/cadelora/internal/worker"
 	"github.com/google/uuid"
 )
@@ -59,7 +61,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 60 * time.Second}
-	registry := worker.NewRegistryWithConfig(cfg)
+	var sandboxRunner worker.SandboxRunner
+	if cfg.SandboxesEnabled && cfg.ArchilAPIKey != "" {
+		store, err := postgres.Open(context.Background(), cfg.DatabaseURL)
+		if err != nil {
+			log.Fatalf("sandbox database: %v", err)
+		}
+		defer store.Close()
+		store.Budget.SetOverageCentsPerMinute(cfg.OverageCentsPerMin)
+		sandboxRunner = sandbox.NewService(store, sandbox.NewArchilProvider(cfg.ArchilAPIKey, cfg.ArchilRegion, cfg.ArchilControlURL), cfg.ArchilRegion)
+	}
+	registry := worker.NewRegistryWithSandbox(cfg, sandboxRunner)
 	if queueID == "" {
 		log.Printf("cadelora-worker %s started for all queues", workerID)
 	} else {
@@ -158,7 +170,7 @@ func main() {
 		_ = logAttempt(runCtx, client, cfg, w, "info", fmt.Sprintf("handler started: %s", w.Task))
 		runErr := registry.Dispatch(runCtx, worker.Job{
 			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
-			FencingToken: w.FencingToken, Task: w.Task, TaskKind: w.TaskKind, TaskConfig: w.TaskConfig, Payload: w.Payload,
+			FencingToken: w.FencingToken, Task: w.Task, TaskKind: w.TaskKind, TaskConfig: w.TaskConfig, OrgID: w.OrgID, Payload: w.Payload,
 			Log: func(level, line string) error {
 				return logAttempt(runCtx, client, cfg, w, level, line)
 			},

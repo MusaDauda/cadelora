@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 )
 
 func TestRegistryEchoAndUnknownTask(t *testing.T) {
@@ -472,6 +474,107 @@ func TestAIEmbedBuiltin(t *testing.T) {
 	for _, bad := range []string{`{}`, `{"input":[]}`, `{"input":[""]}`, `{"input":123}`, string(manyJSON)} {
 		if err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{Task: "ai.embed", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" {
 			t.Fatalf("bad embed %s class = %q", bad, ErrorClass(err))
+		}
+	}
+}
+
+type fakeSandboxRunner struct {
+	existing   []postgres.Sandbox
+	created    int
+	executed   int
+	deleted    int
+	createErr  error
+	execResult *sandbox.ExecResult
+	lastImage  string
+	lastCmd    string
+	lastOrg    string
+}
+
+func (f *fakeSandboxRunner) List(context.Context, string) ([]postgres.Sandbox, error) {
+	return f.existing, nil
+}
+func (f *fakeSandboxRunner) Get(context.Context, string, string) (*postgres.Sandbox, error) {
+	if len(f.existing) > 0 {
+		return &f.existing[0], nil
+	}
+	return &postgres.Sandbox{ID: "sb-created", Status: "running"}, nil
+}
+func (f *fakeSandboxRunner) Create(_ context.Context, orgID, _, _ string, in sandbox.CreateInput) (*postgres.Sandbox, error) {
+	f.created++
+	f.lastImage = in.BaseImage
+	f.lastOrg = orgID
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
+	return &postgres.Sandbox{ID: "sb-created", OrgID: orgID, Name: in.Name, BaseImage: in.BaseImage, Status: "running"}, nil
+}
+func (f *fakeSandboxRunner) Exec(_ context.Context, orgID, _, _, id, command string, _ int) (*sandbox.ExecResult, error) {
+	f.executed++
+	f.lastCmd = command
+	f.lastOrg = orgID
+	if f.execResult != nil {
+		return f.execResult, nil
+	}
+	return &sandbox.ExecResult{Stdout: "hello\n", Stderr: "", ExitCode: 0, Status: "completed"}, nil
+}
+func (f *fakeSandboxRunner) Delete(context.Context, string, string, string, string) (*postgres.Sandbox, error) {
+	f.deleted++
+	return &postgres.Sandbox{ID: "sb-created"}, nil
+}
+
+func TestSandboxRunBuiltinCreatesReusesAndCleansUp(t *testing.T) {
+	runner := &fakeSandboxRunner{}
+	var logs []string
+	reg := NewRegistryWithSandbox(config.Config{}, runner)
+	job := Job{Task: "sandbox.run", JobID: "12345678-1234-1234-1234-123456789abc", OrgID: "org-1", Payload: json.RawMessage(`{"command":"echo hello","image":"node:24-bookworm","timeout_seconds":15}`),
+		Log: func(level, line string) error { logs = append(logs, line); return nil }}
+	if err := reg.Dispatch(context.Background(), job); err != nil {
+		t.Fatalf("sandbox.run create: %v", err)
+	}
+	if runner.created != 1 || runner.executed != 1 || runner.deleted != 1 || runner.lastCmd != "echo hello" || runner.lastImage != "node:24-bookworm" || runner.lastOrg != "org-1" {
+		t.Fatalf("runner calls = %+v", runner)
+	}
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "result: ") || !strings.Contains(logs[0], `"stdout":"hello\n"`) || !strings.Contains(logs[0], `"exitCode":0`) || !strings.Contains(logs[0], `"reused":false`) {
+		t.Fatalf("logs = %#v", logs)
+	}
+
+	// Reuses an existing running sandbox and does not delete it.
+	reuse := &fakeSandboxRunner{existing: []postgres.Sandbox{{ID: "sb-existing", Status: "running"}}}
+	logs = nil
+	if err := NewRegistryWithSandbox(config.Config{}, reuse).Dispatch(context.Background(), Job{Task: "sandbox.run", JobID: "job-2", OrgID: "org-1", Payload: json.RawMessage(`{"command":"pwd"}`),
+		Log: func(level, line string) error { logs = append(logs, line); return nil }}); err != nil {
+		t.Fatalf("sandbox.run reuse: %v", err)
+	}
+	if reuse.created != 0 || reuse.executed != 1 || reuse.deleted != 0 {
+		t.Fatalf("reuse runner calls = %+v", reuse)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], `"reused":true`) || !strings.Contains(logs[0], `"sandboxId":"sb-existing"`) {
+		t.Fatalf("reuse logs = %#v", logs)
+	}
+
+	// Non-zero exit fails the run after logging output and cleaning up.
+	failing := &fakeSandboxRunner{execResult: &sandbox.ExecResult{Stdout: "out", Stderr: "boom", ExitCode: 2, Status: "completed"}}
+	logs = nil
+	err := NewRegistryWithSandbox(config.Config{}, failing).Dispatch(context.Background(), Job{Task: "sandbox.run", JobID: "job-3", OrgID: "org-1", Payload: json.RawMessage(`{"command":"false"}`),
+		Log: func(level, line string) error { logs = append(logs, line); return nil }})
+	if ErrorClass(err) != "sandbox_failed" {
+		t.Fatalf("non-zero class = %q err=%v", ErrorClass(err), err)
+	}
+	if failing.deleted != 1 || len(logs) != 1 || !strings.Contains(logs[0], `"stderr":"boom"`) || !strings.Contains(logs[0], `"exitCode":2`) {
+		t.Fatalf("failing deleted=%d logs=%#v", failing.deleted, logs)
+	}
+
+	// Cap and configuration errors map to stable classes.
+	capRunner := &fakeSandboxRunner{createErr: sandbox.ErrCapExceeded}
+	if err := NewRegistryWithSandbox(config.Config{}, capRunner).Dispatch(context.Background(), Job{Task: "sandbox.run", JobID: "job-4", OrgID: "org-1", Payload: json.RawMessage(`{"command":"true"}`)}); ErrorClass(err) != "sandbox_limit_reached" {
+		t.Fatalf("cap class = %q", ErrorClass(err))
+	}
+	if err := NewRegistry().Dispatch(context.Background(), Job{Task: "sandbox.run", JobID: "job-5", OrgID: "org-1", Payload: json.RawMessage(`{"command":"true"}`)}); ErrorClass(err) != "sandbox_not_configured" {
+		t.Fatalf("unconfigured class = %q", ErrorClass(err))
+	}
+	for _, bad := range []string{`{}`, `{"command":"   "}`, `{"command":"x","timeout_seconds":99}`} {
+		if err := reg.Dispatch(context.Background(), Job{Task: "sandbox.run", OrgID: "org-1", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" {
+			t.Fatalf("bad sandbox.run %s class = %q", bad, ErrorClass(err))
 		}
 	}
 }

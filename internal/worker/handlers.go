@@ -17,6 +17,8 @@ import (
 	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/fireworks"
 	"github.com/MusaDauda/cadelora/internal/netguard"
+	"github.com/MusaDauda/cadelora/internal/sandbox"
+	"github.com/MusaDauda/cadelora/internal/store/postgres"
 	"github.com/MusaDauda/cadelora/internal/taskdef"
 )
 
@@ -416,5 +418,132 @@ func aiEmbedHandler(cfg config.Config) HandlerFunc {
 			_ = job.Log("info", "result: "+string(result))
 		}
 		return nil
+	}
+}
+
+func sandboxRunHandler(runner SandboxRunner) HandlerFunc {
+	return func(ctx context.Context, job Job) error {
+		if runner == nil {
+			return &TaskError{Class: "sandbox_not_configured", Err: errors.New("sandboxes are not configured")}
+		}
+		if strings.TrimSpace(job.OrgID) == "" {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("workspace is required")}
+		}
+		var payload taskdef.SandboxRunPayload
+		if len(job.Payload) == 0 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("command is required")}
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		payload, err := taskdef.ValidateSandboxRunPayload(payload)
+		if err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		actor := "worker"
+		actorID := job.JobID
+		if actorID == "" {
+			actorID = job.AttemptID
+		}
+		var sb *postgres.Sandbox
+		reused := false
+		existing, listErr := runner.List(ctx, job.OrgID)
+		if listErr == nil {
+			for i := range existing {
+				if existing[i].Status == "running" {
+					sb = &existing[i]
+					reused = true
+					break
+				}
+			}
+		}
+		if sb == nil {
+			name := sandboxRunName(job.JobID)
+			created, err := runner.Create(ctx, job.OrgID, actor, actorID, sandbox.CreateInput{Name: name, BaseImage: payload.Image})
+			if err != nil {
+				return sandboxTaskError(err)
+			}
+			sb = created
+			if sb.Status != "running" {
+				deadline := time.Now().Add(60 * time.Second)
+				for sb.Status != "running" {
+					if sb.Status == "stopped" || sb.Status == "exited" || sb.Status == "failed" {
+						return &TaskError{Class: "sandbox_failed", Err: fmt.Errorf("sandbox failed to start (status %s)", sb.Status)}
+					}
+					if time.Now().After(deadline) {
+						return &TaskError{Class: "sandbox_failed", Err: errors.New("timed out waiting for sandbox to start")}
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(500 * time.Millisecond):
+					}
+					refreshed, err := runner.Get(ctx, job.OrgID, sb.ID)
+					if err != nil {
+						return sandboxTaskError(err)
+					}
+					sb = refreshed
+				}
+			}
+		}
+		res, execErr := runner.Exec(ctx, job.OrgID, actor, actorID, sb.ID, payload.Command, payload.TimeoutSeconds)
+		if res != nil {
+			result, _ := json.Marshal(map[string]any{
+				"sandboxId": sb.ID, "reused": reused, "stdout": res.Stdout, "stderr": res.Stderr,
+				"exitCode": res.ExitCode, "status": res.Status, "durationMs": res.DurationMs,
+			})
+			if job.Log != nil {
+				_ = job.Log("info", "result: "+string(result))
+			}
+		}
+		var cleanupErr error
+		if !reused {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_, cleanupErr = runner.Delete(cleanupCtx, job.OrgID, actor, actorID, sb.ID)
+			cancel()
+		}
+		if execErr != nil {
+			return sandboxTaskError(execErr)
+		}
+		if cleanupErr != nil {
+			return sandboxTaskError(cleanupErr)
+		}
+		if res == nil || res.ExitCode != 0 || res.Status != "completed" {
+			code := 0
+			if res != nil {
+				code = res.ExitCode
+			}
+			return &TaskError{Class: "sandbox_failed", Err: fmt.Errorf("sandbox command exited with code %d", code)}
+		}
+		return nil
+	}
+}
+
+func sandboxRunName(jobID string) string {
+	clean := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(jobID, "-", ""), "_", ""))
+	if len(clean) > 12 {
+		clean = clean[:12]
+	}
+	if clean == "" {
+		clean = fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return "run-" + clean
+}
+
+func sandboxTaskError(err error) error {
+	var ve sandbox.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		return &TaskError{Class: "invalid_payload", Err: errors.New(ve.Message)}
+	case errors.Is(err, sandbox.ErrNotConfigured):
+		return &TaskError{Class: "sandbox_not_configured", Err: errors.New("sandboxes are not configured")}
+	case errors.Is(err, sandbox.ErrCapExceeded):
+		return &TaskError{Class: "sandbox_limit_reached", Err: errors.New("sandbox limit reached: at most 3 active sandboxes per workspace")}
+	case errors.Is(err, sandbox.ErrBudget):
+		return &TaskError{Class: "sandbox_budget", Err: errors.New("workspace usage or spend limit reached")}
+	case errors.Is(err, sandbox.ErrUnavailable):
+		return &TaskError{Class: "sandbox_unavailable", Err: errors.New("sandbox provider is unavailable")}
+	default:
+		return &TaskError{Class: "sandbox_failed", Err: errors.New("sandbox command failed")}
 	}
 }
