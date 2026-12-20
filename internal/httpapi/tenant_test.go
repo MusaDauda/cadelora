@@ -415,6 +415,23 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if len(tools) < 5 {
 		t.Fatalf("mcp tools = %v", out)
 	}
+	toolNames := map[string]bool{}
+	for _, raw := range tools {
+		if m, ok := raw.(map[string]any); ok {
+			name, _ := m["name"].(string)
+			toolNames[name] = true
+		}
+	}
+	for _, hidden := range []string{"get_queue", "get_usage", "list_audit", "list_notification_endpoints", "list_notification_deliveries", "replay_run", "pause_queue", "create_share_link", "delete_sandbox"} {
+		if toolNames[hidden] {
+			t.Fatalf("API key tools/list exposed uncallable tool %q", hidden)
+		}
+	}
+	for _, shown := range []string{"list_runs", "list_tasks", "list_actions", "run_task"} {
+		if !toolNames[shown] {
+			t.Fatalf("read/write API key tools/list missing %q", shown)
+		}
+	}
 	_, out = mcpCall(srv, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo","payload":{"from":"mcp"}}}}`, created.APIKey.Token)
 	structured, _ := out["result"].(map[string]any)["structuredContent"].(map[string]any)
 	run, _ := structured["run"].(map[string]any)

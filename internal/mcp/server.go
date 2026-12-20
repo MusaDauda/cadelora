@@ -73,6 +73,16 @@ type Tool struct {
 	run         func(ctx context.Context, c Caller, args map[string]any) (any, error)
 }
 
+func (t Tool) visibleTo(c Caller) bool {
+	if t.perm != nil && t.perm(c) != nil {
+		return false
+	}
+	if c.Scoped && !c.hasScope(t.scope) {
+		return false
+	}
+	return true
+}
+
 type Server struct {
 	store     *postgres.Store
 	sandboxes *sandbox.Service
@@ -537,7 +547,13 @@ func (s *Server) Handle(ctx context.Context, c Caller, raw []byte) *rpcResponse 
 	case "ping":
 		resp.Result = map[string]any{}
 	case "tools/list":
-		resp.Result = map[string]any{"tools": s.tools}
+		visible := make([]Tool, 0, len(s.tools))
+		for _, tool := range s.tools {
+			if tool.visibleTo(c) {
+				visible = append(visible, tool)
+			}
+		}
+		resp.Result = map[string]any{"tools": visible}
 	case "tools/call":
 		var params struct {
 			Name      string         `json:"name"`
