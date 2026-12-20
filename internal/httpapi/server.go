@@ -164,7 +164,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			// MCP discovery probes unauthenticated requests first. Reject missing or
 			// unrecognised bearer tokens before touching Clerk/JWKS so probes never hang.
 			token := bearerToken(r)
-			if token == "" || (!strings.HasPrefix(token, "cdlr_live_") && !strings.HasPrefix(token, "cdlr_at_")) {
+			if token == "" || (!strings.HasPrefix(token, "cdlr_live_") && !strings.HasPrefix(token, "cdlr_at_") && !looksLikeJWT(token)) {
 				s.setMCPChallenge(w, r)
 				writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
 				return
@@ -2783,6 +2783,11 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func looksLikeJWT(token string) bool {
+	parts := strings.Split(token, ".")
+	return len(parts) == 3 && parts[0] != "" && parts[1] != "" && parts[2] != ""
 }
 
 func bearerToken(r *http.Request) string {

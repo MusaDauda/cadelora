@@ -589,6 +589,13 @@ func toolError(msg string) map[string]any {
 	}
 }
 
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
 func (s *Server) listRuns(ctx context.Context, c Caller, args map[string]any) (any, error) {
 	limit := intArg(args, "limit", 50)
 	if limit < 1 || limit > 100 {
@@ -615,7 +622,7 @@ func (s *Server) listRuns(ctx context.Context, c Caller, args map[string]any) (a
 		}
 		jobs = filtered
 	}
-	return map[string]any{"runs": jobs}, nil
+	return map[string]any{"runs": nonNil(jobs)}, nil
 }
 
 func (s *Server) getRun(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -646,7 +653,7 @@ func (s *Server) getRun(ctx context.Context, c Caller, args map[string]any) (any
 	if err != nil {
 		return nil, errors.New("could not load logs")
 	}
-	return map[string]any{"run": job, "attempts": attempts, "actions": actions, "events": events, "logs": logs}, nil
+	return map[string]any{"run": job, "attempts": nonNil(attempts), "actions": nonNil(actions), "events": nonNil(events), "logs": nonNil(logs)}, nil
 }
 
 func (s *Server) listQueues(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -654,7 +661,7 @@ func (s *Server) listQueues(ctx context.Context, c Caller, _ map[string]any) (an
 	if err != nil {
 		return nil, errors.New("could not list queues")
 	}
-	return map[string]any{"queues": queues}, nil
+	return map[string]any{"queues": nonNil(queues)}, nil
 }
 
 func (s *Server) getQueue(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -677,7 +684,7 @@ func (s *Server) listWorkers(ctx context.Context, c Caller, _ map[string]any) (a
 	if err != nil {
 		return nil, errors.New("could not list workers")
 	}
-	return map[string]any{"workers": workers}, nil
+	return map[string]any{"workers": nonNil(workers)}, nil
 }
 
 func (s *Server) setWorkerStatus(ctx context.Context, c Caller, args map[string]any, status string) (any, error) {
@@ -712,7 +719,7 @@ func (s *Server) listActions(ctx context.Context, c Caller, args map[string]any)
 		}
 		actions = filtered
 	}
-	return map[string]any{"actions": actions}, nil
+	return map[string]any{"actions": nonNil(actions)}, nil
 }
 
 func (s *Server) listSchedules(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -720,7 +727,7 @@ func (s *Server) listSchedules(ctx context.Context, c Caller, _ map[string]any) 
 	if err != nil {
 		return nil, errors.New("could not list schedules")
 	}
-	return map[string]any{"schedules": schedules}, nil
+	return map[string]any{"schedules": nonNil(schedules)}, nil
 }
 
 func (s *Server) listBatches(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -728,7 +735,7 @@ func (s *Server) listBatches(ctx context.Context, c Caller, _ map[string]any) (a
 	if err != nil {
 		return nil, errors.New("could not list batches")
 	}
-	return map[string]any{"batches": batches}, nil
+	return map[string]any{"batches": nonNil(batches)}, nil
 }
 
 func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -750,7 +757,7 @@ func (s *Server) getBatch(ctx context.Context, c Caller, args map[string]any) (a
 	if err != nil {
 		return nil, errors.New("could not list batch runs")
 	}
-	return map[string]any{"batch": batch, "runs": jobs}, nil
+	return map[string]any{"batch": batch, "runs": nonNil(jobs)}, nil
 }
 
 func (s *Server) listArtifacts(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -765,13 +772,13 @@ func (s *Server) listArtifacts(ctx context.Context, c Caller, args map[string]an
 		if err != nil {
 			return nil, errors.New("could not list artifacts")
 		}
-		return map[string]any{"artifacts": artifacts}, nil
+		return map[string]any{"artifacts": nonNil(artifacts)}, nil
 	}
 	artifacts, err := s.store.ListArtifacts(ctx, c.OrgID, 200)
 	if err != nil {
 		return nil, errors.New("could not list artifacts")
 	}
-	return map[string]any{"artifacts": artifacts}, nil
+	return map[string]any{"artifacts": nonNil(artifacts)}, nil
 }
 
 func (s *Server) getUsage(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -1112,7 +1119,7 @@ func (s *Server) listShareLinks(ctx context.Context, c Caller, args map[string]a
 	if err != nil {
 		return nil, errors.New("could not list share links")
 	}
-	return map[string]any{"shareLinks": links}, nil
+	return map[string]any{"shareLinks": nonNil(links)}, nil
 }
 
 func (s *Server) listAudit(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -1126,7 +1133,7 @@ func (s *Server) listAudit(ctx context.Context, c Caller, args map[string]any) (
 	if err != nil {
 		return nil, errors.New("could not read audit log")
 	}
-	return map[string]any{"entries": entries}, nil
+	return map[string]any{"entries": nonNil(entries)}, nil
 }
 
 func (s *Server) listNotificationEndpoints(ctx context.Context, c Caller, _ map[string]any) (any, error) {
@@ -1134,7 +1141,7 @@ func (s *Server) listNotificationEndpoints(ctx context.Context, c Caller, _ map[
 	if err != nil {
 		return nil, errors.New("could not list notification endpoints")
 	}
-	return map[string]any{"endpoints": endpoints}, nil
+	return map[string]any{"endpoints": nonNil(endpoints)}, nil
 }
 
 func (s *Server) testNotificationEndpoint(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -1179,7 +1186,7 @@ func (s *Server) listNotificationDeliveries(ctx context.Context, c Caller, args 
 	if err != nil {
 		return nil, errors.New("could not list notification deliveries")
 	}
-	return map[string]any{"deliveries": deliveries}, nil
+	return map[string]any{"deliveries": nonNil(deliveries)}, nil
 }
 
 func sandboxToolError(err error) error {
@@ -1310,7 +1317,7 @@ func (s *Server) listSandboxFiles(ctx context.Context, c Caller, args map[string
 	if err != nil {
 		return nil, sandboxToolError(err)
 	}
-	return map[string]any{"files": files}, nil
+	return map[string]any{"files": nonNil(files)}, nil
 }
 
 func (s *Server) uploadSandboxFile(ctx context.Context, c Caller, args map[string]any) (any, error) {
@@ -1371,7 +1378,7 @@ func (s *Server) listSandboxPorts(ctx context.Context, c Caller, args map[string
 	if err != nil {
 		return nil, sandboxToolError(err)
 	}
-	return map[string]any{"ports": ports}, nil
+	return map[string]any{"ports": nonNil(ports)}, nil
 }
 
 func (s *Server) exposeSandboxPort(ctx context.Context, c Caller, args map[string]any) (any, error) {

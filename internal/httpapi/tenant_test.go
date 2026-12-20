@@ -376,9 +376,10 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	mcpCall := func(h http.Handler, body string, token string) (*httptest.ResponseRecorder, map[string]any) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+		if token == "" {
+			token = "eyJhbGciOiJSUzI1NiJ9.e30.c2ln"
 		}
+		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		var out map[string]any
@@ -391,7 +392,9 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 		t.Fatalf("unauthenticated mcp status = %d, want 401", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	viewerSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo"}}}`)))
+	viewerReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_task","arguments":{"queue_id":"`+queueA+`","task":"echo"}}}`))
+	viewerReq.Header.Set("Authorization", "Bearer eyJhbGciOiJSUzI1NiJ9.e30.c2ln")
+	viewerSrv.ServeHTTP(rec, viewerReq)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer mcp status = %d, want 403", rec.Code)
 	}
