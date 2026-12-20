@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MusaDauda/cadelora/internal/auth"
 	"github.com/MusaDauda/cadelora/internal/config"
@@ -104,5 +105,38 @@ func TestLLMsTxtServesMCPInstructions(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/llms.txt", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/mcp") {
 		t.Fatalf("llms.txt with console = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPUnauthenticatedReturns401Immediately(t *testing.T) {
+	// A blackhole JWKS URL proves MCP auth never waits on Clerk for missing or invalid tokens.
+	cfg := config.Config{ConsoleOrigin: "https://cadelora.test", PublicURL: "https://app.cadelora.test"}
+	srv := NewWithAuth(cfg, nil, auth.NewClerk("http://10.255.255.1/jwks.json")).Handler()
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{"missing", ""},
+		{"invalid", "not-a-cadelora-token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			rec := httptest.NewRecorder()
+			start := time.Now()
+			srv.ServeHTTP(rec, req)
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Fatalf("unauthenticated /mcp took %s, want under 1s", elapsed)
+			}
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", rec.Code)
+			}
+			want := `Bearer resource_metadata="https://app.cadelora.test/.well-known/oauth-protected-resource"`
+			if got := rec.Header().Get("WWW-Authenticate"); got != want {
+				t.Fatalf("WWW-Authenticate = %q, want %q", got, want)
+			}
+		})
 	}
 }

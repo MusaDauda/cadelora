@@ -160,6 +160,16 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if path == "/mcp" || strings.HasPrefix(path, "/mcp/") {
+			// MCP discovery probes unauthenticated requests first. Reject missing or
+			// unrecognised bearer tokens before touching Clerk/JWKS so probes never hang.
+			token := bearerToken(r)
+			if token == "" || (!strings.HasPrefix(token, "cdlr_live_") && !strings.HasPrefix(token, "cdlr_at_")) {
+				s.setMCPChallenge(w, r)
+				writeErrorCode(w, 401, "UNAUTHENTICATED", "Sign in to continue.")
+				return
+			}
+		}
 		if path == "/api/v1/workers/claim" || path == "/api/v1/workers/heartbeat" || strings.HasPrefix(path, "/api/v1/attempts/") {
 			token := r.Header.Get("X-Worker-Token")
 			if token == "" {
