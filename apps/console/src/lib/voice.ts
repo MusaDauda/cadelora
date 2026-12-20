@@ -42,6 +42,7 @@ export function useVoiceInput({ value, onChange, onError, autoSubmit = false, on
   const valueRef = useRef(value)
   const autoSubmitRef = useRef(autoSubmit)
   const listeningRef = useRef(false)
+  const startingRef = useRef(false)
   onChangeRef.current = onChange
   onErrorRef.current = onError
   onSubmitRef.current = onSubmit
@@ -73,57 +74,88 @@ export function useVoiceInput({ value, onChange, onError, autoSubmit = false, on
       onErrorRef.current?.('Voice input is not supported in this browser. Try Chrome or Edge.')
       return
     }
-    if (listeningRef.current) return
-    try { recRef.current?.abort() } catch { /* ignore */ }
-    const rec = new Ctor()
+    if (listeningRef.current || startingRef.current) return
     manualStopRef.current = false
-    latestRef.current = ''
-    rec.continuous = !autoSubmitRef.current
-    rec.interimResults = true
-    rec.lang = navigator.language || 'en-US'
-    baseRef.current = valueRef.current.trimEnd()
-    rec.onresult = (event) => {
-      let transcript = ''
-      for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i]?.[0]?.transcript ?? ''
+    startingRef.current = true
+
+    const begin = () => {
+      if (manualStopRef.current) { startingRef.current = false; return }
+      try { recRef.current?.abort() } catch { /* ignore */ }
+      const rec = new Ctor()
+      latestRef.current = ''
+      rec.continuous = !autoSubmitRef.current
+      rec.interimResults = true
+      rec.lang = navigator.language || 'en-US'
+      baseRef.current = valueRef.current.trimEnd()
+      rec.onresult = (event) => {
+        let transcript = ''
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i]?.[0]?.transcript ?? ''
+        }
+        latestRef.current = transcript.trim()
+        const base = baseRef.current
+        onChangeRef.current(base + (base && transcript ? ' ' : '') + transcript)
       }
-      latestRef.current = transcript.trim()
-      const base = baseRef.current
-      onChangeRef.current(base + (base && transcript ? ' ' : '') + transcript)
-    }
-    rec.onerror = (event) => {
-      recRef.current = null
-      setListening(false)
-      const code = event.error || ''
-      if (code === 'aborted' || manualStopRef.current) return
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        onErrorRef.current?.('Microphone permission was denied. Allow microphone access and try again.')
-      } else if (code === 'no-speech') {
-        onErrorRef.current?.('No speech detected. Try again.')
-      } else if (code === 'audio-capture') {
-        onErrorRef.current?.('No microphone was found.')
-      } else {
-        onErrorRef.current?.('Voice input stopped. Check your microphone and try again.')
+      rec.onerror = (event) => {
+        recRef.current = null
+        setListening(false)
+        const code = event.error || ''
+        if (code === 'aborted' || manualStopRef.current) return
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          onErrorRef.current?.('Microphone access is blocked. Click the site controls icon next to the address bar → Microphone → Allow, then reload and try again.')
+        } else if (code === 'no-speech') {
+          onErrorRef.current?.('No speech detected. Try again.')
+        } else if (code === 'audio-capture') {
+          onErrorRef.current?.('No microphone was found.')
+        } else {
+          onErrorRef.current?.('Voice input stopped. Check your microphone and try again.')
+        }
+      }
+      rec.onend = () => {
+        recRef.current = null
+        setListening(false)
+        if (autoSubmitRef.current && !manualStopRef.current) {
+          const text = latestRef.current.trim()
+          latestRef.current = ''
+          if (text) onSubmitRef.current?.(text)
+        }
+      }
+      recRef.current = rec
+      try {
+        rec.start()
+        setListening(true)
+      } catch {
+        recRef.current = null
+        setListening(false)
+        onErrorRef.current?.('Could not start voice input. Check your microphone permission.')
+      } finally {
+        startingRef.current = false
       }
     }
-    rec.onend = () => {
-      recRef.current = null
-      setListening(false)
-      if (autoSubmitRef.current && !manualStopRef.current) {
-        const text = latestRef.current.trim()
-        latestRef.current = ''
-        if (text) onSubmitRef.current?.(text)
+
+    const requestMic = async () => {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+          stream.getTracks().forEach((track) => track.stop())
+        } catch (err) {
+          const name = err && typeof err === 'object' && 'name' in err ? String((err as { name?: string }).name) : ''
+          startingRef.current = false
+          if (name === 'NotAllowedError' || name === 'SecurityError') {
+            onErrorRef.current?.('Microphone access is blocked for this site. Click the site controls icon next to the address bar → Microphone → Allow, then try again.')
+          } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            onErrorRef.current?.('No microphone was found.')
+          } else if (name === 'NotReadableError') {
+            onErrorRef.current?.('Your microphone is busy or unavailable. Close other apps using it and try again.')
+          } else {
+            onErrorRef.current?.('Could not access the microphone. Check browser and system privacy settings.')
+          }
+          return
+        }
       }
+      begin()
     }
-    recRef.current = rec
-    try {
-      rec.start()
-      setListening(true)
-    } catch {
-      recRef.current = null
-      setListening(false)
-      onErrorRef.current?.('Could not start voice input. Check your microphone permission.')
-    }
+    void requestMic()
   }, [])
 
   const toggle = useCallback(() => {

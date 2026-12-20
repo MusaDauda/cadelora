@@ -102,6 +102,14 @@ export function RunsPage() {
     return () => { active = false }
   }, [tab, search, page, refreshTick, getToken])
 
+  // Keep the runs list fresh while workers are processing work.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setRefreshTick((n) => n + 1)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const queueMap = useMemo(() => new Map(queues.map((q) => [q.id, q.name])), [queues])
   const start = total === 0 ? 0 : page * PAGE_SIZE + 1
   const end = Math.min(total, page * PAGE_SIZE + jobs.length)

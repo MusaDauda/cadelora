@@ -175,6 +175,34 @@ export function RunDetailPage() {
     return () => { active = false }
   }, [id, getToken, reloadTick])
 
+  // Poll active runs so attempts, logs, events and actions update without a manual refresh.
+  useEffect(() => {
+    if (!id || !job) return
+    const active = ['ready', 'scheduled', 'leased', 'running', 'retry_wait'].includes(job.status)
+    if (!active) return
+    let stopped = false
+    const poll = async () => {
+      if (document.hidden) return
+      try {
+        const token = await getToken()
+        const [jobData, actionsData, eventsData, logsData] = await Promise.all([
+          apiFetch<{ job: Job; attempts: Attempt[] }>(`/api/v1/jobs/${id}`, token),
+          apiFetch<{ actions: Action[] }>(`/api/v1/jobs/${id}/actions`, token),
+          apiFetch<{ events: Event[] }>(`/api/v1/jobs/${id}/events`, token),
+          apiFetch<{ logs: LogLine[] }>(`/api/v1/jobs/${id}/logs`, token),
+        ])
+        if (stopped) return
+        setJob(jobData.job)
+        setAttempts(jobData.attempts ?? [])
+        setActions(actionsData.actions ?? [])
+        setEvents(eventsData.events ?? [])
+        setLogs(logsData.logs ?? [])
+      } catch { /* keep the current view on transient polling errors */ }
+    }
+    const timer = window.setInterval(() => { void poll() }, 1500)
+    return () => { stopped = true; window.clearInterval(timer) }
+  }, [id, job?.status, getToken])
+
   async function cancelRun() {
     const ok = await confirm({
       title: 'Cancel this run?',
