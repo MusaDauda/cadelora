@@ -578,3 +578,83 @@ func TestSandboxRunBuiltinCreatesReusesAndCleansUp(t *testing.T) {
 		}
 	}
 }
+
+type fakeArtifactFetcher struct {
+	data []byte
+	err  error
+	org  string
+	id   string
+}
+
+func (f *fakeArtifactFetcher) FetchArtifact(_ context.Context, orgID, artifactID string) ([]byte, error) {
+	f.org = orgID
+	f.id = artifactID
+	return f.data, f.err
+}
+
+func TestFileTransformBuiltin(t *testing.T) {
+	var logs []string
+	reg := NewRegistry()
+	logf := func(level, line string) error { logs = append(logs, line); return nil }
+	parseResult := func() map[string]any {
+		t.Helper()
+		if len(logs) != 1 || !strings.HasPrefix(logs[0], "result: ") {
+			t.Fatalf("logs = %#v", logs)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(logs[0], "result: ")), &out); err != nil {
+			t.Fatal(err)
+		}
+		logs = nil
+		return out
+	}
+
+	// CSV to JSON inline.
+	csvPayload := json.RawMessage(`{"from":"csv","to":"json","content":"name,age\nAda,36\nGrace,40\n"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "file.transform", Payload: csvPayload, Log: logf}); err != nil {
+		t.Fatalf("csv to json: %v", err)
+	}
+	res := parseResult()
+	if res["rows"].(float64) != 2 || res["output"] != `[{"age":"36","name":"Ada"},{"age":"40","name":"Grace"}]` {
+		t.Fatalf("csv result = %#v", res)
+	}
+
+	// JSON to CSV inline with mixed keys and nested values.
+	jsonPayload := json.RawMessage(`{"from":"json","to":"csv","content":"[{\"name\":\"Ada, Lovelace\",\"age\":36},{\"name\":\"Grace\",\"active\":true,\"meta\":{\"x\":1}}]"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "file.transform", Payload: jsonPayload, Log: logf}); err != nil {
+		t.Fatalf("json to csv: %v", err)
+	}
+	res = parseResult()
+	if res["rows"].(float64) != 2 || !strings.Contains(res["output"].(string), `"Ada, Lovelace"`) || !strings.Contains(res["output"].(string), `"{""x"":1}"`) {
+		t.Fatalf("json result = %#v", res)
+	}
+
+	// Artifact source.
+	fetcher := &fakeArtifactFetcher{data: []byte("id,value\n1,alpha\n")}
+	artifactID := "11111111-1111-1111-1111-111111111111"
+	artifactPayload := json.RawMessage(`{"from":"csv","to":"json","artifact_id":"` + artifactID + `"}`)
+	if err := NewRegistryWithServices(config.Config{}, nil, fetcher).Dispatch(context.Background(), Job{Task: "file.transform", OrgID: "org-1", Payload: artifactPayload, Log: logf}); err != nil {
+		t.Fatalf("artifact transform: %v", err)
+	}
+	res = parseResult()
+	if fetcher.org != "org-1" || fetcher.id != artifactID || res["rows"].(float64) != 1 || !strings.Contains(res["output"].(string), `"value":"alpha"`) {
+		t.Fatalf("artifact result = %#v fetcher=%+v", res, fetcher)
+	}
+
+	// Fetch errors and bad input.
+	if err := NewRegistryWithServices(config.Config{}, nil, &fakeArtifactFetcher{err: errors.New("artifact not found")}).Dispatch(context.Background(), Job{Task: "file.transform", OrgID: "org-1", Payload: artifactPayload}); ErrorClass(err) != "artifact_unavailable" {
+		t.Fatalf("fetch error class = %q", ErrorClass(err))
+	}
+	for _, bad := range []string{
+		`{}`,
+		`{"from":"csv","to":"csv","content":"a\n1"}`,
+		`{"from":"xml","to":"json","content":"x"}`,
+		`{"from":"csv","to":"json","content":"a,b\n1"}`,
+		`{"from":"json","to":"csv","content":"{\"a\":1}"}`,
+		`{"from":"csv","to":"json","content":"a,b\n1,2","artifact_id":"` + artifactID + `"}`,
+	} {
+		if err := reg.Dispatch(context.Background(), Job{Task: "file.transform", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" && ErrorClass(err) != "file_transform_failed" {
+			t.Fatalf("bad transform %s class = %q err=%v", bad, ErrorClass(err), err)
+		}
+	}
+}

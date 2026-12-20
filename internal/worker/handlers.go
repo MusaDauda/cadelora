@@ -547,3 +547,50 @@ func sandboxTaskError(err error) error {
 		return &TaskError{Class: "sandbox_failed", Err: errors.New("sandbox command failed")}
 	}
 }
+
+func fileTransformHandler(fetcher ArtifactFetcher) HandlerFunc {
+	return func(ctx context.Context, job Job) error {
+		var payload taskdef.FileTransformPayload
+		if len(job.Payload) == 0 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("from and to are required")}
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		payload, err := taskdef.ValidateFileTransformPayload(payload)
+		if err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		content := payload.Content
+		if payload.ArtifactID != "" {
+			if fetcher == nil {
+				return &TaskError{Class: "artifact_unavailable", Err: errors.New("artifact storage is not configured")}
+			}
+			if strings.TrimSpace(job.OrgID) == "" {
+				return &TaskError{Class: "invalid_payload", Err: errors.New("workspace is required for artifact input")}
+			}
+			data, err := fetcher.FetchArtifact(ctx, job.OrgID, payload.ArtifactID)
+			if err != nil {
+				return &TaskError{Class: "artifact_unavailable", Err: err}
+			}
+			content = string(data)
+		}
+		if len(content) > 1<<20 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("input must be 1 MiB or smaller")}
+		}
+		output, rows, err := transformContent(payload.From, payload.To, content)
+		if err != nil {
+			return &TaskError{Class: "file_transform_failed", Err: err}
+		}
+		if len(output) > 1<<20 {
+			return &TaskError{Class: "file_transform_failed", Err: errors.New("output is larger than 1 MiB")}
+		}
+		result, _ := json.Marshal(map[string]any{
+			"from": payload.From, "to": payload.To, "output": output, "bytes": len(output), "rows": rows,
+		})
+		if job.Log != nil {
+			_ = job.Log("info", "result: "+string(result))
+		}
+		return nil
+	}
+}

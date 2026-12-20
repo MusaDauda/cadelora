@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MusaDauda/cadelora/internal/artifacts"
 	"github.com/MusaDauda/cadelora/internal/config"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
@@ -61,17 +62,36 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 60 * time.Second}
-	var sandboxRunner worker.SandboxRunner
-	if cfg.SandboxesEnabled && cfg.ArchilAPIKey != "" {
-		store, err := postgres.Open(context.Background(), cfg.DatabaseURL)
+	var store *postgres.Store
+	if cfg.DatabaseURL != "" {
+		opened, err := postgres.Open(ctx, cfg.DatabaseURL)
 		if err != nil {
-			log.Fatalf("sandbox database: %v", err)
+			log.Printf("worker database unavailable: %v", err)
+		} else {
+			store = opened
+			defer store.Close()
+			store.Budget.SetOverageCentsPerMinute(cfg.OverageCentsPerMin)
 		}
-		defer store.Close()
-		store.Budget.SetOverageCentsPerMinute(cfg.OverageCentsPerMin)
+	}
+	var sandboxRunner worker.SandboxRunner
+	if store != nil && cfg.SandboxesEnabled && cfg.ArchilAPIKey != "" {
 		sandboxRunner = sandbox.NewService(store, sandbox.NewArchilProvider(cfg.ArchilAPIKey, cfg.ArchilRegion, cfg.ArchilControlURL), cfg.ArchilRegion)
 	}
-	registry := worker.NewRegistryWithSandbox(cfg, sandboxRunner)
+	var artifactFetcher worker.ArtifactFetcher
+	if store != nil {
+		blobs, err := artifacts.New(ctx, artifacts.Options{
+			Provider: cfg.ArtifactProvider, Dir: cfg.ArtifactDir,
+			S3Endpoint: cfg.S3Endpoint, S3Region: cfg.S3Region, S3Bucket: cfg.S3Bucket,
+			S3AccessKey: cfg.S3AccessKey, S3SecretKey: cfg.S3SecretKey, S3SessionToken: cfg.S3SessionToken,
+			S3PathStyle: cfg.S3PathStyle,
+		})
+		if err != nil {
+			log.Printf("worker artifacts unavailable: %v", err)
+		} else {
+			artifactFetcher = worker.NewArtifactFetcher(store, blobs)
+		}
+	}
+	registry := worker.NewRegistryWithServices(cfg, sandboxRunner, artifactFetcher)
 	if queueID == "" {
 		log.Printf("cadelora-worker %s started for all queues", workerID)
 	} else {

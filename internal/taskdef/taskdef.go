@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 type Builtin struct {
@@ -26,6 +28,7 @@ var Builtins = []Builtin{
 	{Name: "notify", Kind: "builtin", Description: "Posts a message to a Slack or Discord incoming webhook. Holds the run for review if delivery is uncertain.", PayloadHint: `{"channel":"slack","webhook_url":"https://hooks.slack.com/services/…","text":"Run finished"}`},
 	{Name: "ai.embed", Kind: "builtin", Description: "Creates embeddings with Fireworks using FIREWORKS_API_KEY from the environment. Accepts one string or an array of up to 32 strings.", PayloadHint: `{"input":["first document","second document"],"model":"optional-model"}`},
 	{Name: "sandbox.run", Kind: "builtin", Description: "Runs a shell command in a sandbox. Reuses a running workspace sandbox or creates an ephemeral one and deletes it afterward. Non-zero exit codes fail the run.", PayloadHint: `{"command":"node -e 'console.log(1+1)'","image":"node:24-bookworm","timeout_seconds":30}`},
+	{Name: "file.transform", Kind: "builtin", Description: "Converts CSV to JSON or JSON to CSV from inline content or a ready artifact. Input and output are limited to 1 MiB.", PayloadHint: `{"from":"csv","to":"json","content":"name,age\nAda,36"}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -274,6 +277,43 @@ func ValidateSandboxRunPayload(p SandboxRunPayload) (SandboxRunPayload, error) {
 	}
 	if p.TimeoutSeconds < 1 || p.TimeoutSeconds > 60 {
 		return p, errors.New("timeout_seconds must be between 1 and 60")
+	}
+	return p, nil
+}
+
+type FileTransformPayload struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Content    string `json:"content,omitempty"`
+	ArtifactID string `json:"artifact_id,omitempty"`
+}
+
+func ValidateFileTransformPayload(p FileTransformPayload) (FileTransformPayload, error) {
+	p.From = strings.ToLower(strings.TrimSpace(p.From))
+	p.To = strings.ToLower(strings.TrimSpace(p.To))
+	p.ArtifactID = strings.TrimSpace(p.ArtifactID)
+	if p.From != "csv" && p.From != "json" {
+		return p, errors.New("from must be csv or json")
+	}
+	if p.To != "csv" && p.To != "json" {
+		return p, errors.New("to must be csv or json")
+	}
+	if p.From == p.To {
+		return p, errors.New("from and to must be different (csv to json or json to csv)")
+	}
+	if p.Content != "" && p.ArtifactID != "" {
+		return p, errors.New("provide either content or artifact_id, not both")
+	}
+	if p.Content == "" && p.ArtifactID == "" {
+		return p, errors.New("content or artifact_id is required")
+	}
+	if len(p.Content) > 1<<20 {
+		return p, errors.New("content must be 1 MiB or smaller")
+	}
+	if p.ArtifactID != "" {
+		if _, err := uuid.Parse(p.ArtifactID); err != nil {
+			return p, errors.New("artifact_id must be a UUID")
+		}
 	}
 	return p, nil
 }

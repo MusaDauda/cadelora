@@ -64,6 +64,10 @@ func NewRegistry() *Registry {
 	return NewRegistryWithConfig(config.Config{})
 }
 
+type ArtifactFetcher interface {
+	FetchArtifact(ctx context.Context, orgID, artifactID string) ([]byte, error)
+}
+
 type SandboxRunner interface {
 	List(ctx context.Context, orgID string) ([]postgres.Sandbox, error)
 	Get(ctx context.Context, orgID, id string) (*postgres.Sandbox, error)
@@ -77,6 +81,10 @@ func NewRegistryWithConfig(cfg config.Config) *Registry {
 }
 
 func NewRegistryWithSandbox(cfg config.Config, sandboxes SandboxRunner) *Registry {
+	return NewRegistryWithServices(cfg, sandboxes, nil)
+}
+
+func NewRegistryWithServices(cfg config.Config, sandboxes SandboxRunner, artifacts ArtifactFetcher) *Registry {
 	r := &Registry{handlers: map[string]Handler{}}
 	r.Register("echo", HandlerFunc(echoHandler))
 	r.Register("sleep", HandlerFunc(sleepHandler))
@@ -87,6 +95,7 @@ func NewRegistryWithSandbox(cfg config.Config, sandboxes SandboxRunner) *Registr
 	r.Register("notify", HandlerFunc(notifyHandler))
 	r.Register("ai.embed", aiEmbedHandler(cfg))
 	r.Register("sandbox.run", sandboxRunHandler(sandboxes))
+	r.Register("file.transform", fileTransformHandler(artifacts))
 	return r
 }
 
