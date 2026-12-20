@@ -10,7 +10,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Usage limits check monthly worker-seconds, concurrency, and spend caps before work is dispatched.
 - If a worker dies while a started webhook is in flight, the run is held and an action asks a person whether it was delivered. Marking it applied completes the run. Marking it absent makes the run safe to replay.
 - Workers send logs through the API, and run detail shows attempts, logs, events, and actions.
-- Ask Cadelora explains any run using Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions. The dashboard Assistant is a general workspace agent that can inspect runs, admit tasks, manage schedules/batches/queues/workers, and work with sandboxes in plain English.
+- Ask Cadelora explains any run using Fireworks with tools for run details, logs, events, queue state, replay preview, and fix suggestions, in a compact docked side panel that keeps the run visible. The dashboard Assistant is a general workspace agent that can inspect runs, admit tasks, manage schedules/batches/queues/workers, set up notification endpoints, and work with sandboxes in plain English. It accepts up to 3 file attachments (512 KB each, text files are read by the model), can generate downloadable output files with inline previews, and surfaces files downloaded from sandboxes as preview cards in chat.
 - Queues can be paused or resumed, and the Workers page shows which workers hold leases.
 - Schedules run cron expressions with timezones, can be paused or resumed, and are fired by the scheduler process.
 - Batches admit a group of jobs, show per-run progress and payloads, and cancel the whole batch, including active attempts and reservations.

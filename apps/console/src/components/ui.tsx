@@ -4,7 +4,7 @@ import {
   Activity, ArrowLeft, ArrowUp, Bell, BookOpen, Box, CalendarClock, Check, ChevronDown, ChevronLeft,
   ChevronRight, CircleCheck, CirclePlay, CircleX, Clock, Copy, Cpu, CreditCard, Download, Ellipsis,
   ExternalLink, Eye, Folder, Info, KeyRound, Layers, LayoutGrid, ListChecks, ListFilter, ListOrdered,
-  LoaderCircle, Lock, MessageSquare, Moon, PanelLeft, Pause, Play, Plus, RefreshCw, RotateCcw,
+  FileText, LoaderCircle, Lock, MessageSquare, Moon, PanelLeft, Paperclip, Pause, Play, Plus, RefreshCw, RotateCcw,
   Search, Settings, ShieldCheck, Square, SquareTerminal, Sun, Terminal, Trash2, TriangleAlert,
   Upload, Webhook, Workflow, X,
 } from 'lucide-react'
@@ -20,6 +20,7 @@ const icons = {
   key: KeyRound, download: Download, arrowLeft: ArrowLeft, filter: ListFilter, assistant: MessageSquare,
   box: Box, tasks: Workflow, info: Info, layers: Layers, eye: Eye, upload: Upload, arrowUp: ArrowUp,
   success: CircleCheck, failed: CircleX, progress: LoaderCircle, retry: RotateCcw, connection: Webhook,
+  paperclip: Paperclip, file: FileText,
 }
 
 export type IconName = keyof typeof icons

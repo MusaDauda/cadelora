@@ -2663,12 +2663,15 @@ func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Message         string                  `json:"message"`
 		History         []assistant.ChatMessage `json:"history"`
+		Attachments     []assistant.Attachment  `json:"attachments"`
 		ConfirmedAction *struct {
 			Tool      string         `json:"tool"`
 			Arguments map[string]any `json:"arguments"`
 		} `json:"confirmedAction"`
 	}
-	if !decodeJSON(w, r, &req) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "invalid json")
 		return
 	}
 	if strings.TrimSpace(req.Message) == "" && req.ConfirmedAction == nil {
@@ -2689,7 +2692,12 @@ func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		answer, err = s.generalAssistant.Chat(r.Context(), caller, req.Message, req.History...)
+		answer, err = s.generalAssistant.ChatWithFiles(r.Context(), caller, req.Message, req.History, req.Attachments)
+		var ve *assistant.ValidationError
+		if errors.As(err, &ve) {
+			writeError(w, 400, ve.Message)
+			return
+		}
 		if err != nil {
 			writeInternalError(w, err)
 			return

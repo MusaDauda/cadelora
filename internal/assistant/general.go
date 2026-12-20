@@ -33,6 +33,7 @@ type GeneralAnswer struct {
 	Model               string               `json:"model"`
 	ToolsUsed           []ToolTrace          `json:"toolsUsed"`
 	PendingConfirmation *PendingConfirmation `json:"pendingConfirmation,omitempty"`
+	Files               []OutputFile         `json:"files,omitempty"`
 }
 
 var destructiveTools = map[string]bool{
@@ -99,6 +100,7 @@ const generalSystemPrompt = `You are Cadelora Assistant, the general assistant i
 You can inspect the workspace and take actions with tools: run tasks, create schedules and batches, manage queues and workers, inspect runs and actions, manage sandboxes, check usage, and create, update, test and delete notification endpoints for failures and pending actions.
 
 Use tools to look up real IDs before acting. Never invent an ID. If the user asks for something that needs a choice, pick the sensible default and say what you chose.
+You can read attached text files and generate downloadable output files with create_file; files downloaded from a sandbox are attached automatically. Use create_file when the user asks for a report, export or other file.
 For creating or running work (runs, schedules, batches, queues, sandboxes, commands inside sandboxes), do it directly.
 For destructive or hard-to-undo actions (cancel a run or batch, replay a run, resolve an action, delete a queue/task/sandbox/file/notification endpoint, stop or drain a worker), the server will return a confirmation-required result. Ask the user to confirm in the chat and do not say the action is done until a later tool result confirms it.
 After acting, report what you did and the key result in plain English. Keep answers scannable: short paragraphs, bullets, and Markdown tables when listing several runs, queues, files or other items. Use inline code for task names, IDs and commands, and fenced code blocks for JSON or commands when helpful. Use Markdown images only when you have a real public image URL.
@@ -106,6 +108,10 @@ Do not mention tool names, function calls, JSON, database columns, or internal f
 If a tool fails, explain the failure plainly and suggest the next step. Never claim something happened unless a tool confirmed it.`
 
 func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message string, history ...ChatMessage) (*GeneralAnswer, error) {
+	return s.ChatWithFiles(ctx, caller, message, history, nil)
+}
+
+func (s *GeneralService) ChatWithFiles(ctx context.Context, caller mcp.Caller, message string, history []ChatMessage, attachments []Attachment) (*GeneralAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 	message = strings.TrimSpace(message)
@@ -114,6 +120,10 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 	}
 	if len([]rune(message)) > 4000 {
 		return nil, errors.New("message must be 4000 characters or fewer")
+	}
+	attachmentText, err := prepareAttachments(attachments)
+	if err != nil {
+		return nil, err
 	}
 	messages := []fireworks.Message{{Role: "system", Content: generalSystemPrompt}}
 	if len(history) > 12 {
@@ -132,9 +142,14 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 		}
 		messages = append(messages, fireworks.Message{Role: h.Role, Content: content})
 	}
-	messages = append(messages, fireworks.Message{Role: "user", Content: message})
+	userContent := message
+	if attachmentText != "" {
+		userContent += attachmentText
+	}
+	messages = append(messages, fireworks.Message{Role: "user", Content: userContent})
 
 	specs := s.Tools.Specs(caller, generalToolAllow)
+	specs = append(specs, createFileToolSpec())
 	tools := make([]fireworks.Tool, 0, len(specs))
 	for _, spec := range specs {
 		tools = append(tools, fireworks.Tool{
@@ -145,6 +160,7 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 		})
 	}
 	traces := []ToolTrace{}
+	files := []OutputFile{}
 	var pending *PendingConfirmation
 	toolCalls := 0
 	for round := 0; round < s.MaxRounds; round++ {
@@ -157,7 +173,7 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 			if strings.TrimSpace(msg.Content) == "" {
 				return nil, errors.New("assistant returned an empty answer")
 			}
-			return &GeneralAnswer{Answer: msg.Content, Model: resp.Model, ToolsUsed: traces, PendingConfirmation: pending}, nil
+			return &GeneralAnswer{Answer: msg.Content, Model: resp.Model, ToolsUsed: traces, PendingConfirmation: pending, Files: files}, nil
 		}
 		messages = append(messages, fireworks.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
 		limitReached := false
@@ -173,7 +189,7 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 				break
 			}
 			toolCalls++
-			if !generalToolAllow[call.Function.Name] {
+			if call.Function.Name != "create_file" && !generalToolAllow[call.Function.Name] {
 				payload, _ := json.Marshal(map[string]string{"error": "tool is not available"})
 				traces = append(traces, ToolTrace{Tool: call.Function.Name, Args: json.RawMessage("{}"), Result: payload})
 				messages = append(messages, fireworks.Message{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: string(payload)})
@@ -204,6 +220,20 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 				messages = append(messages, fireworks.Message{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: string(payload)})
 				continue
 			}
+			if call.Function.Name == "create_file" {
+				file, err := createFileFromArgs(args)
+				var payload []byte
+				if err != nil {
+					payload, _ = json.Marshal(map[string]string{"error": err.Error()})
+				} else {
+					files = addOutputFile(files, file)
+					payload, _ = json.Marshal(map[string]any{"ok": true, "file": map[string]any{"name": file.Name, "mediaType": file.MediaType, "size": file.Size}})
+				}
+				argsRaw, _ := json.Marshal(map[string]any{"name": args["name"], "media_type": args["media_type"]})
+				traces = append(traces, ToolTrace{Tool: call.Function.Name, Args: argsRaw, Result: payload})
+				messages = append(messages, fireworks.Message{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: string(payload)})
+				continue
+			}
 			argsRaw, _ := json.Marshal(args)
 			result, err := s.Tools.Call(ctx, caller, call.Function.Name, args)
 			var payload []byte
@@ -211,6 +241,10 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 				payload, _ = json.Marshal(map[string]string{"error": err.Error()})
 				payload = sanitizeJSON(payload)
 			} else {
+				if file, ok, cleaned := extractSandboxOutputFile(call.Function.Name, result); ok {
+					files = addOutputFile(files, file)
+					result = cleaned
+				}
 				payload, _ = json.Marshal(result)
 				payload = sanitizeJSON(payload)
 			}
@@ -231,7 +265,7 @@ func (s *GeneralService) Chat(ctx context.Context, caller mcp.Caller, message st
 	if strings.TrimSpace(msg.Content) == "" {
 		return nil, errors.New("assistant did not reach an answer within the round limit")
 	}
-	return &GeneralAnswer{Answer: msg.Content, Model: resp.Model, ToolsUsed: traces, PendingConfirmation: pending}, nil
+	return &GeneralAnswer{Answer: msg.Content, Model: resp.Model, ToolsUsed: traces, PendingConfirmation: pending, Files: files}, nil
 }
 
 // Confirm executes a destructive tool the user explicitly confirmed in the UI.

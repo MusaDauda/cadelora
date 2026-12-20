@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,6 +20,7 @@ type fakeToolbox struct {
 	lastArg map[string]any
 	lastC   mcp.Caller
 	fail    bool
+	result  any
 }
 
 func (f *fakeToolbox) Specs(_ mcp.Caller, allow map[string]bool) []mcp.ToolSpec {
@@ -37,6 +39,9 @@ func (f *fakeToolbox) Call(_ context.Context, c mcp.Caller, name string, args ma
 	f.lastC = c
 	if f.fail {
 		return nil, errors.New("queue not found")
+	}
+	if f.result != nil {
+		return f.result, nil
 	}
 	return map[string]any{"run": map[string]any{"id": "run_123", "status": "ready"}}, nil
 }
@@ -231,4 +236,114 @@ func (secretToolbox) Call(context.Context, mcp.Caller, string, map[string]any) (
 		"payload": map[string]any{"headers": map[string]any{"Authorization": "Bearer secret"}},
 		"target":  "https://hooks.slack.com/secret",
 	}, nil
+}
+
+func TestGeneralChatWithAttachmentsAndCreateFile(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var req fireworks.ChatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if requests == 1 {
+			sawCreateFile := false
+			for _, tool := range req.Tools {
+				if tool.Function.Name == "create_file" {
+					sawCreateFile = true
+				}
+			}
+			if !sawCreateFile {
+				t.Errorf("create_file tool missing: %+v", req.Tools)
+			}
+			sawAttachment := false
+			for _, m := range req.Messages {
+				if m.Role == "user" && strings.Contains(m.Content, "sales.csv") && strings.Contains(m.Content, "alpha,1") {
+					sawAttachment = true
+				}
+			}
+			if !sawAttachment {
+				t.Errorf("attachment content missing: %+v", req.Messages)
+			}
+			_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"create_file","arguments":"{\"name\":\"report.md\",\"media_type\":\"text/markdown\",\"content\":\"# Report\\nAll good.\"}"}}]}}]}`))
+			return
+		}
+		sawFileResult := false
+		for _, m := range req.Messages {
+			if m.Role == "tool" && strings.Contains(m.Content, "report.md") && strings.Contains(m.Content, "ok") {
+				sawFileResult = true
+			}
+		}
+		if !sawFileResult {
+			t.Errorf("create_file result missing: %+v", req.Messages)
+		}
+		_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"Created the report."}}]}`))
+	}))
+	defer srv.Close()
+	svc := NewGeneral(&fakeToolbox{}, fireworks.New(srv.URL, "fw_test", "auto"))
+	att := Attachment{Name: "sales.csv", MediaType: "text/csv", DataBase64: "bmFtZSx2YWx1ZQphbHBoYSwxCg=="}
+	ans, err := svc.ChatWithFiles(context.Background(), mcp.Caller{OrgID: "org_1", Role: "admin"}, "Summarize and make a report", nil, []Attachment{att})
+	if err != nil {
+		t.Fatalf("chat with files: %v", err)
+	}
+	if len(ans.Files) != 1 || ans.Files[0].Name != "report.md" || ans.Files[0].MediaType != "text/markdown" || ans.Files[0].Size == 0 {
+		t.Fatalf("files = %+v", ans.Files)
+	}
+	decoded, _ := base64.StdEncoding.DecodeString(ans.Files[0].DataBase64)
+	if string(decoded) != "# Report\nAll good." {
+		t.Fatalf("file content = %q", decoded)
+	}
+	if len(ans.ToolsUsed) != 1 || ans.ToolsUsed[0].Tool != "create_file" {
+		t.Fatalf("tools = %+v", ans.ToolsUsed)
+	}
+
+	// Attachment validation errors are typed for the HTTP handler.
+	large := make([]byte, maxAttachmentBytes+1)
+	largeB64 := base64.StdEncoding.EncodeToString(large)
+	for _, attachments := range [][]Attachment{
+		{att, att, att, att},
+		{{Name: "big.txt", MediaType: "text/plain", DataBase64: largeB64}},
+		{{Name: "bad.txt", MediaType: "text/plain", DataBase64: "not base64!"}},
+	} {
+		_, err := svc.ChatWithFiles(context.Background(), mcp.Caller{OrgID: "org_1", Role: "admin"}, "hi", nil, attachments)
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("expected ValidationError, got %v", err)
+		}
+	}
+}
+
+func TestGeneralChatSurfacesSandboxDownloadAsFile(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"download_sandbox_file","arguments":"{\"sandbox_id\":\"00000000-0000-0000-0000-000000000001\",\"path\":\"/workspace/chart.txt\"}"}}]}}]}`))
+			return
+		}
+		var req fireworks.ChatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		for _, m := range req.Messages {
+			if m.Role == "tool" && (strings.Contains(m.Content, "aGVsbG8=") || strings.Contains(m.Content, "contentBase64")) {
+				t.Errorf("raw base64 leaked to model: %s", m.Content)
+			}
+			if m.Role == "tool" && strings.Contains(m.Content, "attachedOutputFile") {
+				_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"Here is the chart file."}}]}`))
+				return
+			}
+		}
+		t.Errorf("attached file summary missing: %+v", req.Messages)
+		_, _ = w.Write([]byte(`{"model":"auto","choices":[{"message":{"role":"assistant","content":"No file."}}]}`))
+	}))
+	defer srv.Close()
+	toolbox := &fakeToolbox{
+		specs:  []mcp.ToolSpec{{Name: "download_sandbox_file", Description: "Download", Parameters: map[string]any{"type": "object"}}},
+		result: map[string]any{"path": "/workspace/chart.txt", "size": 5, "contentBase64": "aGVsbG8="},
+	}
+	svc := NewGeneral(toolbox, fireworks.New(srv.URL, "fw_test", "auto"))
+	ans, err := svc.Chat(context.Background(), mcp.Caller{OrgID: "org_1", Role: "admin"}, "Download the chart")
+	if err != nil {
+		t.Fatalf("chat: %v", err)
+	}
+	if len(ans.Files) != 1 || ans.Files[0].Name != "chart.txt" || ans.Files[0].MediaType != "text/plain" || ans.Files[0].DataBase64 != "aGVsbG8=" {
+		t.Fatalf("files = %+v", ans.Files)
+	}
 }

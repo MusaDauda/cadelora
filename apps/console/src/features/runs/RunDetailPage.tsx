@@ -430,7 +430,7 @@ export function RunDetailPage() {
       </Modal>
 
       {askOpen && (
-        <div className="scrim" onClick={() => setAskOpen(false)} role="presentation">
+        <div className="scrim chat-scrim" onClick={() => setAskOpen(false)} role="presentation">
           <aside ref={drawerRef} className="drawer chat-drawer" role="dialog" aria-modal="true" aria-label="Ask Cadelora" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div><h2>Ask Cadelora</h2><p className="muted">Answers use this run's attempts, logs, actions and usage limits.</p></div>

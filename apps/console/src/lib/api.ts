@@ -17,10 +17,13 @@ export type Answer = {
   runId: string; answer: string; model: string
   toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
 }
+export type AssistantFile = { name: string; mediaType: string; dataBase64: string; size: number }
+
 export type GeneralAnswer = {
   answer: string; model: string
   toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
   pendingConfirmation?: { tool: string; arguments: Record<string, unknown> }
+  files?: AssistantFile[] | null
 }
 
 export async function apiFetch<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
