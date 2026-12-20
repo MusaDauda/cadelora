@@ -118,7 +118,7 @@ func (s *Server) console(next http.Handler) http.Handler {
 	fsys := os.DirFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" || p == "/readyz" || p == "/metrics" || p == "/openapi.yaml" ||
+		if p == "/api" || strings.HasPrefix(p, "/api/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" || p == "/readyz" || p == "/metrics" || p == "/openapi.yaml" || p == "/llms.txt" ||
 			strings.HasPrefix(p, "/.well-known/") || p == "/oauth/register" || p == "/oauth/token" || p == "/oauth/revoke" {
 			next.ServeHTTP(w, r)
 			return

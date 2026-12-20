@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,5 +93,16 @@ func TestLLMsTxtServesMCPInstructions(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
 		t.Fatalf("content type = %q", ct)
+	}
+	// The SPA fallback must not swallow llms.txt when the console is served.
+	cfg.ConsoleDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfg.ConsoleDir, "index.html"), []byte("<html>console</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv = NewWithAuth(cfg, nil, fakeAuth{}).Handler()
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/llms.txt", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/mcp") {
+		t.Fatalf("llms.txt with console = %d %q", rec.Code, rec.Body.String())
 	}
 }
