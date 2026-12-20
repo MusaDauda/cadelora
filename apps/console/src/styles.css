@@ -1044,3 +1044,9 @@ tr.clickable { cursor: pointer; }
 .assistant-file-preview audio, .assistant-file-preview video { display: block; width: 100%; max-height: 280px; }
 .assistant-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .voice-mode-on { border-color: var(--accent-border); background: var(--bg-raised); }
+.assistant-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.assistant-queue-label { font-size: 11px; color: var(--ink-muted); font-weight: 600; }
+.assistant-queue-item { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 5px 4px 8px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--bg-inset); font-size: 12px; color: var(--ink-secondary); }
+.assistant-queue-item > span { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-queue-item button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-muted); cursor: pointer; }
+.assistant-queue-item button:hover { background: var(--bg-hover); color: var(--ink); }

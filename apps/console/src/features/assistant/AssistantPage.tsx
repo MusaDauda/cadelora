@@ -17,6 +17,7 @@ const suggestions: { icon: IconName; title: string; prompt: string }[] = [
 
 type Attachment = { id: string; name: string; mediaType: string; size: number; dataBase64: string }
 type ChatItem = { role: 'user' | 'assistant'; content: string; attachments?: Attachment[]; files?: AssistantFile[] }
+type QueuedMessage = { id: string; content: string; attachments: Attachment[] }
 
 const maxFiles = 3
 const maxFileBytes = 5 * 1024 * 1024
@@ -100,10 +101,21 @@ function OutputFileCard({ file }: { file: AssistantFile }) {
 
 export function AssistantPage() {
   const { getToken } = useAuth()
-  const [chat, setChat] = useState<ChatItem[]>([])
+  const [chat, setChatRaw] = useState<ChatItem[]>([])
+  const chatRef = useRef<ChatItem[]>([])
+  function setChat(next: ChatItem[] | ((prev: ChatItem[]) => ChatItem[])) {
+    const value = typeof next === 'function' ? (next as (prev: ChatItem[]) => ChatItem[])(chatRef.current) : next
+    chatRef.current = value
+    setChatRaw(value)
+  }
   const [message, setMessage] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [asking, setAsking] = useState(false)
+  const [asking, setAskingRaw] = useState(false)
+  const askingRef = useRef(false)
+  function setAsking(value: boolean) { askingRef.current = value; setAskingRaw(value) }
+  const [queue, setQueueRaw] = useState<QueuedMessage[]>([])
+  const queueRef = useRef<QueuedMessage[]>([])
+  function setQueue(next: QueuedMessage[]) { queueRef.current = next; setQueueRaw(next) }
   const [error, setError] = useState('')
   const [pending, setPending] = useState<{ tool: string; arguments: Record<string, unknown>; originalMessage: string } | null>(null)
   const [composerCollapsed, setComposerCollapsed] = useState(false)
@@ -124,28 +136,28 @@ export function AssistantPage() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
 
-  function speakAndResume(text: string, resume: boolean) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-      if (resume && voiceModeRef.current) voice.start()
-      return
-    }
-    window.speechSynthesis.cancel()
-    const clean = stripMarkdown(text).slice(0, 4000)
-    if (!clean) {
-      if (resume && voiceModeRef.current) voice.start()
-      return
-    }
-    const utterance = new SpeechSynthesisUtterance(clean)
-    utterance.lang = navigator.language || 'en-US'
-    utterance.rate = 1
-    const done = () => {
-      setSpeaking(false)
-      if (resume && voiceModeRef.current) voice.start()
-    }
-    utterance.onend = done
-    utterance.onerror = done
-    setSpeaking(true)
-    window.speechSynthesis.speak(utterance)
+  function speakAndResume(text: string, resume: boolean): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        setSpeaking(false)
+        if (resume && voiceModeRef.current) voice.start()
+        resolve()
+      }
+      if (typeof window === 'undefined' || !('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+        finish()
+        return
+      }
+      window.speechSynthesis.cancel()
+      const clean = stripMarkdown(text).slice(0, 4000)
+      if (!clean) { finish(); return }
+      const utterance = new SpeechSynthesisUtterance(clean)
+      utterance.lang = navigator.language || 'en-US'
+      utterance.rate = 1
+      utterance.onend = finish
+      utterance.onerror = finish
+      setSpeaking(true)
+      window.speechSynthesis.speak(utterance)
+    })
   }
 
   function startVoiceMode() {
@@ -177,7 +189,7 @@ export function AssistantPage() {
   }, [])
 
   function historyForRequest() {
-    return chat.map((m) => ({
+    return chatRef.current.map((m) => ({
       role: m.role,
       content: m.role === 'user' && m.attachments?.length
         ? `${m.content}\n[Attached files: ${m.attachments.map((a) => a.name).join(', ')}]`
@@ -226,39 +238,57 @@ export function AssistantPage() {
 
   async function send(text?: string, opts?: { fromVoice?: boolean }) {
     const typed = (text ?? message).trim()
-    if ((!typed && attachments.length === 0) || asking) return
+    if (!typed && attachments.length === 0) return
     if (!opts?.fromVoice) voice.stop()
     setComposerCollapsed(false)
     const content = typed || 'Please review the attached file.'
     const outgoingAttachments = attachments
-    const history = historyForRequest()
-    setChat((prev) => [...prev, { role: 'user', content, attachments: outgoingAttachments }])
     setMessage('')
     setAttachments([])
     setError('')
-    setPending(null)
+    setQueue([...queueRef.current, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, content, attachments: outgoingAttachments }])
+  }
+
+  async function runTurn(item: QueuedMessage) {
     setAsking(true)
+    const history = historyForRequest()
+    setChat((prev) => [...prev, { role: 'user', content: item.content, attachments: item.attachments }])
+    setError('')
+    setPending(null)
     try {
       const token = await getToken()
       const data = await apiFetch<GeneralAnswer>('/api/v1/assistant', token, {
         method: 'POST',
         body: JSON.stringify({
-          message: content, history,
-          attachments: outgoingAttachments.map((a) => ({ name: a.name, mediaType: a.mediaType, dataBase64: a.dataBase64 })),
+          message: item.content, history,
+          attachments: item.attachments.map((a) => ({ name: a.name, mediaType: a.mediaType, dataBase64: a.dataBase64 })),
         }),
       })
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
-      if (data.pendingConfirmation) setPending({ ...data.pendingConfirmation, originalMessage: content })
-      if (voiceModeRef.current) speakAndResume(data.answer, !data.pendingConfirmation)
+      if (data.pendingConfirmation) setPending({ ...data.pendingConfirmation, originalMessage: item.content })
+      if (voiceModeRef.current) {
+        await speakAndResume(data.answer, !data.pendingConfirmation && queueRef.current.length === 0)
+      }
     } catch (e) {
       setChat((prev) => prev.slice(0, -1))
-      setMessage(typed)
-      setAttachments(outgoingAttachments)
+      setMessage((prev) => prev || item.content)
+      setAttachments((prev) => prev.length ? prev : item.attachments)
       setError(e instanceof Error ? e.message : 'Could not reach the assistant.')
       if (voiceModeRef.current) stopVoiceMode()
     } finally {
       setAsking(false)
     }
+  }
+
+  useEffect(() => {
+    if (asking || pending || queue.length === 0) return
+    const [next, ...rest] = queueRef.current
+    setQueue(rest)
+    void runTurn(next)
+  }, [asking, pending, queue])
+
+  function removeQueued(id: string) {
+    setQueue(queueRef.current.filter((q) => q.id !== id))
   }
 
   async function confirmPending() {
@@ -274,7 +304,7 @@ export function AssistantPage() {
       })
       setPending(null)
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
-      if (voiceModeRef.current) speakAndResume(data.answer, true)
+      if (voiceModeRef.current) await speakAndResume(data.answer, queueRef.current.length === 0)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not complete the action.')
     } finally {
@@ -286,6 +316,7 @@ export function AssistantPage() {
     if (voiceModeRef.current) stopVoiceMode()
     voice.stop()
     setChat([])
+    setQueue([])
     setPending(null)
     setError('')
     setMessage('')
@@ -315,6 +346,17 @@ export function AssistantPage() {
 
   const composer = (
     <div className="assistant-composer-block">
+      {queue.length > 0 && (
+        <div className="assistant-queue" aria-label="Queued messages">
+          <span className="assistant-queue-label">Queued{asking ? ' · steering' : ''}</span>
+          {queue.map((q) => (
+            <span className="assistant-queue-item" key={q.id}>
+              <span>{q.content.length > 64 ? q.content.slice(0, 64) + '…' : q.content}</span>
+              <button type="button" aria-label="Remove queued message" onClick={() => removeQueued(q.id)}><Icon name="close" size={12} /></button>
+            </span>
+          ))}
+        </div>
+      )}
       {error && <div className="callout error" role="alert">{error}</div>}
       <div className="assistant-composer">
         {attachments.length > 0 && (
@@ -365,8 +407,8 @@ export function AssistantPage() {
                 <Icon name="chevronDown" size={15} />
               </button>
             )}
-            <button type="button" className="btn primary assistant-send" aria-label="Send message" disabled={asking || (!message.trim() && attachments.length === 0)} onClick={() => void send()}>
-              <span>Send</span><Icon name="arrowUp" size={14} />
+            <button type="button" className="btn primary assistant-send" aria-label={asking || queue.length > 0 ? "Queue message" : "Send message"} disabled={!message.trim() && attachments.length === 0} onClick={() => void send()}>
+              <span>{asking || queue.length > 0 ? 'Queue' : 'Send'}</span><Icon name="arrowUp" size={14} />
             </button>
           </div>
         </div>
@@ -462,7 +504,7 @@ export function AssistantPage() {
                   {error && <div className="callout error" role="alert">{error}</div>}
                   <button type="button" className="assistant-composer-collapsed" onClick={expandComposer} aria-label="Expand message composer">
                     <Icon name={voice.listening ? 'mic' : 'assistant'} size={15} />
-                    <span>{speaking ? 'Speaking…' : asking ? 'Thinking…' : voice.listening ? 'Listening…' : voiceMode ? 'Voice mode' : 'Message Cadelora…'}</span>
+                    <span>{speaking ? 'Speaking…' : asking ? (queue.length > 0 ? `Thinking… ${queue.length} queued` : 'Thinking…') : voice.listening ? 'Listening…' : voiceMode ? 'Voice mode' : queue.length > 0 ? `${queue.length} queued` : 'Message Cadelora…'}</span>
                     <Icon name="chevronUp" size={15} />
                   </button>
                 </>
