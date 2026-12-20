@@ -979,3 +979,7 @@ tr.clickable { cursor: pointer; }
 
 .error-callout { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .error-callout .btn { color: var(--ink); }
+
+/* Keep the sidebar scrollable on short screens without showing a scrollbar. */
+.sidebar { scrollbar-width: none; -ms-overflow-style: none; }
+.sidebar::-webkit-scrollbar { width: 0; height: 0; display: none; }
