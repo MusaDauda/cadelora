@@ -140,11 +140,20 @@ export function RunsPage() {
     if (payload.trim()) {
       try {
         const obj = JSON.parse(payload)
-        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object')
-        parsedPayload = obj
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          parsedPayload = obj
+        } else if (task === 'ai.generate') {
+          parsedPayload = { prompt: payload.trim() }
+        } else {
+          throw new Error('not an object')
+        }
       } catch {
-        setCreateError('Payload must be a JSON object, for example {"orderId":"123"}.')
-        return
+        if (task === 'ai.generate') {
+          parsedPayload = { prompt: payload.trim() }
+        } else {
+          setCreateError('Payload must be a JSON object, for example {"orderId":"123"}.')
+          return
+        }
       }
     }
     setCreating(true)
@@ -282,8 +291,8 @@ export function RunsPage() {
             </select>
             {tasks.find((t) => t.name === task)?.description && <span className="muted small" style={{ fontWeight: 400 }}>{tasks.find((t) => t.name === task)?.description}</span>}
           </label>
-          <label className="field"><span>Payload (JSON object)</span>
-            <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} aria-invalid={Boolean(createError)} aria-describedby={createError ? 'create-run-error' : undefined} />
+          <label className="field"><span>{task === 'ai.generate' ? 'Prompt or payload (JSON)' : 'Payload (JSON object)'}</span>
+            <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} placeholder={task === 'ai.generate' ? 'Type a plain prompt, or paste a JSON object…' : undefined} aria-invalid={Boolean(createError)} aria-describedby={createError ? 'create-run-error' : undefined} />
             {tasks.find((t) => t.name === task)?.payloadHint && <span className="muted small" style={{ fontWeight: 400 }}>{task === 'ai.generate' ? 'Plain text is sent as the prompt. Example: ' : 'Example: '}<code className="code-inline">{tasks.find((t) => t.name === task)?.payloadHint}</code></span>}
           </label>
         </form>

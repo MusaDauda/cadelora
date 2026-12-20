@@ -105,10 +105,20 @@ export function SchedulesPage() {
     let parsed: unknown
     try {
       parsed = JSON.parse(form.payload || '{}')
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        // object payload
+      } else if (form.task === 'ai.generate') {
+        parsed = { prompt: form.payload.trim() }
+      } else {
+        throw new Error('not an object')
+      }
     } catch {
-      setFormError('Payload must be a JSON object, for example {"report":"daily"}.')
-      return
+      if (form.task === 'ai.generate') {
+        parsed = { prompt: form.payload.trim() }
+      } else {
+        setFormError('Payload must be a JSON object, for example {"report":"daily"}.')
+        return
+      }
     }
     setSaving(true)
     try {
@@ -293,8 +303,8 @@ export function SchedulesPage() {
               </div>
             ) : <span className="muted">Enter a cron expression to preview the next runs.</span>}
           </div>
-          <label className="field"><span>Payload (JSON object)</span>
-            <textarea className="input mono" rows={3} value={form.payload} onChange={(e) => setForm({ ...form, payload: e.target.value })} spellCheck={false} />
+          <label className="field"><span>{form.task === 'ai.generate' ? 'Prompt or payload (JSON)' : 'Payload (JSON object)'}</span>
+            <textarea className="input mono" rows={3} value={form.payload} onChange={(e) => setForm({ ...form, payload: e.target.value })} spellCheck={false} placeholder={form.task === 'ai.generate' ? 'Type a plain prompt, or paste a JSON object…' : undefined} />
           </label>
         </form>
       </Modal>

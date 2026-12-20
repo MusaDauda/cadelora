@@ -115,11 +115,18 @@ export function BatchesPage() {
     try {
       parsed = JSON.parse(payloads)
     } catch {
-      setError('Payloads must be a valid JSON array.')
-      return
+      if (task === 'ai.generate') {
+        parsed = payloads.split('\n').map((line) => line.trim()).filter(Boolean).map((prompt) => ({ prompt }))
+      } else {
+        setError('Payloads must be a valid JSON array.')
+        return
+      }
+    }
+    if (Array.isArray(parsed) && task === 'ai.generate') {
+      parsed = parsed.map((item) => typeof item === 'string' ? { prompt: item } : item)
     }
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      setError('Payloads must be a non-empty JSON array.')
+      setError(task === 'ai.generate' ? 'Enter one prompt per line, or a non-empty JSON array.' : 'Payloads must be a non-empty JSON array.')
       return
     }
     setCreating(true)
@@ -293,8 +300,8 @@ export function BatchesPage() {
             </label>
           </div>
           <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Import November invoices" required autoFocus /></label>
-          <label className="field"><span>Payloads (JSON array of objects, one run per item)</span>
-            <textarea className="input mono" rows={5} value={payloads} onChange={(e) => setPayloads(e.target.value)} required />
+          <label className="field"><span>{task === 'ai.generate' ? 'Prompts (one per line) or JSON array' : 'Payloads (JSON array of objects, one run per item)'}</span>
+            <textarea className="input mono" rows={5} value={payloads} onChange={(e) => setPayloads(e.target.value)} placeholder={task === 'ai.generate' ? 'Write a launch tweet\nSummarize this support ticket' : undefined} required />
           </label>
         </form>
       </Modal>
