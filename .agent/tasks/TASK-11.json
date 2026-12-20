@@ -1,0 +1,51 @@
+{
+  "id": "TASK-11",
+  "title": "Verify redesigned console across routes, widths and themes",
+  "category": "e2e",
+  "milestone": "M8",
+  "flows": [],
+  "description": "Verify the redesigned console in a real browser at mobile and desktop widths in dark and light themes, run accessibility checks, fix defects, and write the separate future roadmap.",
+  "acceptanceCriteria": [
+    "Screenshots captured for Runs, Usage, Assistant, and a data page on mobile and desktop",
+    "No horizontal overflow at 320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440 or 1920 px",
+    "Light and dark themes both render with readable contrast",
+    "Keyboard checks cover command palette, mobile drawer and primary forms",
+    "Future roadmap documents the requested follow-up items separately",
+    "go test ./..., go vet ./..., go build ./... and console build pass"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Browser preview harness",
+      "details": "Render actual routes with mocked API/Clerk in a temporary harness outside the shipped build.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Responsive and theme checks",
+      "details": "Screenshot and audit routes at required widths in dark and light themes; fix defects.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "Accessibility checks",
+      "details": "Check accessible names, focus order, keyboard paths and contrast; fix defects.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Roadmap and gates",
+      "details": "Write docs/plans/future-roadmap.md and run all repository quality gates.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-10"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
+  "estimatedComplexity": "high"
+}

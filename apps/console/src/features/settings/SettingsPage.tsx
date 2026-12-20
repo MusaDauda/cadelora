@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth, useOrganization } from '@clerk/react'
 import { apiFetch, type APIKey, type CreatedAPIKey, type Member, type OAuthGrant, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatDateTime, handleTabKeys, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForAppName } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -192,14 +192,14 @@ export function SettingsPage() {
       <PageHeader title="Settings" subtitle={summary ? `${summary.plan} plan · ${summary.state.replaceAll('_', ' ')}` : 'Workspace settings'}>
         <button type="button" className="icon-btn" aria-label="Refresh settings" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       <div className="pill-tabs" role="tablist" aria-label="Settings sections" onKeyDown={handleTabKeys}>
         <button type="button" role="tab" id="tab-keys" aria-controls="panel-keys" aria-selected={tab === 'keys'} className={`pill-tab ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}><Icon name="key" size={13} /> API keys</button>
         <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected={tab === 'apps'} className={`pill-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}><Icon name="connection" size={13} /> Connected apps</button>
         <button type="button" role="tab" id="tab-members" aria-controls="panel-members" aria-selected={tab === 'members'} className={`pill-tab ${tab === 'members' ? 'active' : ''}`} onClick={() => setTab('members')}><Icon name="workers" size={13} /> Members</button>
         <button type="button" role="tab" id="tab-data" aria-controls="panel-data" aria-selected={tab === 'data'} className={`pill-tab ${tab === 'data' ? 'active' : ''}`} onClick={() => setTab('data')}><Icon name="lock" size={13} /> Data & compliance</button>
       </div>
-      {loading && !loaded ? <div className="card"><EmptyState icon="settings" title="Loading settings…" /></div> : !loaded ? null : (
+      {loading && !loaded ? <div className="card"><TableSkeleton rows={6} cols={4} /></div> : !loaded ? null : (
         <>
           {tab === 'keys' && (
             <section className="card" role="tabpanel" id="panel-keys" aria-labelledby="tab-keys">

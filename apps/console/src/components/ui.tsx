@@ -451,6 +451,19 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`skeleton ${className}`} aria-hidden="true" />
 }
 
+export function ErrorCallout({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="callout error error-callout" role="alert">
+      <span>{message}</span>
+      {onRetry && <button type="button" className="btn sm" onClick={onRetry}><Icon name="refresh" size={13} /> Try again</button>}
+    </div>
+  )
+}
+
+export function RouteFallback() {
+  return <div className="card route-fallback"><TableSkeleton rows={6} cols={4} /></div>
+}
+
 export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {
   return (
     <div className="table-skeleton" aria-label="Loading">

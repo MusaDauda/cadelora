@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -131,10 +131,10 @@ export function TasksPage() {
         <button type="button" className="icon-btn" aria-label="Refresh tasks" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New HTTP task</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       <div className="card">
         <h2 className="task-heading">HTTP tasks</h2>
-        {loading && !loaded ? <div className="empty">Loading tasks…</div>
+        {loading && !loaded ? <TableSkeleton rows={5} cols={4} />
           : custom.length === 0 ? (
             <EmptyState icon="tasks" title="No custom tasks yet" description="Point a task at your API, then start runs, schedules or batches that call it." />
           ) : (
@@ -143,7 +143,7 @@ export function TasksPage() {
                 <thead><tr><th>Name</th><th>Request</th><th>Description</th><th>Status</th><th>Updated</th><th aria-label="Actions" /></tr></thead>
                 <tbody>
                   {custom.map((t) => (
-                    <tr key={t.id}>
+                    <tr key={t.id || t.name}>
                       <td data-label="Name"><span className="cell-main"><span className="sandbox-card-icon" style={{ width: 24, height: 24 }}><BrandIcon name={brandForTask(t.name, t.kind) ?? 'http'} size={14} /></span><span className="cell-strong mono">{t.name}</span></span></td>
                       <td data-label="Request"><span className="chip neutral">{t.config?.method ?? 'POST'}</span> <span className="mono">{t.config?.url}</span></td>
                       <td data-label="Description" className="muted">{t.description || '—'}</td>

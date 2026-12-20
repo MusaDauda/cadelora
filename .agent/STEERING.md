@@ -1,7 +1,7 @@
 # **Critical Steering Work**
 
-Goal: finish the complete Cadelora build end to end.
+Goal: complete and verify the approved Cadelora console redesign from Figma page 23.
 
-_TASK-1..TASK-6 were verified on the live deployment. TASK-7 is verified locally and has not been deployed._
+_All redesign tasks (TASK-8..TASK-11) are complete and verified. Do not push or deploy until explicitly authorized._
 
 _No critical work to do_

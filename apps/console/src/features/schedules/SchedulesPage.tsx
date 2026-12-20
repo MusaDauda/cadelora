@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary, type Schedule, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Menu, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 const cronPresets = [
@@ -186,7 +186,7 @@ export function SchedulesPage() {
         <button type="button" className="icon-btn" aria-label="Refresh schedules" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={startCreate}><Icon name="plus" size={14} /> New schedule</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {schedules.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Active</div><div className="value">{active}</div><div className="muted">firing on schedule</div></div>
@@ -196,7 +196,7 @@ export function SchedulesPage() {
       </div>
       )}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading schedules…</div>
+        {loading && !loaded ? <TableSkeleton rows={6} cols={5} />
           : schedules.length === 0 ? (error ? null : (
             <EmptyState
               hero

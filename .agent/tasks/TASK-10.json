@@ -1,0 +1,49 @@
+{
+  "id": "TASK-10",
+  "title": "Unify loading, error recovery and usage chart states",
+  "category": "feature",
+  "milestone": "M7",
+  "flows": [],
+  "description": "Use shared skeletons for loading table pages, add a retry action to page load errors, and polish the daily worker usage chart labels and announcements.",
+  "acceptanceCriteria": [
+    "Shared ErrorCallout component shows the error and a retry action",
+    "Main data pages use TableSkeleton instead of plain Loading text",
+    "Page load errors remain actionable and mutations keep their existing error handling",
+    "Usage chart formats axis labels consistently and announces selected values with aria-live"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Shared components",
+      "details": "Add ErrorCallout to ui.tsx and styles.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Apply skeletons and retries",
+      "details": "Update data pages to use TableSkeleton and ErrorCallout on load failures.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "Chart polish",
+      "details": "Format chart ticks, add aria-live output and verify keyboard selection.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Verify",
+      "details": "Run console build and browser checks.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-9"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
+  "estimatedComplexity": "medium"
+}

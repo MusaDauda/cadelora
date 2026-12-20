@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -179,7 +179,7 @@ export function RunsPage() {
           </button>
         ))}
       </div>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => setRefreshTick((n) => n + 1)} />}
       <div className="card" role="tabpanel" id="runs-panel" aria-labelledby={`runs-tab-${tab}`} aria-busy={loading}>
         {loading && !loaded ? <TableSkeleton rows={7} cols={6} />
           : error ? null

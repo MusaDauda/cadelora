@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type AuditEntry } from '../../lib/api'
 import { PageHeader } from '../../components/Shell'
-import { EmptyState, Icon, formatDateTime, relativeTime, shortId } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, TableSkeleton, formatDateTime, relativeTime, shortId } from '../../components/ui'
 import { BrandIcon, brandForAuditAction } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -68,7 +68,7 @@ export function AuditPage() {
       <PageHeader title="Audit log">
         <button type="button" className="icon-btn" aria-label="Refresh audit log" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {!isAdmin ? <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view the audit log" /></div> : (
         <>
           <form className="filter-bar" onSubmit={submit}>
@@ -83,7 +83,7 @@ export function AuditPage() {
             <button type="submit" className="btn">Filter</button>
           </form>
           <div className="card">
-            {loading && !loaded ? <div className="empty">Loading audit log…</div>
+            {loading && !loaded ? <TableSkeleton rows={8} cols={5} />
               : entries.length === 0 ? (error ? null : <EmptyState icon="audit" title="No matching audit entries" description="Try clearing the action or actor filter." />)
               : (
                 <div className="table-wrap">

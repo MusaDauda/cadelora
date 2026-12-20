@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, relativeTime, shortId } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, TableSkeleton, relativeTime, shortId } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 type Tab = 'all' | 'pending' | 'resolved'
@@ -71,7 +71,7 @@ export function ActionsPage() {
         <button type="button" className="icon-btn" aria-label="Refresh actions" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
       {message && <div className="callout success">{message}</div>}
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       <div className="tabs" role="group" aria-label="Filter actions">
         {(['all', 'pending', 'resolved'] as const).map((id) => (
           <button type="button" key={id} className={`tab ${tab === id ? 'active' : ''}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -81,7 +81,7 @@ export function ActionsPage() {
         ))}
       </div>
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading actions…</div>
+        {loading && !loaded ? <TableSkeleton rows={6} cols={5} />
           : visible.length === 0 ? (error ? null : (
             actions.length === 0 ? (
               <EmptyState

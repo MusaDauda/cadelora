@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary, type WorkerSummary, type WorkerToken } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function WorkersPage() {
@@ -137,7 +137,7 @@ export function WorkersPage() {
         <button type="button" className="icon-btn" aria-label="Refresh workers" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isAdmin && <button type="button" className="btn primary" onClick={openConnect}><Icon name="plus" size={14} /> Connect worker</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {workers.length > 0 && (
         <div className="stat-grid cols-3">
           <div className="stat"><div className="label">Workers</div><div className="value">{workers.length}</div><div className="muted">{active} active</div></div>
@@ -146,7 +146,7 @@ export function WorkersPage() {
         </div>
       )}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading workers…</div>
+        {loading && !loaded ? <TableSkeleton rows={6} cols={6} />
           : workers.length === 0 ? (error ? null : (
             <EmptyState
               hero

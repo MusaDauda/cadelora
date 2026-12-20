@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type NotificationDelivery, type NotificationEndpoint } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -210,7 +210,7 @@ export function NotificationsPage() {
         <button type="button" className="icon-btn" aria-label="Refresh notifications" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isAdmin && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New endpoint</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {!isAdmin && <div className="card"><EmptyState icon="lock" title="Only workspace owners and admins can view notification settings" /></div>}
       {secret && (
         <div className="callout success">
@@ -223,7 +223,7 @@ export function NotificationsPage() {
       )}
       {isAdmin && <>
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading notifications…</div>
+        {loading && !loaded ? <TableSkeleton rows={5} cols={4} />
           : endpoints.length === 0 ? (error ? null : (
             <EmptyState
               hero
@@ -260,7 +260,7 @@ export function NotificationsPage() {
           <h2 style={{ marginBottom: 2 }}>Delivery log</h2>
           <p className="muted">Recent notification attempts and their outcome.</p>
         </div>
-        {loading && !loaded ? <div className="empty">Loading deliveries…</div> : deliveries.length === 0 ? <EmptyState icon="notifications" title="No deliveries yet" description="Alerts appear here after a matching run event fires." /> : (
+        {loading && !loaded ? <TableSkeleton rows={5} cols={6} /> : deliveries.length === 0 ? <EmptyState icon="notifications" title="No deliveries yet" description="Alerts appear here after a matching run event fires." /> : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Event</th><th>Endpoint</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Created</th><th aria-label="Actions" /></tr></thead>

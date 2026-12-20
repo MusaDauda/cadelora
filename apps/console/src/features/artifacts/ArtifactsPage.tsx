@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Artifact } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Modal, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -145,7 +145,7 @@ export function ArtifactsPage() {
         <button type="button" className="icon-btn" aria-label="Refresh files" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setUploadOpen(true) }}><Icon name="upload" size={14} /> Upload file</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {artifacts.length > 0 && (
         <div className="stat-grid cols-2">
           <div className="stat"><div className="label">Ready files</div><div className="value">{ready}</div><div className="muted">verified and downloadable</div></div>
@@ -153,7 +153,7 @@ export function ArtifactsPage() {
         </div>
       )}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading files…</div>
+        {loading && !loaded ? <TableSkeleton rows={6} cols={5} />
           : artifacts.length === 0 ? (error ? null : (
             <EmptyState
               hero

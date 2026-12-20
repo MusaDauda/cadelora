@@ -3,7 +3,7 @@ import { useAuth } from '@clerk/react'
 import { Link } from 'react-router-dom'
 import { apiFetch, type Batch, type Job, type QueueSummary, type TaskDefinition } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, Modal, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function BatchesPage() {
@@ -173,7 +173,7 @@ export function BatchesPage() {
         <button type="button" className="icon-btn" aria-label="Refresh batches" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {canOperate && <button type="button" className="btn primary" onClick={() => { setError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New batch</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {batches.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Running</div><div className="value">{running}</div><div className="muted">batches in progress</div></div>
@@ -183,7 +183,7 @@ export function BatchesPage() {
       </div>
       )}
       <div className="card">
-        {loading && !loaded ? <div className="empty">Loading batches…</div>
+        {loading && !loaded ? <TableSkeleton rows={6} cols={5} />
           : batches.length === 0 ? (error ? null : (
             <EmptyState
               hero

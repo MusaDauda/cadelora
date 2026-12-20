@@ -1,0 +1,50 @@
+{
+  "id": "TASK-9",
+  "title": "Add an accessible global command palette",
+  "category": "feature",
+  "milestone": "M7",
+  "flows": [],
+  "description": "Open a keyboard-accessible command palette with Ctrl/Cmd+K or the mobile search button. It navigates all pages, toggles theme, and searches runs from the real API.",
+  "acceptanceCriteria": [
+    "Ctrl/Cmd+K opens the palette; Escape closes it and restores focus",
+    "Palette lists every page, a theme toggle, and live run results from /api/v1/jobs?q=...",
+    "Arrow keys move selection, Enter opens the selected result, typing filters pages immediately",
+    "Dialog has aria-modal, labelled input, listbox/option semantics and 44px mobile targets",
+    "Mobile search button opens the palette; topbar run search keeps working"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Navigation model",
+      "details": "Extract navigation groups to lib/navigation.ts shared by Shell and palette.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Palette component",
+      "details": "Build CommandPalette with page actions, run search debounce, keyboard navigation, focus trap and portal rendering.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "Wire shell",
+      "details": "Open palette from Ctrl/Cmd+K and mobile search button; add styles for desktop and mobile.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Verify",
+      "details": "Build and verify keyboard, search and mobile layout in browser.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-8"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
+  "estimatedComplexity": "medium"
+}

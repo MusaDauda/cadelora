@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Billing, type BillingPlan, type UsageEvent, type UsageSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { EmptyState, Icon, formatDateTime, formatUsd, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { EmptyState, ErrorCallout, Icon, TableSkeleton, formatDateTime, formatUsd, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -27,10 +27,10 @@ function WorkerChart({ days }: { days: WorkerDay[] }) {
     <figure className="worker-chart">
       <figcaption>
         <span>Worker time · Last 14 days (UTC)</span>
-        <output>{label(active)} · {duration(active)}</output>
+        <output aria-live="polite">{label(active)} · {duration(active)}</output>
       </figcaption>
       <div className="usage-chart">
-        <div className="usage-scale" aria-hidden="true"><span>{scale} min</span><span>{scale / 2}</span><span>0</span></div>
+        <div className="usage-scale" aria-hidden="true"><span>{scale} min</span><span>{scale % 2 === 0 ? scale / 2 : (scale / 2).toFixed(1)}</span><span>0</span></div>
         {days.map((day, i) => (
           <button type="button" key={day.date} className="usage-bar-col" aria-pressed={active === day}
             aria-label={`${label(day)}, ${duration(day)}`} onClick={() => setSelected(day.date)}
@@ -164,8 +164,8 @@ export function UsageBillingPage() {
       <PageHeader title="Usage & billing">
         <button type="button" className="icon-btn" aria-label="Refresh usage" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
-      {loading && !loaded ? <div className="card"><EmptyState icon="billing" title="Loading usage…" /></div> : loaded && summary && (
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
+      {loading && !loaded ? <div className="card"><TableSkeleton rows={5} cols={4} /></div> : loaded && summary && (
         <>
           <div className="stat-grid cols-3">
             <div className="stat">

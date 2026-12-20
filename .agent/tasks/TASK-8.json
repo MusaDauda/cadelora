@@ -1,0 +1,50 @@
+{
+  "id": "TASK-8",
+  "title": "Split console routes and persist sidebar state",
+  "category": "feature",
+  "milestone": "M7",
+  "flows": [],
+  "description": "Lazy-load every route page with Suspense so the console bundle drops below the Vite warning threshold, keep the shell mounted with a route fallback, and persist the desktop sidebar collapsed state.",
+  "acceptanceCriteria": [
+    "All route pages load through React.lazy with accessible Suspense fallbacks",
+    "Shell remains visible while a route chunk loads",
+    "Desktop sidebar collapsed state persists across reloads",
+    "Console build emits route chunks and no longer warns about chunks over 500 kB",
+    "No route or API behavior changes"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "description": "Lazy routes",
+      "details": "Convert App.tsx page imports to React.lazy and add Suspense boundaries for shell, OAuth and share routes.",
+      "pass": true
+    },
+    {
+      "step": 2,
+      "description": "Shared fallback",
+      "details": "Add a route loading fallback using the existing TableSkeleton and style it for mobile and desktop.",
+      "pass": true
+    },
+    {
+      "step": 3,
+      "description": "Persist sidebar",
+      "details": "Initialize and store compact sidebar state in localStorage.",
+      "pass": true
+    },
+    {
+      "step": 4,
+      "description": "Verify build",
+      "details": "Run console build, check chunk sizes and smoke-test route loading.",
+      "pass": true
+    }
+  ],
+  "dependencies": [
+    "TASK-7"
+  ],
+  "prerequisites": [
+    "P-1",
+    "P-2",
+    "P-3"
+  ],
+  "estimatedComplexity": "medium"
+}

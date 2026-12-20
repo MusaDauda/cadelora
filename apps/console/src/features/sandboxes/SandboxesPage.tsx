@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxFile, type SandboxPort, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Menu, Modal, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForImage } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 
@@ -354,7 +354,7 @@ export function SandboxesPage() {
           <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New sandbox</button>
         )}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {sandboxes.length > 0 && (
         <div className="stat-grid cols-3">
           <div className="stat"><div className="label">Sandboxes</div><div className="value">{sandboxes.length}</div><div className="muted">{running} running · {paused} paused</div></div>
@@ -365,7 +365,7 @@ export function SandboxesPage() {
       {!configured ? (
         <div className="card"><EmptyState icon="sandboxes" title="Sandboxes are not configured" description="Ask a workspace admin to configure a sandbox provider for this deployment." /></div>
       ) : loading && !loaded ? (
-        <div className="card"><EmptyState icon="sandboxes" title="Loading sandboxes…" /></div>
+        <div className="card"><TableSkeleton rows={5} cols={4} /></div>
       ) : sandboxes.length === 0 ? (
         <div className="card">
           <EmptyState

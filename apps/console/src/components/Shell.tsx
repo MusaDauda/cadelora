@@ -1,57 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { OrganizationSwitcher, UserButton } from '@clerk/react'
-import { Icon, StatusChip, useTheme, type IconName } from './ui'
+import { Icon, RouteFallback, StatusChip, useTheme, type IconName } from './ui'
+import { navGroups, navPages } from '../lib/navigation'
+import { CommandPalette } from './CommandPalette'
 
 export { StatusChip }
 
-type NavItem = { label: string; path: string; icon: IconName }
+const shortcuts = navPages.filter(item => ['/', '/tasks', '/sandboxes'].includes(item.path))
 
-const groups: { label: string; items: NavItem[] }[] = [
-  {
-    label: 'Operations',
-    items: [
-      { label: 'Runs', path: '/', icon: 'runs' },
-      { label: 'Assistant', path: '/assistant', icon: 'assistant' },
-      { label: 'Tasks', path: '/tasks', icon: 'tasks' },
-      { label: 'Actions', path: '/actions', icon: 'actions' },
-      { label: 'Schedules', path: '/schedules', icon: 'schedules' },
-      { label: 'Batches', path: '/batches', icon: 'batches' },
-    ],
-  },
-  {
-    label: 'Infrastructure',
-    items: [
-      { label: 'Queues', path: '/queues', icon: 'queues' },
-      { label: 'Workers', path: '/workers', icon: 'workers' },
-      { label: 'Files', path: '/artifacts', icon: 'artifacts' },
-      { label: 'Sandboxes', path: '/sandboxes', icon: 'sandboxes' },
-    ],
-  },
-  {
-    label: 'Workspace',
-    items: [
-      { label: 'Notifications', path: '/notifications', icon: 'notifications' },
-      { label: 'Usage & billing', path: '/usage-billing', icon: 'billing' },
-      { label: 'Settings', path: '/settings', icon: 'settings' },
-      { label: 'Audit log', path: '/audit', icon: 'audit' },
-    ],
-  },
-]
-
-const pages = groups.flatMap(group => group.items)
-
-const shortcuts = pages.filter(item => ['/', '/tasks', '/sandboxes'].includes(item.path))
-
-function RunSearch() {
+function RunSearch({ onOpenPalette }: { onOpenPalette: () => void }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const onRuns = pathname === '/'
   const current = onRuns ? params.get('q') ?? '' : ''
   const [query, setQuery] = useState(current)
-  const [expanded, setExpanded] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { setQuery(current) }, [current])
 
@@ -74,35 +38,16 @@ function RunSearch() {
     input.current?.blur()
   }
 
-  useEffect(() => {
-    if (expanded) input.current?.focus()
-  }, [expanded])
-
-  useEffect(() => {
-    function focusSearch(e: KeyboardEvent) {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || document.body.style.overflow === 'hidden') return
-      e.preventDefault()
-      setExpanded(true)
-      input.current?.focus()
-      input.current?.select()
-    }
-    window.addEventListener('keydown', focusSearch)
-    return () => window.removeEventListener('keydown', focusSearch)
-  }, [])
-
   return (
     <>
-      <button ref={trigger} type="button" className="icon-btn open-search" aria-label="Search runs"
-        aria-expanded={expanded || Boolean(onRuns && query)} onClick={() => { setExpanded(true); input.current?.focus() }}>
+      <button type="button" className="icon-btn open-search" aria-label="Search runs and pages" onClick={onOpenPalette}>
         <Icon name="search" size={21} />
       </button>
-      <form className={`global-search ${expanded || (onRuns && query) ? 'expanded' : ''}`} role="search" onSubmit={submit}
-        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setExpanded(false) }}
+      <form className={`global-search ${onRuns && query ? 'expanded' : ''}`} role="search" onSubmit={submit}
         onKeyDown={e => {
           if (e.key === 'Escape') {
             setQuery('')
-            setExpanded(false)
-            trigger.current?.focus()
+            input.current?.blur()
           }
         }}>
         <Icon name="search" size={16} />
@@ -122,15 +67,37 @@ export function Shell() {
   const location = useLocation()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
-  const [compact, setCompact] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [compact, setCompact] = useState(() => {
+    try { return window.localStorage.getItem('cadelora-sidebar-compact') === '1' } catch { return false }
+  })
   const sidebarRef = useRef<HTMLElement>(null)
   const activePath = location.pathname.startsWith('/runs/') ? '/' : location.pathname
-  const title = pages.find(item => item.path === activePath)?.label ?? 'Cadelora'
+  const title = navPages.find(item => item.path === activePath)?.label ?? 'Cadelora'
   const themeLabel = theme === 'dark' ? 'Light mode' : 'Dark mode'
+
+  function toggleCompact() {
+    setCompact((current) => {
+      const next = !current
+      try { window.localStorage.setItem('cadelora-sidebar-compact', next ? '1' : '0') } catch { /* storage unavailable */ }
+      return next
+    })
+  }
 
   useEffect(() => {
     document.title = `${title} · Cadelora`
   }, [title])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && document.body.style.overflow !== 'hidden') {
+        e.preventDefault()
+        setPaletteOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     setNavOpen(false)
@@ -165,7 +132,7 @@ export function Shell() {
       }
     }
     document.addEventListener('keydown', onKey)
-    const timer = window.setTimeout(() => sidebarRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus(), 0)
+    const timer = window.setTimeout(() => sidebarRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus(), 220)
     return () => {
       window.clearTimeout(timer)
       desktop.removeEventListener('change', close)
@@ -187,7 +154,7 @@ export function Shell() {
           </button>
         </div>
         <nav className="nav-groups" aria-label="Main navigation">
-          {groups.map((group) => (
+          {navGroups.map((group) => (
             <div className="nav-group" key={group.label}>
               <div className="nav-label">{group.label}</div>
               {group.items.map((item) => (
@@ -222,17 +189,17 @@ export function Shell() {
         <header className="topbar">
           <img className="brand-mark" src="/favicon.svg" alt="Cadelora" />
           <button type="button" className="icon-btn desktop-menu" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-controls="sidebar" aria-expanded={!compact} onClick={() => setCompact(!compact)}>
+            title={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-controls="sidebar" aria-expanded={!compact} onClick={toggleCompact}>
             <Icon name="sidebar" size={18} />
           </button>
           <div className="workspace-switcher"><OrganizationSwitcher hidePersonal appearance={{ elements: {
             organizationSwitcherTrigger: { color: 'var(--ink)', maxWidth: '100%' },
             organizationPreviewMainIdentifier: { color: 'var(--ink)' },
           } }} /></div>
-          <RunSearch key={location.pathname} />
+          <RunSearch key={location.pathname} onOpenPalette={() => setPaletteOpen(true)} />
           <UserButton />
         </header>
-        <main className="content" id="main-content"><Outlet /></main>
+        <main className="content" id="main-content"><Suspense fallback={<RouteFallback />}><Outlet /></Suspense></main>
         <nav className="bottom-nav" aria-label="Quick navigation">
           {shortcuts.map(item => (
             <NavLink key={item.path} to={item.path} className={activePath === item.path ? 'selected' : ''}>
@@ -245,6 +212,7 @@ export function Shell() {
           </button>
         </nav>
       </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} theme={theme} onToggleTheme={toggle} />
     </div>
   )
 }

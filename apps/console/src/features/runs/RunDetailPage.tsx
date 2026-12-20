@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Action, type Answer, type Attempt, type Event, type Job, type LogLine, type ShareLink } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, Icon, Modal, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
 
@@ -237,7 +237,7 @@ export function RunDetailPage() {
       ? ['What happened in this run?', 'How long did it take?', 'Is anything else needed?']
       : ['Is this run stuck?', 'What happens next?', 'Should I check anything?']
 
-  if (loading && !job) return <div className="card"><EmptyState icon="runs" title="Loading run…" /></div>
+  if (loading && !job) return <div className="card"><TableSkeleton rows={5} cols={4} /></div>
   if (error && !job) return <div className="card"><EmptyState icon="alert" title="Could not load run" description={error} action={<Link className="btn" to="/">Back to runs</Link>} /></div>
   if (!job) return <div className="card"><EmptyState icon="runs" title="Run not found" action={<Link className="btn" to="/">Back to runs</Link>} /></div>
 
@@ -253,7 +253,7 @@ export function RunDetailPage() {
         {isOperator && <button type="button" className="btn" onClick={() => setShareOpen(true)}><Icon name="copy" size={13} /> Share</button>}
         {canOperate && <button type="button" className="btn" onClick={() => setAskOpen(true)}><Icon name="assistant" size={14} /> Ask Cadelora</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => setReloadTick((n) => n + 1)} />}
       <div className="meta-line">
         <span>Run <b className="mono">{shortId(job.id, 12)}</b></span>
         <CopyButton value={job.id} label="Copy run ID" />

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, shortId, EmptyState, Icon, Menu, Modal, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, shortId, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
 
 export function QueuesPage() {
@@ -145,7 +145,7 @@ export function QueuesPage() {
         <button type="button" className="icon-btn" aria-label="Refresh queues" onClick={() => void load()}><Icon name="refresh" size={15} /></button>
         {isOperator && <button type="button" className="btn primary" onClick={() => { setCreateError(''); setCreateOpen(true) }}><Icon name="plus" size={14} /> New queue</button>}
       </PageHeader>
-      {error && <div className="callout error" role="alert">{error}</div>}
+      {error && <ErrorCallout message={error} onRetry={() => void load()} />}
       {queues.length > 0 && (
       <div className="stat-grid">
         <div className="stat"><div className="label">Queues</div><div className="value">{queues.length}</div><div className="muted">{active} active · {queues.length - active} paused</div></div>
@@ -154,7 +154,7 @@ export function QueuesPage() {
         <div className="stat"><div className="label">Pending actions</div><div className="value">{queues.reduce((n, q) => n + q.pendingActions, 0)}</div></div>
       </div>
       )}
-      {loading && !loaded ? <div className="card"><EmptyState icon="queues" title="Loading queues…" /></div>
+      {loading && !loaded ? <div className="card"><TableSkeleton rows={5} cols={4} /></div>
         : queues.length === 0 ? (error ? null : (
           <div className="card">
             <EmptyState hero icon="queues" title="No queues yet" description="Use a queue to group runs, pause new work or set a retry limit." />

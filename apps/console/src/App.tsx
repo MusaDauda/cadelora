@@ -1,35 +1,38 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Show, SignIn } from '@clerk/react'
 import { Shell } from './components/Shell'
-import { RunsPage } from './features/runs/RunsPage'
-import { TasksPage } from './features/tasks/TasksPage'
-import { RunDetailPage } from './features/runs/RunDetailPage'
-import { ActionsPage } from './features/actions/ActionsPage'
-import { QueuesPage } from './features/queues/QueuesPage'
-import { WorkersPage } from './features/workers/WorkersPage'
-import { SchedulesPage } from './features/schedules/SchedulesPage'
-import { BatchesPage } from './features/batches/BatchesPage'
-import { ArtifactsPage } from './features/artifacts/ArtifactsPage'
-import { SandboxesPage } from './features/sandboxes/SandboxesPage'
-import { UsageBillingPage } from './features/usage/UsageBillingPage'
-import { SettingsPage } from './features/settings/SettingsPage'
-import { NotificationsPage } from './features/notifications/NotificationsPage'
-import { AuditPage } from './features/audit/AuditPage'
-import { SharePage } from './features/share/SharePage'
-import { OAuthConsentPage } from './features/oauth/OAuthConsentPage'
-import { AssistantPage } from './features/assistant/AssistantPage'
+import { RouteFallback } from './components/ui'
+
+const RunsPage = lazy(() => import('./features/runs/RunsPage').then(m => ({ default: m.RunsPage })))
+const TasksPage = lazy(() => import('./features/tasks/TasksPage').then(m => ({ default: m.TasksPage })))
+const RunDetailPage = lazy(() => import('./features/runs/RunDetailPage').then(m => ({ default: m.RunDetailPage })))
+const ActionsPage = lazy(() => import('./features/actions/ActionsPage').then(m => ({ default: m.ActionsPage })))
+const QueuesPage = lazy(() => import('./features/queues/QueuesPage').then(m => ({ default: m.QueuesPage })))
+const WorkersPage = lazy(() => import('./features/workers/WorkersPage').then(m => ({ default: m.WorkersPage })))
+const SchedulesPage = lazy(() => import('./features/schedules/SchedulesPage').then(m => ({ default: m.SchedulesPage })))
+const BatchesPage = lazy(() => import('./features/batches/BatchesPage').then(m => ({ default: m.BatchesPage })))
+const ArtifactsPage = lazy(() => import('./features/artifacts/ArtifactsPage').then(m => ({ default: m.ArtifactsPage })))
+const SandboxesPage = lazy(() => import('./features/sandboxes/SandboxesPage').then(m => ({ default: m.SandboxesPage })))
+const UsageBillingPage = lazy(() => import('./features/usage/UsageBillingPage').then(m => ({ default: m.UsageBillingPage })))
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then(m => ({ default: m.SettingsPage })))
+const NotificationsPage = lazy(() => import('./features/notifications/NotificationsPage').then(m => ({ default: m.NotificationsPage })))
+const AuditPage = lazy(() => import('./features/audit/AuditPage').then(m => ({ default: m.AuditPage })))
+const SharePage = lazy(() => import('./features/share/SharePage').then(m => ({ default: m.SharePage })))
+const OAuthConsentPage = lazy(() => import('./features/oauth/OAuthConsentPage').then(m => ({ default: m.OAuthConsentPage })))
+const AssistantPage = lazy(() => import('./features/assistant/AssistantPage').then(m => ({ default: m.AssistantPage })))
 
 export default function App() {
   const location = useLocation()
   if (location.pathname.startsWith('/share/')) {
-    return <Routes><Route path="/share/:token" element={<SharePage />} /></Routes>
+    return <Suspense fallback={<RouteFallback />}><Routes><Route path="/share/:token" element={<SharePage />} /></Routes></Suspense>
   }
   return (
     <>
       <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div></Show>
       <Show when="signed-in">
         <Routes>
-          <Route path="/oauth/authorize" element={<OAuthConsentPage />} />
+          <Route path="/oauth/authorize" element={<Suspense fallback={<RouteFallback />}><OAuthConsentPage /></Suspense>} />
           <Route element={<Shell />}>
             <Route path="/" element={<RunsPage />} />
             <Route path="/assistant" element={<AssistantPage />} />

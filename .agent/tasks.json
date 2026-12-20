@@ -98,5 +98,53 @@
     ],
     "specFilePath": ".agent/tasks/TASK-7.json",
     "passes": true
+  },
+  {
+    "id": "TASK-8",
+    "title": "Split console routes and persist sidebar state",
+    "category": "feature",
+    "milestone": "M7",
+    "flows": [],
+    "dependencies": [
+      "TASK-7"
+    ],
+    "specFilePath": ".agent/tasks/TASK-8.json",
+    "passes": true
+  },
+  {
+    "id": "TASK-9",
+    "title": "Add an accessible global command palette",
+    "category": "feature",
+    "milestone": "M7",
+    "flows": [],
+    "dependencies": [
+      "TASK-8"
+    ],
+    "specFilePath": ".agent/tasks/TASK-9.json",
+    "passes": true
+  },
+  {
+    "id": "TASK-10",
+    "title": "Unify loading, error recovery and usage chart states",
+    "category": "feature",
+    "milestone": "M7",
+    "flows": [],
+    "dependencies": [
+      "TASK-9"
+    ],
+    "specFilePath": ".agent/tasks/TASK-10.json",
+    "passes": true
+  },
+  {
+    "id": "TASK-11",
+    "title": "Verify redesigned console across routes, widths and themes",
+    "category": "e2e",
+    "milestone": "M8",
+    "flows": [],
+    "dependencies": [
+      "TASK-10"
+    ],
+    "specFilePath": ".agent/tasks/TASK-11.json",
+    "passes": true
   }
 ]
