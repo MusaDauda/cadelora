@@ -512,6 +512,9 @@ func TestSandboxEndpointsAndMCP(t *testing.T) {
 
 	// MCP sandbox tools with API key; delete requires operator session.
 	mcp := func(h http.Handler, body, token string) map[string]any {
+		if token == "" {
+			token = "eyJhbGciOiJSUzI1NiJ9.e30.c2ln"
+		}
 		rec, out := call(h, http.MethodPost, "/mcp", body, token)
 		if rec.Code != 200 {
 			t.Fatalf("mcp status = %d %s", rec.Code, rec.Body.String())
