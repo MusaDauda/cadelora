@@ -316,3 +316,46 @@ func aiGenerateHandler(cfg config.Config) HandlerFunc {
 		return nil
 	}
 }
+
+func notifyHandler(ctx context.Context, job Job) error {
+	var payload taskdef.NotifyPayload
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return &TaskError{Class: "invalid_payload", Err: err}
+	}
+	payload, err := taskdef.ValidateNotifyPayload(payload)
+	if err != nil {
+		return &TaskError{Class: "invalid_payload", Err: err}
+	}
+	bodyField := "content"
+	if payload.Channel == "slack" {
+		bodyField = "text"
+	}
+	body, _ := json.Marshal(map[string]string{bodyField: payload.Text})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, payload.WebhookURL, bytes.NewReader(body))
+	if err != nil {
+		return &TaskError{Class: "invalid_payload", Err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Cadelora-Job-Id", job.JobID)
+	req.Header.Set("X-Cadelora-Attempt-Id", job.AttemptID)
+	req.Header.Set("X-Cadelora-Idempotency-Key", job.JobID)
+	client := *webhookClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, netguard.ErrBlockedTarget) {
+			return &TaskError{Class: "notify_blocked", Err: err}
+		}
+		return &TaskError{Class: "notify_unknown", Err: errors.New("notification delivery outcome is unknown")}
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &TaskError{Class: "notify_failed", Err: fmt.Errorf("notification provider returned %d", resp.StatusCode)}
+	}
+	result, _ := json.Marshal(map[string]any{"channel": payload.Channel, "status": "delivered", "httpStatus": resp.StatusCode})
+	if job.Log != nil {
+		_ = job.Log("info", "result: "+string(result))
+	}
+	return nil
+}

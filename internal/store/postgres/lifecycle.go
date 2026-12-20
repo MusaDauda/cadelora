@@ -448,7 +448,7 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 		} else {
 			notificationEvent = ""
 		}
-		if (errClass == "webhook_unknown" && task == "webhook.deliver") || errClass == "http_unknown" || (errClass == "email_unknown" && task == "email.send") {
+		if (errClass == "webhook_unknown" && task == "webhook.deliver") || errClass == "http_unknown" || (errClass == "email_unknown" && task == "email.send") || (errClass == "notify_unknown" && task == "notify") {
 			nextStatus = "held"
 			notificationEvent = "action.pending"
 			actionSummary = "Check whether the webhook was delivered before retrying"
@@ -460,6 +460,10 @@ func (s *Store) CompleteAttempt(ctx context.Context, attemptID string, fencingTo
 			if errClass == "email_unknown" {
 				actionSummary = "Check whether the email was sent before retrying"
 				errText = "email delivery outcome is unknown"
+			}
+			if errClass == "notify_unknown" {
+				actionSummary = "Check whether the notification was delivered before retrying"
+				errText = "notification delivery outcome is unknown"
 			}
 			evidence, _ := json.Marshal(map[string]any{"task": task, "attemptId": attemptID, "attemptNo": attemptNo, "error": errText})
 			if err := tx.QueryRow(ctx, `
@@ -603,11 +607,14 @@ func (s *Store) ReapExpiredLeases(ctx context.Context, limit int) (int, error) {
 		actionID := ""
 		// A started webhook may already have reached the receiver. Hold the job
 		// for a person instead of retrying and sending the side effect twice.
-		if (e.task == "webhook.deliver" || e.task == "email.send") && e.started {
+		if (e.task == "webhook.deliver" || e.task == "email.send" || e.task == "notify") && e.started {
 			nextStatus = "held"
 			summary := "Check whether the webhook was delivered before retrying"
 			if e.task == "email.send" {
 				summary = "Check whether the email was sent before retrying"
+			}
+			if e.task == "notify" {
+				summary = "Check whether the notification was delivered before retrying"
 			}
 			evidence, _ := json.Marshal(map[string]any{"task": e.task, "attemptId": e.attemptID, "attemptNo": e.attemptNo})
 			if err := tx.QueryRow(ctx, `

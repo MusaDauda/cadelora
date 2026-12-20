@@ -69,6 +69,7 @@ func NewRegistryWithConfig(cfg config.Config) *Registry {
 	r.Register("http.request", HandlerFunc(httpRequestHandler))
 	r.Register("email.send", emailHandler(cfg))
 	r.Register("ai.generate", aiGenerateHandler(cfg))
+	r.Register("notify", HandlerFunc(notifyHandler))
 	return r
 }
 

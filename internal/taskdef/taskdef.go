@@ -23,6 +23,7 @@ var Builtins = []Builtin{
 	{Name: "http.request", Kind: "builtin", Description: "Calls any HTTPS API with the method, headers and JSON body you pass in the payload.", PayloadHint: `{"url":"https://api.example.com/status","method":"GET","headers":{"Authorization":"Bearer …"}}`},
 	{Name: "email.send", Kind: "builtin", Description: "Sends a plain-text email through Resend. Holds the run for review if the provider outcome is uncertain.", PayloadHint: `{"to":"ops@example.com","subject":"Run finished","text":"The nightly import completed."}`},
 	{Name: "ai.generate", Kind: "builtin", Description: "Generates text with Fireworks using FIREWORKS_API_KEY from the environment. Returns the text, model, token usage and finish reason in the run logs.", PayloadHint: `{"prompt":"Summarize this support ticket in one sentence.","system":"You are a concise assistant.","max_tokens":256,"temperature":0.2}`},
+	{Name: "notify", Kind: "builtin", Description: "Posts a message to a Slack or Discord incoming webhook. Holds the run for review if delivery is uncertain.", PayloadHint: `{"channel":"slack","webhook_url":"https://hooks.slack.com/services/…","text":"Run finished"}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -168,6 +169,35 @@ func ValidateGeneratePayload(p GeneratePayload) (GeneratePayload, error) {
 		p.Temperature = &v
 	} else if *p.Temperature < 0 || *p.Temperature > 2 {
 		return p, errors.New("temperature must be between 0 and 2")
+	}
+	return p, nil
+}
+
+type NotifyPayload struct {
+	Channel    string `json:"channel"`
+	WebhookURL string `json:"webhook_url"`
+	Text       string `json:"text"`
+}
+
+func ValidateNotifyPayload(p NotifyPayload) (NotifyPayload, error) {
+	p.Channel = strings.ToLower(strings.TrimSpace(p.Channel))
+	p.WebhookURL = strings.TrimSpace(p.WebhookURL)
+	p.Text = strings.TrimSpace(p.Text)
+	switch p.Channel {
+	case "slack", "discord":
+	case "telegram":
+		return p, errors.New("telegram is not supported yet because it requires a stored bot token; use slack or discord")
+	case "":
+		return p, errors.New("channel is required")
+	default:
+		return p, errors.New("channel must be slack or discord")
+	}
+	if p.Text == "" || len(p.Text) > 2000 {
+		return p, errors.New("text is required and must be 2000 characters or fewer")
+	}
+	u, err := url.Parse(p.WebhookURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return p, errors.New("webhook_url must be an absolute https URL")
 	}
 	return p, nil
 }

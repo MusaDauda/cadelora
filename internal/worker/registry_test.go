@@ -332,3 +332,65 @@ func TestAIGenerateBuiltin(t *testing.T) {
 		}
 	}
 }
+
+func TestNotifyBuiltinSlackAndDiscord(t *testing.T) {
+	var gotPath, gotBody, gotJob string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotJob = r.Header.Get("X-Cadelora-Job-Id")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		if r.URL.Path == "/fail" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	prev := webhookClient
+	webhookClient = srv.Client()
+	defer func() { webhookClient = prev }()
+
+	var logs []string
+	reg := NewRegistry()
+	job := Job{Task: "notify", JobID: "job-notify", AttemptID: "att-notify", Payload: json.RawMessage(`{"channel":"slack","webhook_url":"` + srv.URL + `/slack","text":"Run finished"}`),
+		Log: func(level, line string) error { logs = append(logs, line); return nil }}
+	if err := reg.Dispatch(context.Background(), job); err != nil {
+		t.Fatalf("notify slack: %v", err)
+	}
+	if gotPath != "/slack" || gotJob != "job-notify" || gotBody != `{"text":"Run finished"}` {
+		t.Fatalf("path=%q job=%q body=%q", gotPath, gotJob, gotBody)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], `"channel":"slack"`) || !strings.Contains(logs[0], `"status":"delivered"`) || !strings.Contains(logs[0], `"httpStatus":200`) {
+		t.Fatalf("result logs = %#v", logs)
+	}
+	discord := json.RawMessage(`{"channel":"discord","webhook_url":"` + srv.URL + `/discord","text":"Hello"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "notify", Payload: discord}); err != nil {
+		t.Fatalf("notify discord: %v", err)
+	}
+	if gotPath != "/discord" || gotBody != `{"content":"Hello"}` {
+		t.Fatalf("discord path=%q body=%q", gotPath, gotBody)
+	}
+	fail := json.RawMessage(`{"channel":"slack","webhook_url":"` + srv.URL + `/fail","text":"Hello"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "notify", Payload: fail}); ErrorClass(err) != "notify_failed" {
+		t.Fatalf("provider failure class = %q", ErrorClass(err))
+	}
+	closed := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	webhookClient = closed.Client()
+	unknown := json.RawMessage(`{"channel":"slack","webhook_url":"` + closedURL + `/x","text":"Hello"}`)
+	if err := reg.Dispatch(context.Background(), Job{Task: "notify", Payload: unknown}); ErrorClass(err) != "notify_unknown" {
+		t.Fatalf("ambiguous class = %q", ErrorClass(err))
+	}
+	for _, bad := range []string{
+		`{"channel":"slack","webhook_url":"http://example.com","text":"x"}`,
+		`{"channel":"telegram","webhook_url":"https://example.com","text":"x"}`,
+		`{"channel":"slack","webhook_url":"https://example.com","text":""}`,
+		`{"channel":"other","webhook_url":"https://example.com","text":"x"}`,
+	} {
+		if err := reg.Dispatch(context.Background(), Job{Task: "notify", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" {
+			t.Fatalf("bad notify %s class = %q", bad, ErrorClass(err))
+		}
+	}
+}

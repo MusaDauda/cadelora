@@ -170,7 +170,7 @@ func main() {
 			cancelRun()
 			continue
 		}
-		if runErr != nil && ctx.Err() != nil && (w.Task == "webhook.deliver" || w.Task == "email.send") {
+		if runErr != nil && ctx.Err() != nil && (w.Task == "webhook.deliver" || w.Task == "email.send" || w.Task == "notify") {
 			// Leave the lease to expire so the reaper holds the side effect for a person.
 			log.Printf("shutdown during side-effect %s; leaving lease to expire", w.JobID)
 			cancelRun()

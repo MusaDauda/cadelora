@@ -157,6 +157,7 @@ export function brandForTask(task: string, kind?: string): BrandName | null {
     case 'http.request': return 'http'
     case 'email.send': return 'email'
     case 'ai.generate': return 'ai'
+    case 'notify': return 'webhook'
     case 'ai.embed': return 'ai'
     default: return null
   }
