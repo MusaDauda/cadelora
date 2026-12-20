@@ -6,6 +6,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, formatDuration, handleTabKeys, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { Markdown } from '../../components/Markdown'
 import { useRole } from '../../lib/role'
+import { useVoiceInput } from '../../lib/voice'
 
 type DetailTab = 'logs' | 'events' | 'payload'
 
@@ -31,6 +32,11 @@ export function RunDetailPage() {
   const threadRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const voice = useVoiceInput({ value: question, onChange: setQuestion, onError: setAskError })
+
+  useEffect(() => {
+    if (!askOpen) voice.stop()
+  }, [askOpen, voice.stop])
   const [reloadTick, setReloadTick] = useState(0)
   const [replayReason, setReplayReason] = useState('')
   const [replaying, setReplaying] = useState(false)
@@ -209,6 +215,7 @@ export function RunDetailPage() {
   async function ask(text?: string) {
     const q = (text ?? question).trim()
     if (!q || asking) return
+    voice.stop()
     const history = chat.map((m) => ({ role: m.role, content: m.content }))
     const next = [...chat, { role: 'user' as const, content: q }]
     setChat(next)
@@ -480,9 +487,12 @@ export function RunDetailPage() {
                       void ask()
                     }
                   }}
-                  placeholder={chat.length ? 'Ask a follow-up…' : 'Ask about this run…'}
+                  placeholder={voice.listening ? 'Listening…' : chat.length ? 'Ask a follow-up…' : 'Ask about this run…'}
                   rows={1}
                 />
+                <button type="button" className={`icon-btn voice-btn ${voice.listening ? 'listening' : ''}`} aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={voice.listening} title={voice.supported ? (voice.listening ? 'Stop voice input' : 'Speak instead of typing') : 'Voice input is not supported in this browser'} disabled={asking || !voice.supported} onClick={voice.toggle}>
+                  <Icon name={voice.listening ? 'stop' : 'mic'} size={15} />
+                </button>
                 <button type="button" className="btn primary send-btn" aria-label="Send message" disabled={asking || !question.trim()} onClick={() => void ask()}>Send</button>
               </div>
             </div>

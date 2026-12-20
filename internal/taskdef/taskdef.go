@@ -141,6 +141,9 @@ func ValidateHTTPRequest(p HTTPRequestPayload) (HTTPRequestPayload, error) {
 
 type GeneratePayload struct {
 	Prompt      string   `json:"prompt"`
+	Text        string   `json:"text,omitempty"`
+	Input       string   `json:"input,omitempty"`
+	Message     string   `json:"message,omitempty"`
 	System      string   `json:"system,omitempty"`
 	Model       string   `json:"model,omitempty"`
 	MaxTokens   int      `json:"max_tokens,omitempty"`
@@ -149,6 +152,14 @@ type GeneratePayload struct {
 
 func ValidateGeneratePayload(p GeneratePayload) (GeneratePayload, error) {
 	p.Prompt = strings.TrimSpace(p.Prompt)
+	if p.Prompt == "" {
+		for _, fallback := range []string{p.Text, p.Input, p.Message} {
+			if strings.TrimSpace(fallback) != "" {
+				p.Prompt = strings.TrimSpace(fallback)
+				break
+			}
+		}
+	}
 	p.System = strings.TrimSpace(p.System)
 	p.Model = strings.TrimSpace(p.Model)
 	if p.Prompt == "" {
@@ -316,4 +327,35 @@ func ValidateFileTransformPayload(p FileTransformPayload) (FileTransformPayload,
 		}
 	}
 	return p, nil
+}
+
+// NormalizePayload accepts a JSON object, or a plain text prompt for ai.generate.
+func NormalizePayload(task string, raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return json.RawMessage(`{}`), nil
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		if task != "ai.generate" {
+			return nil, errors.New("payload must be a JSON object")
+		}
+		var text string
+		if err := json.Unmarshal([]byte(trimmed), &text); err != nil {
+			return nil, errors.New("payload must be a JSON object or a text prompt")
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil, errors.New("prompt is required")
+		}
+		b, _ := json.Marshal(map[string]string{"prompt": text})
+		return b, nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+		if task == "ai.generate" {
+			return nil, errors.New("payload must be a JSON object or a text prompt")
+		}
+		return nil, errors.New("payload must be a JSON object")
+	}
+	return json.RawMessage(trimmed), nil
 }

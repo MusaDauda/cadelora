@@ -29,6 +29,7 @@ import (
 	"github.com/MusaDauda/cadelora/internal/sandbox"
 	"github.com/MusaDauda/cadelora/internal/scheduling"
 	"github.com/MusaDauda/cadelora/internal/store/postgres"
+	"github.com/MusaDauda/cadelora/internal/taskdef"
 	"github.com/google/uuid"
 )
 
@@ -66,6 +67,9 @@ func NewWithDeps(cfg config.Config, store *postgres.Store, authn auth.Authentica
 
 func NewWithProviders(cfg config.Config, store *postgres.Store, authn auth.Authenticator, art artifacts.Store, sandboxProvider sandbox.Provider) *Server {
 	client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
+	client.TranscribeAPIKey = cfg.TranscribeAPIKey
+	client.TranscribeBaseURL = cfg.TranscribeBaseURL
+	client.TranscribeModel = cfg.TranscribeModel
 	if art == nil {
 		art = artifacts.NewLocal(cfg.ArtifactDir)
 	}
@@ -542,14 +546,13 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid queueId")
 		return
 	}
-	if len(req.Payload) > 0 && string(req.Payload) != "null" {
-		var obj map[string]any
-		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
-			writeError(w, 400, "payload must be a JSON object")
-			return
-		}
-	}
 	req.Task = strings.TrimSpace(req.Task)
+	normalized, err := taskdef.NormalizePayload(req.Task, req.Payload)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	req.Payload = normalized
 	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -1447,14 +1450,13 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	if len(req.Payload) > 0 && string(req.Payload) != "null" {
-		var obj map[string]any
-		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
-			writeError(w, 400, "payload must be a JSON object")
-			return
-		}
-	}
 	req.Task = strings.TrimSpace(req.Task)
+	normalized, err := taskdef.NormalizePayload(req.Task, req.Payload)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	req.Payload = normalized
 	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -1570,20 +1572,16 @@ func (s *Server) createBatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "payloads must contain between 1 and 1000 items")
 		return
 	}
+	req.Task = strings.TrimSpace(req.Task)
 	payloads := make([][]byte, len(req.Payloads))
 	for i, raw := range req.Payloads {
-		if len(raw) == 0 || string(raw) == "null" {
-			payloads[i] = []byte("{}")
-			continue
-		}
-		var obj map[string]any
-		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-			writeError(w, 400, "each payload must be a JSON object")
+		normalized, err := taskdef.NormalizePayload(req.Task, raw)
+		if err != nil {
+			writeError(w, 400, "each payload must be a JSON object, or a text prompt for ai.generate")
 			return
 		}
-		payloads[i] = raw
+		payloads[i] = normalized
 	}
-	req.Task = strings.TrimSpace(req.Task)
 	if msg, err := s.taskError(r, p0.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -2331,14 +2329,13 @@ func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
 	if req.Timezone == "" {
 		req.Timezone = "UTC"
 	}
-	if len(req.Payload) > 0 && string(req.Payload) != "null" {
-		var obj map[string]any
-		if err := json.Unmarshal(req.Payload, &obj); err != nil || obj == nil {
-			writeError(w, 400, "payload must be a JSON object")
-			return
-		}
-	}
 	req.Task = strings.TrimSpace(req.Task)
+	normalized, err := taskdef.NormalizePayload(req.Task, req.Payload)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	req.Payload = normalized
 	if msg, err := s.taskError(r, p.OrgID, req.Task); err != nil {
 		writeInternalError(w, err)
 		return
@@ -2669,7 +2666,7 @@ func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
 			Arguments map[string]any `json:"arguments"`
 		} `json:"confirmedAction"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, 400, "invalid json")
 		return

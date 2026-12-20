@@ -19,6 +19,9 @@ type Config struct {
 	FireworksBaseURL    string
 	FireworksModel      string
 	FireworksEmbedModel string
+	TranscribeAPIKey    string
+	TranscribeBaseURL   string
+	TranscribeModel     string
 	ConsoleOrigin       string
 	ConsoleDir          string
 	PublicURL           string
@@ -66,6 +69,9 @@ func Load() Config {
 		FireworksBaseURL:    env("FIREWORKS_BASE_URL", "https://api.fireworks.ai/inference/v1"),
 		FireworksModel:      env("FIREWORKS_MODEL", "auto"),
 		FireworksEmbedModel: env("FIREWORKS_EMBED_MODEL", "nomic-ai/nomic-embed-text-v1.5"),
+		TranscribeAPIKey:    os.Getenv("TRANSCRIBE_API_KEY"),
+		TranscribeBaseURL:   env("TRANSCRIBE_BASE_URL", "https://api.openai.com/v1"),
+		TranscribeModel:     env("TRANSCRIBE_MODEL", "whisper-1"),
 		ConsoleOrigin:       env("CADELORA_CONSOLE_ORIGIN", "http://localhost:5174"),
 		ConsoleDir:          os.Getenv("CADELORA_CONSOLE_DIR"),
 		PublicURL:           strings.TrimRight(os.Getenv("CADELORA_PUBLIC_URL"), "/"),

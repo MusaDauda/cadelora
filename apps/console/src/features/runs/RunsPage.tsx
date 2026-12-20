@@ -276,7 +276,7 @@ export function RunsPage() {
           </label>
           <label className="field"><span>Payload (JSON object)</span>
             <textarea className="input mono" rows={5} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} aria-invalid={Boolean(createError)} aria-describedby={createError ? 'create-run-error' : undefined} />
-            {tasks.find((t) => t.name === task)?.payloadHint && <span className="muted small" style={{ fontWeight: 400 }}>Example: <code className="code-inline">{tasks.find((t) => t.name === task)?.payloadHint}</code></span>}
+            {tasks.find((t) => t.name === task)?.payloadHint && <span className="muted small" style={{ fontWeight: 400 }}>{task === 'ai.generate' ? 'Plain text is sent as the prompt. Example: ' : 'Example: '}<code className="code-inline">{tasks.find((t) => t.name === task)?.payloadHint}</code></span>}
           </label>
         </form>
       </Modal>

@@ -4,6 +4,7 @@ import { apiFetch, type AssistantFile, type GeneralAnswer } from '../../lib/api'
 import { Icon, type IconName } from '../../components/ui'
 import { PageHeader } from '../../components/Shell'
 import { Markdown } from '../../components/Markdown'
+import { useVoiceInput } from '../../lib/voice'
 
 const suggestions: { icon: IconName; title: string; prompt: string }[] = [
   { icon: 'play', title: 'Run a task', prompt: 'Run echo on the default queue' },
@@ -18,7 +19,7 @@ type Attachment = { id: string; name: string; mediaType: string; size: number; d
 type ChatItem = { role: 'user' | 'assistant'; content: string; attachments?: Attachment[]; files?: AssistantFile[] }
 
 const maxFiles = 3
-const maxFileBytes = 512 * 1024
+const maxFileBytes = 5 * 1024 * 1024
 
 function formatBytes(n: number) {
   if (n < 1024) return `${n} B`
@@ -53,9 +54,11 @@ function OutputFileCard({ file }: { file: AssistantFile }) {
   const isImage = type.startsWith('image/')
   const isPdf = type === 'application/pdf'
   const isHtml = type === 'text/html'
-  const text = !isImage && !isPdf && !isHtml && isTextPreview(file) ? decodeBase64Text(file.dataBase64) : ''
+  const isAudio = type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac)$/i.test(file.name)
+  const isVideo = type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name)
+  const text = !isImage && !isPdf && !isHtml && !isAudio && !isVideo && isTextPreview(file) ? decodeBase64Text(file.dataBase64) : ''
   const previewText = text.length > 5000 ? `${text.slice(0, 5000)}\n…` : text
-  const previewable = isImage || isPdf || isHtml || text !== ''
+  const previewable = isImage || isPdf || isHtml || isAudio || isVideo || text !== ''
   return (
     <div className="assistant-file-card">
       <div className="assistant-file-head">
@@ -71,7 +74,9 @@ function OutputFileCard({ file }: { file: AssistantFile }) {
           {isImage && <img src={url} alt={`Preview of ${file.name}`} />}
           {isPdf && <iframe title={`Preview of ${file.name}`} src={url} />}
           {isHtml && <iframe title={`Preview of ${file.name}`} sandbox="" srcDoc={decodeBase64Text(file.dataBase64)} />}
-          {!isImage && !isPdf && !isHtml && text !== '' && (
+          {isAudio && <audio controls src={url} aria-label={`Play ${file.name}`} />}
+          {isVideo && <video controls src={url} aria-label={`Play ${file.name}`} />}
+          {!isImage && !isPdf && !isHtml && !isAudio && !isVideo && text !== '' && (
             file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.markdown')
               ? <div className="assistant-file-markdown"><Markdown text={previewText} /></div>
               : <pre>{previewText}</pre>
@@ -90,9 +95,12 @@ export function AssistantPage() {
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<{ tool: string; arguments: Record<string, unknown>; originalMessage: string } | null>(null)
+  const [composerCollapsed, setComposerCollapsed] = useState(false)
   const threadRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const lastScrollRef = useRef(0)
+  const voice = useVoiceInput({ value: message, onChange: setMessage, onError: setError })
 
   useEffect(() => {
     if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight
@@ -122,7 +130,7 @@ export function AssistantPage() {
     }
     const tooBig = incoming.find((f) => f.size > maxFileBytes)
     if (tooBig) {
-      setError(`${tooBig.name} is larger than 512 KB.`)
+      setError(`${tooBig.name} is larger than 5 MB.`)
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -153,6 +161,8 @@ export function AssistantPage() {
   async function send(text?: string) {
     const typed = (text ?? message).trim()
     if ((!typed && attachments.length === 0) || asking) return
+    voice.stop()
+    setComposerCollapsed(false)
     const content = typed || 'Please review the attached file.'
     const outgoingAttachments = attachments
     const history = historyForRequest()
@@ -204,12 +214,31 @@ export function AssistantPage() {
   }
 
   function newChat() {
+    voice.stop()
     setChat([])
     setPending(null)
     setError('')
     setMessage('')
     setAttachments([])
+    setComposerCollapsed(false)
     composerRef.current?.focus()
+  }
+
+  function handleThreadScroll() {
+    const el = threadRef.current
+    if (!el) return
+    const scrollingUp = el.scrollTop < lastScrollRef.current - 6
+    const awayFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight > 100
+    if (scrollingUp && awayFromBottom && !composerCollapsed) {
+      voice.stop()
+      setComposerCollapsed(true)
+    }
+    lastScrollRef.current = el.scrollTop
+  }
+
+  function expandComposer() {
+    setComposerCollapsed(false)
+    requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   const hasChat = chat.length > 0
@@ -247,15 +276,29 @@ export function AssistantPage() {
         />
         <div className="assistant-composer-foot">
           <div className="assistant-composer-tools">
-            <input ref={fileInputRef} type="file" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
-            <button type="button" className="icon-btn assistant-attach-btn" aria-label="Attach files" title="Attach files (max 3, 512 KB each)" disabled={asking || attachments.length >= maxFiles} onClick={() => fileInputRef.current?.click()}>
+            <input ref={fileInputRef} type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.json,.yaml,.yml,.xml,.html,.htm,.svg,.log,.js,.ts,.tsx,.jsx,.go,.py,.rb,.sh,.sql,.css,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.m4a,.ogg,.flac,.mp4,.webm,.mov,text/*,image/*,audio/*,video/*,application/json,application/pdf" onChange={(e) => void addFiles(e.target.files)} />
+            <button type="button" className="icon-btn assistant-attach-btn" aria-label="Attach files" title="Attach files (max 3, 5 MB each)" disabled={asking || attachments.length >= maxFiles} onClick={() => fileInputRef.current?.click()}>
               <Icon name="paperclip" size={15} />
             </button>
-            <span className="muted small assistant-hint">Enter to send · Shift+Enter for a new line</span>
+            <button type="button" className={`icon-btn assistant-mic-btn ${voice.listening ? 'listening' : ''}`} aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={voice.listening} title={voice.supported ? (voice.listening ? 'Stop voice input' : 'Speak instead of typing') : 'Voice input is not supported in this browser'} disabled={asking || !voice.supported} onClick={voice.toggle}>
+              <Icon name={voice.listening ? 'stop' : 'mic'} size={15} />
+            </button>
+            {voice.listening ? (
+              <span className="assistant-listening" role="status"><span className="voice-dot" aria-hidden="true" />Listening…</span>
+            ) : (
+              <span className="muted small assistant-hint">Enter to send · Shift+Enter for a new line</span>
+            )}
           </div>
-          <button type="button" className="btn primary assistant-send" aria-label="Send message" disabled={asking || (!message.trim() && attachments.length === 0)} onClick={() => void send()}>
-            <span>Send</span><Icon name="arrowUp" size={14} />
-          </button>
+          <div className="assistant-composer-actions">
+            {hasChat && (
+              <button type="button" className="icon-btn assistant-collapse-btn" aria-label="Collapse composer" title="Collapse composer to see more chat" onClick={() => { voice.stop(); setComposerCollapsed(true) }}>
+                <Icon name="chevronDown" size={15} />
+              </button>
+            )}
+            <button type="button" className="btn primary assistant-send" aria-label="Send message" disabled={asking || (!message.trim() && attachments.length === 0)} onClick={() => void send()}>
+              <span>Send</span><Icon name="arrowUp" size={14} />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -286,7 +329,7 @@ export function AssistantPage() {
           </div>
         ) : (
           <>
-            <div className="assistant-thread" ref={threadRef} aria-live="polite">
+            <div className="assistant-thread" ref={threadRef} aria-live="polite" onScroll={handleThreadScroll}>
               {chat.map((m, i) => (
                 m.role === 'user' ? (
                   <div className="assistant-row user" key={i}>
@@ -339,8 +382,16 @@ export function AssistantPage() {
               )}
             </div>
             <div className="assistant-composer-wrap">
-              {composer}
-              <p className="assistant-disclaimer">Cadelora can make mistakes. Destructive actions ask for confirmation first.</p>
+              {composerCollapsed ? (
+                <>
+                  {error && <div className="callout error" role="alert">{error}</div>}
+                  <button type="button" className="assistant-composer-collapsed" onClick={expandComposer} aria-label="Expand message composer">
+                    <Icon name={voice.listening ? 'mic' : 'assistant'} size={15} />
+                    <span>{voice.listening ? 'Listening…' : 'Message Cadelora…'}</span>
+                    <Icon name="chevronUp" size={15} />
+                  </button>
+                </>
+              ) : composer}
             </div>
           </>
         )}

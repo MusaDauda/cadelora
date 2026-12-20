@@ -207,7 +207,7 @@ func (s *Server) register() {
 		InputSchema: obj(map[string]any{
 			"queue_id":        uuidProp("Queue UUID"),
 			"task":            map[string]any{"type": "string"},
-			"payload":         map[string]any{"type": "object"},
+			"payload":         map[string]any{"type": []string{"object", "string"}, "description": "JSON object, or a plain text prompt for ai.generate"},
 			"idempotency_key": map[string]any{"type": "string"},
 		}, "queue_id", "task"), perm: operatePerm, scope: ScopeWrite, run: s.runTask})
 	s.add(Tool{Name: "create_batch", Description: "Admit many runs of the same task at once.",
@@ -215,7 +215,7 @@ func (s *Server) register() {
 			"queue_id": uuidProp("Queue UUID"),
 			"name":     map[string]any{"type": "string"},
 			"task":     map[string]any{"type": "string"},
-			"payloads": map[string]any{"type": "array", "minItems": 1, "maxItems": 1000, "items": map[string]any{"type": "object"}},
+			"payloads": map[string]any{"type": "array", "minItems": 1, "maxItems": 1000, "items": map[string]any{"type": []string{"object", "string"}}},
 		}, "queue_id", "name", "task", "payloads"), perm: operatePerm, scope: ScopeWrite, run: s.createBatch})
 	s.add(Tool{Name: "create_schedule", Description: "Create a recurring schedule that admits runs on a cron expression.",
 		InputSchema: obj(map[string]any{
@@ -224,7 +224,7 @@ func (s *Server) register() {
 			"task":     map[string]any{"type": "string"},
 			"cron":     map[string]any{"type": "string", "description": "Five-field cron expression"},
 			"timezone": map[string]any{"type": "string", "description": "IANA timezone, default UTC"},
-			"payload":  map[string]any{"type": "object"},
+			"payload":  map[string]any{"type": []string{"object", "string"}, "description": "JSON object, or a plain text prompt for ai.generate"},
 		}, "queue_id", "name", "task", "cron"), perm: operatePerm, scope: ScopeWrite, run: s.createSchedule})
 	s.add(Tool{Name: "pause_queue", Description: "Stop a queue from leasing new work. In-flight runs continue.",
 		InputSchema: obj(map[string]any{
@@ -412,7 +412,7 @@ func (s *Server) register() {
 			"task":        map[string]any{"type": "string"},
 			"cron":        map[string]any{"type": "string"},
 			"timezone":    map[string]any{"type": "string"},
-			"payload":     map[string]any{"type": "object"},
+			"payload":     map[string]any{"type": []string{"object", "string"}, "description": "JSON object, or a plain text prompt for ai.generate"},
 		}, "schedule_id", "name", "task", "cron"), perm: operatePerm, scope: ScopeWrite, run: s.updateSchedule})
 	s.add(Tool{Name: "delete_schedule", Description: "Delete a schedule. Runs it already admitted stay in the queue.",
 		InputSchema: obj(map[string]any{
@@ -860,7 +860,7 @@ func (s *Server) runTask(ctx context.Context, c Caller, args map[string]any) (an
 	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
 		return nil, err
 	}
-	payload, err := objectArg(args, "payload")
+	payload, err := payloadArg(args, "payload", task)
 	if err != nil {
 		return nil, err
 	}
@@ -899,13 +899,18 @@ func (s *Server) createBatch(ctx context.Context, c Caller, args map[string]any)
 			payloads[i] = []byte("{}")
 			continue
 		}
-		obj, ok := item.(map[string]any)
-		if !ok {
-			return nil, errors.New("each payload must be an object")
+		var raw json.RawMessage
+		switch v := item.(type) {
+		case map[string]any:
+			raw, _ = json.Marshal(v)
+		case string:
+			raw, _ = json.Marshal(v)
+		default:
+			return nil, errors.New("each payload must be an object, or a text prompt for ai.generate")
 		}
-		b, err := json.Marshal(obj)
+		b, err := taskdef.NormalizePayload(task, raw)
 		if err != nil {
-			return nil, errors.New("each payload must be an object")
+			return nil, errors.New("each payload must be an object, or a text prompt for ai.generate")
 		}
 		payloads[i] = b
 	}
@@ -944,7 +949,7 @@ func (s *Server) createSchedule(ctx context.Context, c Caller, args map[string]a
 	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
 		return nil, err
 	}
-	payload, err := objectArg(args, "payload")
+	payload, err := payloadArg(args, "payload", task)
 	if err != nil {
 		return nil, err
 	}
@@ -1779,7 +1784,7 @@ func (s *Server) updateSchedule(ctx context.Context, c Caller, args map[string]a
 	if err := s.taskCheck(ctx, c.OrgID, task); err != nil {
 		return nil, err
 	}
-	payload, err := objectArg(args, "payload")
+	payload, err := payloadArg(args, "payload", task)
 	if err != nil {
 		return nil, err
 	}
@@ -1831,6 +1836,30 @@ func (s *Server) runScheduleNow(ctx context.Context, c Caller, args map[string]a
 		return nil, errors.New("could not run schedule")
 	}
 	return map[string]any{"run": job}, nil
+}
+
+func payloadArg(args map[string]any, key, task string) ([]byte, error) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	var raw []byte
+	switch value := v.(type) {
+	case map[string]any:
+		raw, _ = json.Marshal(value)
+	case string:
+		if task != "ai.generate" {
+			return nil, fmt.Errorf("%s must be an object", key)
+		}
+		raw, _ = json.Marshal(value)
+	default:
+		return nil, fmt.Errorf("%s must be an object or text prompt", key)
+	}
+	normalized, err := taskdef.NormalizePayload(task, raw)
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
 }
 
 func objectArg(args map[string]any, key string) ([]byte, error) {

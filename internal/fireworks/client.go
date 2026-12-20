@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
@@ -14,10 +15,13 @@ import (
 const DefaultEmbedModel = "nomic-ai/nomic-embed-text-v1.5"
 
 type Client struct {
-	BaseURL string
-	APIKey  string
-	Model   string
-	HTTP    *http.Client
+	BaseURL           string
+	APIKey            string
+	Model             string
+	TranscribeAPIKey  string
+	TranscribeBaseURL string
+	TranscribeModel   string
+	HTTP              *http.Client
 }
 
 func New(baseURL, apiKey, model string) *Client {
@@ -238,4 +242,62 @@ func (c *Client) Embed(ctx context.Context, model string, input any) (*EmbedResp
 		out.Model = model
 	}
 	return &out, nil
+}
+
+type transcriptionResponse struct {
+	Text string `json:"text"`
+}
+
+// Transcribe sends an audio or video file to an OpenAI-compatible transcription endpoint.
+func (c *Client) Transcribe(ctx context.Context, filename string, data []byte) (string, error) {
+	apiKey := c.TranscribeAPIKey
+	baseURL := strings.TrimRight(c.TranscribeBaseURL, "/")
+	model := strings.TrimSpace(c.TranscribeModel)
+	if apiKey == "" {
+		return "", fmt.Errorf("audio transcription is not configured")
+	}
+	if baseURL == "" {
+		baseURL = "https://api.openai.com/v1"
+	}
+	if model == "" {
+		model = "whisper-1"
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("model", model); err != nil {
+		return "", err
+	}
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(data); err != nil {
+		return "", err
+	}
+	if err := writer.Close(); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/audio/transcriptions", &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("transcription: HTTP %d", resp.StatusCode)
+	}
+	var out transcriptionResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("transcription: decode response: %w", err)
+	}
+	return strings.TrimSpace(out.Text), nil
 }

@@ -1,23 +1,30 @@
 package assistant
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
 	"encoding/base64"
+	"encoding/xml"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/MusaDauda/cadelora/internal/fireworks"
 	"github.com/MusaDauda/cadelora/internal/mcp"
+	"github.com/dslipak/pdf"
 )
 
 const (
 	maxAttachmentFiles      = 3
-	maxAttachmentBytes      = 512 * 1024
-	maxAttachmentTotal      = 1536 * 1024
+	maxAttachmentBytes      = 5 * 1024 * 1024
+	maxAttachmentTotal      = 10 * 1024 * 1024
 	maxOutputFiles          = 3
 	maxOutputBytes          = 1024 * 1024
-	maxAttachmentChars      = 12000
-	maxAttachmentTotalChars = 24000
+	maxAttachmentChars      = 20000
+	maxAttachmentTotalChars = 40000
 )
 
 type Attachment struct {
@@ -109,7 +116,7 @@ func isTextAttachment(mediaType, name string) bool {
 	return false
 }
 
-func prepareAttachments(attachments []Attachment) (string, error) {
+func prepareAttachments(ctx context.Context, client *fireworks.Client, attachments []Attachment) (string, error) {
 	if len(attachments) == 0 {
 		return "", nil
 	}
@@ -134,11 +141,11 @@ func prepareAttachments(attachments []Attachment) (string, error) {
 			return "", &ValidationError{Message: "attachment " + name + " is empty"}
 		}
 		if len(data) > maxAttachmentBytes {
-			return "", &ValidationError{Message: "attachment " + name + " is larger than 512 KiB"}
+			return "", &ValidationError{Message: "attachment " + name + " is larger than 5 MB"}
 		}
 		totalBytes += len(data)
 		if totalBytes > maxAttachmentTotal {
-			return "", &ValidationError{Message: "attachments total more than 1.5 MiB"}
+			return "", &ValidationError{Message: "attachments total more than 10 MB"}
 		}
 		b.WriteString("\n--- file: ")
 		b.WriteString(name)
@@ -147,32 +154,38 @@ func prepareAttachments(attachments []Attachment) (string, error) {
 		b.WriteString(", ")
 		b.WriteString(itoa(len(data)))
 		b.WriteString(" bytes) ---\n")
-		if isTextAttachment(mediaType, name) {
-			text := string(data)
-			if !utf8.ValidString(text) {
-				b.WriteString("[binary content omitted]")
-				b.WriteString("\n")
-				continue
+		text, kind, extractErr := extractAttachmentText(ctx, client, mediaType, name, data)
+		if extractErr != nil {
+			b.WriteString("[could not read " + kind + ": " + extractErr.Error() + "]\n")
+			continue
+		}
+		if text == "" {
+			b.WriteString("[binary file attached; no readable text extracted]\n")
+			continue
+		}
+		if !utf8.ValidString(text) {
+			b.WriteString("[binary content omitted]\n")
+			continue
+		}
+		runes := []rune(text)
+		if len(runes) > maxAttachmentChars {
+			text = string(runes[:maxAttachmentChars]) + "\n[content truncated]"
+		}
+		if totalChars+len([]rune(text)) > maxAttachmentTotalChars {
+			remaining := maxAttachmentTotalChars - totalChars
+			if remaining <= 0 {
+				text = "[content omitted: attachment text limit reached]"
+			} else {
+				text = string([]rune(text)[:remaining]) + "\n[content truncated]"
 			}
-			runes := []rune(text)
-			if len(runes) > maxAttachmentChars {
-				text = string(runes[:maxAttachmentChars]) + "\n[content truncated]"
-			}
-			if totalChars+len([]rune(text)) > maxAttachmentTotalChars {
-				remaining := maxAttachmentTotalChars - totalChars
-				if remaining <= 0 {
-					text = "[content omitted: attachment text limit reached]"
-				} else {
-					text = string([]rune(text)[:remaining]) + "\n[content truncated]"
-				}
-			}
-			totalChars += len([]rune(text))
-			b.WriteString(text)
-			if !strings.HasSuffix(text, "\n") {
-				b.WriteString("\n")
-			}
-		} else {
-			b.WriteString("[binary file attached; content is not shown to the model]\n")
+		}
+		totalChars += len([]rune(text))
+		if kind != "" && kind != "text" {
+			b.WriteString("[" + kind + "]\n")
+		}
+		b.WriteString(text)
+		if !strings.HasSuffix(text, "\n") {
+			b.WriteString("\n")
 		}
 	}
 	return "\n\nAttached files:" + b.String(), nil
@@ -278,4 +291,129 @@ func createFileToolSpec() mcp.ToolSpec {
 			"additionalProperties": false,
 		},
 	}
+}
+
+func isDOCX(mediaType, name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".docx") || strings.Contains(strings.ToLower(mediaType), "wordprocessingml")
+}
+
+func isPDF(mediaType, name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".pdf") || strings.EqualFold(mediaType, "application/pdf")
+}
+
+func isMedia(mediaType, name string) bool {
+	mt := strings.ToLower(mediaType)
+	if strings.HasPrefix(mt, "audio/") || strings.HasPrefix(mt, "video/") {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".webm", ".mp4", ".mov", ".mkv", ".avi":
+		return true
+	}
+	return false
+}
+
+func extractAttachmentText(ctx context.Context, client *fireworks.Client, mediaType, name string, data []byte) (string, string, error) {
+	if isTextAttachment(mediaType, name) {
+		return string(data), "text", nil
+	}
+	if isDOCX(mediaType, name) {
+		text, err := extractDOCX(data)
+		return text, "document text", err
+	}
+	if isPDF(mediaType, name) {
+		text, err := extractPDF(data)
+		return text, "document text", err
+	}
+	if isMedia(mediaType, name) {
+		if client == nil {
+			return "", "media transcript", errors.New("audio transcription is not configured")
+		}
+		text, err := client.Transcribe(ctx, name, data)
+		return text, "media transcript", err
+	}
+	return "", "", nil
+}
+
+func extractDOCX(data []byte) (string, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return "", errors.New("not a valid DOCX file")
+	}
+	var doc *zip.File
+	for _, f := range zr.File {
+		if f.Name == "word/document.xml" {
+			doc = f
+			break
+		}
+	}
+	if doc == nil {
+		return "", errors.New("DOCX has no word/document.xml")
+	}
+	rc, err := doc.Open()
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	decoder := xml.NewDecoder(io.LimitReader(rc, 16<<20))
+	var out strings.Builder
+	inText := false
+	for {
+		tok, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", errors.New("could not parse DOCX XML")
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "t":
+				inText = true
+			case "tab":
+				out.WriteByte('\t')
+			case "br", "cr":
+				out.WriteByte('\n')
+			}
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "t":
+				inText = false
+			case "p":
+				out.WriteByte('\n')
+			case "tc":
+				out.WriteString("\t")
+			}
+		case xml.CharData:
+			if inText {
+				out.Write(t)
+			}
+		}
+	}
+	text := strings.TrimSpace(out.String())
+	if text == "" {
+		return "", errors.New("DOCX has no readable text")
+	}
+	return text, nil
+}
+
+func extractPDF(data []byte) (string, error) {
+	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return "", errors.New("not a valid PDF file")
+	}
+	plain, err := reader.GetPlainText()
+	if err != nil {
+		return "", errors.New("could not extract PDF text")
+	}
+	raw, err := io.ReadAll(io.LimitReader(plain, 4<<20))
+	if err != nil {
+		return "", errors.New("could not read PDF text")
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "" {
+		return "", errors.New("PDF has no readable text")
+	}
+	return text, nil
 }

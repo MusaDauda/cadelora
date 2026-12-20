@@ -279,13 +279,14 @@ func aiGenerateHandler(cfg config.Config) HandlerFunc {
 			return &TaskError{Class: "ai_not_configured", Err: errors.New("AI generation is not configured")}
 		}
 		var payload taskdef.GeneratePayload
-		if len(job.Payload) == 0 {
-			return &TaskError{Class: "invalid_payload", Err: errors.New("prompt is required")}
-		}
-		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		normalized, err := taskdef.NormalizePayload("ai.generate", job.Payload)
+		if err != nil {
 			return &TaskError{Class: "invalid_payload", Err: err}
 		}
-		payload, err := taskdef.ValidateGeneratePayload(payload)
+		if err := json.Unmarshal(normalized, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		payload, err = taskdef.ValidateGeneratePayload(payload)
 		if err != nil {
 			return &TaskError{Class: "invalid_payload", Err: err}
 		}

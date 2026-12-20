@@ -121,7 +121,7 @@ func (s *GeneralService) ChatWithFiles(ctx context.Context, caller mcp.Caller, m
 	if len([]rune(message)) > 4000 {
 		return nil, errors.New("message must be 4000 characters or fewer")
 	}
-	attachmentText, err := prepareAttachments(attachments)
+	attachmentText, err := prepareAttachments(ctx, s.Fireworks, attachments)
 	if err != nil {
 		return nil, err
 	}
