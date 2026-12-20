@@ -99,6 +99,25 @@ function OutputFileCard({ file }: { file: AssistantFile }) {
   )
 }
 
+function AssistantFiles({ files }: { files: AssistantFile[] }) {
+  const [active, setActive] = useState(0)
+  useEffect(() => { setActive(0) }, [files])
+  if (files.length === 1) return <div className="assistant-files"><OutputFileCard file={files[0]} /></div>
+  const current = files[Math.min(active, files.length - 1)]
+  return (
+    <div className="assistant-files">
+      <div className="assistant-file-tabs" role="tablist" aria-label="Output files">
+        {files.map((f, i) => (
+          <button type="button" role="tab" aria-selected={i === active} key={`${f.name}-${i}`} className={`assistant-file-tab ${i === active ? 'active' : ''}`} onClick={() => setActive(i)}>
+            <Icon name="file" size={12} /> {f.name}
+          </button>
+        ))}
+      </div>
+      <OutputFileCard file={current} />
+    </div>
+  )
+}
+
 export function AssistantPage() {
   const { getToken } = useAuth()
   const [chat, setChatRaw] = useState<ChatItem[]>([])
@@ -530,11 +549,7 @@ export function AssistantPage() {
                     <img className="brand-mark" src="/favicon.svg" alt="" />
                     <div className="assistant-bubble assistant">
                       <Markdown text={m.content} />
-                      {m.files && m.files.length > 0 && (
-                        <div className="assistant-files">
-                          {m.files.map((f, idx) => <OutputFileCard key={`${f.name}-${idx}`} file={f} />)}
-                        </div>
-                      )}
+                      {m.files && m.files.length > 0 && <AssistantFiles files={m.files} />}
                     </div>
                   </div>
                 )

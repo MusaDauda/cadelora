@@ -139,7 +139,7 @@ export type SharedRun = {
 export type Sandbox = {
   id: string; name: string; status: string; baseImage: string; vcpuCount: number; memSizeMiB: number
   region: string; createdBy: string; createdAt: string; updatedAt: string; lastActiveAt?: string
-  estimatedHourlyUsd: number; stoppedAt?: string; deletedAt?: string; deletedBy?: string
+  estimatedHourlyUsd: number; stoppedAt?: string; deletedAt?: string; deletedBy?: string; provider?: string; providerRef?: string; orgId?: string
   meteredVcpuSeconds?: number; meteredCostCents?: number; durationSeconds?: number; costUsd?: number
 }
 export type SandboxUsage = { vcpuHours: number; memoryGiBHours: number; costUsd: number; asOf?: string }

@@ -119,6 +119,10 @@ func (s *Store) ListSandboxHistory(ctx context.Context, orgID string, limit int)
 	return out, rows.Err()
 }
 
+func (s *Store) GetSandboxHistory(ctx context.Context, orgID, id string) (*Sandbox, error) {
+	return scanSandbox(s.Pool.QueryRow(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE sandbox_id=$1::uuid AND org_id=$2::uuid`, id, orgID))
+}
+
 func (s *Store) GetSandbox(ctx context.Context, orgID, id string) (*Sandbox, error) {
 	return scanSandbox(s.Pool.QueryRow(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL`, id, orgID))
 }

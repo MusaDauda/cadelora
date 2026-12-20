@@ -158,6 +158,14 @@ func (s *Service) History(ctx context.Context, orgID string) ([]postgres.Sandbox
 	return s.Store.ListSandboxHistory(ctx, orgID, 100)
 }
 
+func (s *Service) HistoryGet(ctx context.Context, orgID, id string) (*postgres.Sandbox, error) {
+	row, err := s.Store.GetSandboxHistory(ctx, orgID, id)
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return row, nil
+}
+
 func (s *Service) Get(ctx context.Context, orgID, id string) (*postgres.Sandbox, error) {
 	if s.Provider == nil {
 		return nil, ErrNotConfigured

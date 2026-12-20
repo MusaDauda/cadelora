@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { apiFetch, type Sandbox, type SandboxExecResult, type SandboxFile, type SandboxPort, type SandboxUsage } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
-import { CopyButton, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
+import { CopyButton, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatDateTime, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForImage } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
 import { useLiveRefresh } from '../../lib/live'
@@ -44,6 +44,7 @@ export function SandboxesPage() {
   const toast = useToast()
   const [sandboxes, setSandboxes] = useState<Sandbox[]>([])
   const [sandboxHistory, setSandboxHistory] = useState<Sandbox[]>([])
+  const [historyDetail, setHistoryDetail] = useState<Sandbox | null>(null)
   const [configured, setConfigured] = useState(true)
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -534,7 +535,7 @@ export function SandboxesPage() {
           </div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Status</th><th>Image</th><th>Created</th><th>Duration</th><th>Cost</th><th>Ended</th></tr></thead>
+              <thead><tr><th>Name</th><th>Status</th><th>Image</th><th>Created</th><th>Duration</th><th>Cost</th><th>Ended</th><th aria-label="Details" /></tr></thead>
               <tbody>
                 {sandboxHistory.filter((sb) => sb.deletedAt || ['stopped', 'exited', 'failed'].includes(sb.status)).map((sb) => (
                   <tr key={sb.id}>
@@ -545,6 +546,7 @@ export function SandboxesPage() {
                     <td data-label="Duration">{formatDuration(sb.durationSeconds ?? 0)}</td>
                     <td data-label="Cost">{formatUsd(Math.round((sb.costUsd ?? 0) * 100))}</td>
                     <td data-label="Ended">{relativeTime(sb.deletedAt || sb.stoppedAt || sb.updatedAt)}{sb.deletedBy ? <span className="cell-sub">by {sb.deletedBy}</span> : null}</td>
+                    <td><button type="button" className="btn sm" onClick={() => setHistoryDetail(sb)}>Details</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -597,6 +599,38 @@ export function SandboxesPage() {
           </div>
           <p className="muted">Estimated cost ${hourlyUsd(vcpu, mem).toFixed(3)}/hr while running. Paused and stopped sandboxes don't accrue compute.</p>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(historyDetail)}
+        onClose={() => setHistoryDetail(null)}
+        title={historyDetail ? `Sandbox: ${historyDetail.name}` : 'Sandbox details'}
+        description="Full record retained after deletion for audit and cost tracking."
+        width={560}
+        footer={<button type="button" className="btn" onClick={() => setHistoryDetail(null)}>Close</button>}
+      >
+        {historyDetail && (
+          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="field"><span>Sandbox ID</span><code className="code-inline">{historyDetail.id}</code></div>
+            <div className="field"><span>Status</span><StatusChip status={historyDetail.deletedAt ? 'deleted' : historyDetail.status} /></div>
+            <div className="field"><span>Name</span><b>{historyDetail.name}</b></div>
+            <div className="field"><span>Image</span><code className="code-inline">{historyDetail.baseImage}</code></div>
+            <div className="field"><span>Resources</span><span>{historyDetail.vcpuCount} vCPU · {historyDetail.memSizeMiB >= 1024 ? `${historyDetail.memSizeMiB / 1024} GiB` : `${historyDetail.memSizeMiB} MiB`}</span></div>
+            <div className="field"><span>Region</span><span>{historyDetail.region || '—'}</span></div>
+            <div className="field"><span>Provider</span><span>{historyDetail.provider || '—'}</span></div>
+            <div className="field"><span>Provider reference</span><code className="code-inline">{historyDetail.providerRef || '—'}</code></div>
+            <div className="field"><span>Created by</span><span>{historyDetail.createdBy || '—'}</span></div>
+            <div className="field"><span>Deleted by</span><span>{historyDetail.deletedBy || '—'}</span></div>
+            <div className="field"><span>Created</span><span>{formatDateTime(historyDetail.createdAt)}</span></div>
+            <div className="field"><span>Last active</span><span>{historyDetail.lastActiveAt ? formatDateTime(historyDetail.lastActiveAt) : '—'}</span></div>
+            <div className="field"><span>Stopped</span><span>{historyDetail.stoppedAt ? formatDateTime(historyDetail.stoppedAt) : '—'}</span></div>
+            <div className="field"><span>Deleted</span><span>{historyDetail.deletedAt ? formatDateTime(historyDetail.deletedAt) : '—'}</span></div>
+            <div className="field"><span>Duration</span><b>{formatDuration(historyDetail.durationSeconds ?? 0)}</b></div>
+            <div className="field"><span>Metered vCPU time</span><span>{((historyDetail.meteredVcpuSeconds ?? 0) / 3600).toFixed(3)} vCPU-hr</span></div>
+            <div className="field"><span>Metered cost</span><b>{formatUsd(Math.round((historyDetail.costUsd ?? 0) * 100))}</b></div>
+            <div className="field"><span>Estimated rate</span><span>{formatUsd(Math.round(historyDetail.estimatedHourlyUsd * 100))}/hr</span></div>
+          </div>
+        )}
       </Modal>
     </>
   )

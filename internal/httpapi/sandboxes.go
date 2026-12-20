@@ -101,6 +101,21 @@ func (s *Server) listSandboxHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"sandboxes": out})
 }
 
+func (s *Server) getSandboxHistory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid sandbox id")
+		return
+	}
+	row, err := s.sandboxes.HistoryGet(r.Context(), p.OrgID, id)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"sandbox": sandboxJSON(*row)})
+}
+
 func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
 	if !canOperate(p) {

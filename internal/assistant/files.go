@@ -219,13 +219,14 @@ func newOutputFile(name, mediaType string, data []byte) (OutputFile, error) {
 }
 
 func addOutputFile(files []OutputFile, f OutputFile) []OutputFile {
-	if len(files) >= maxOutputFiles {
-		return files
-	}
-	for _, existing := range files {
-		if existing.Name == f.Name && existing.DataBase64 == f.DataBase64 {
+	for i, existing := range files {
+		if existing.Name == f.Name {
+			files[i] = f
 			return files
 		}
+	}
+	if len(files) >= maxOutputFiles {
+		return files
 	}
 	return append(files, f)
 }
