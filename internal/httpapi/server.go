@@ -380,6 +380,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/actions/{id}/resolve", s.resolveAction)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/ask", s.askRun)
 	s.mux.HandleFunc("POST /api/v1/assistant", s.generalAssistantChat)
+	s.mux.HandleFunc("GET /api/v1/assistant/conversations", s.listAssistantConversations)
+	s.mux.HandleFunc("GET /api/v1/assistant/conversations/{id}", s.getAssistantConversation)
 	s.mux.HandleFunc("GET /llms.txt", s.llmsTxt)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/replay", s.replayRun)
 	s.mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.cancelRun)
@@ -2661,6 +2663,7 @@ func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
 		Message         string                  `json:"message"`
 		History         []assistant.ChatMessage `json:"history"`
 		Attachments     []assistant.Attachment  `json:"attachments"`
+		ConversationID  string                  `json:"conversationId"`
 		ConfirmedAction *struct {
 			Tool      string         `json:"tool"`
 			Arguments map[string]any `json:"arguments"`
@@ -2700,7 +2703,75 @@ func (s *Server) generalAssistantChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	msgs := make([]assistant.ChatMessage, 0, len(req.History)+2)
+	for _, h := range req.History {
+		if h.Role == "user" || h.Role == "assistant" {
+			msgs = append(msgs, h)
+		}
+	}
+	userText := req.Message
+	if req.ConfirmedAction != nil {
+		userText = "Yes, confirm."
+	}
+	msgs = append(msgs, assistant.ChatMessage{Role: "user", Content: userText})
+	msgs = append(msgs, assistant.ChatMessage{Role: "assistant", Content: answer.Answer})
+	rawMessages, _ := json.Marshal(msgs)
+	title := ""
+	for _, m := range msgs {
+		if m.Role == "user" && strings.TrimSpace(m.Content) != "" {
+			title = strings.TrimSpace(m.Content)
+			break
+		}
+	}
+	if len([]rune(title)) > 80 {
+		title = string([]rune(title)[:80])
+	}
+	conv, saveErr := s.store.SaveAssistantConversation(r.Context(), p.OrgID, p.UserID, req.ConversationID, title, rawMessages)
+	if errors.Is(saveErr, postgres.ErrNotFound) {
+		conv, saveErr = s.store.SaveAssistantConversation(r.Context(), p.OrgID, p.UserID, "", title, rawMessages)
+	}
+	if saveErr == nil && conv != nil {
+		answer.ConversationID = conv.ID
+		answer.ConversationTitle = conv.Title
+	}
 	writeJSON(w, 200, answer)
+}
+
+func (s *Server) listAssistantConversations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Conversation history is available to signed-in workspace members.")
+		return
+	}
+	list, err := s.store.ListAssistantConversations(r.Context(), p.OrgID, p.UserID, 50)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"conversations": list})
+}
+
+func (s *Server) getAssistantConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	if isAPIKeyPrincipal(p) {
+		writeErrorCode(w, 403, "FORBIDDEN", "Conversation history is available to signed-in workspace members.")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, 400, "invalid conversation id")
+		return
+	}
+	conv, err := s.store.GetAssistantConversation(r.Context(), p.OrgID, p.UserID, id)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, 404, "conversation not found")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"conversation": conv})
 }
 
 func (s *Server) askRun(w http.ResponseWriter, r *http.Request) {

@@ -34,6 +34,8 @@ type GeneralAnswer struct {
 	ToolsUsed           []ToolTrace          `json:"toolsUsed"`
 	PendingConfirmation *PendingConfirmation `json:"pendingConfirmation,omitempty"`
 	Files               []OutputFile         `json:"files,omitempty"`
+	ConversationID      string               `json:"conversationId,omitempty"`
+	ConversationTitle   string               `json:"conversationTitle,omitempty"`
 }
 
 var destructiveTools = map[string]bool{

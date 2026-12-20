@@ -18,12 +18,16 @@ export type Answer = {
   toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
 }
 export type AssistantFile = { name: string; mediaType: string; dataBase64: string; size: number }
+export type AssistantConversationSummary = { id: string; title: string; updatedAt: string; createdAt: string }
+export type AssistantConversation = { id: string; title: string; messages: { role: 'user' | 'assistant'; content: string }[]; updatedAt: string; createdAt: string }
 
 export type GeneralAnswer = {
   answer: string; model: string
   toolsUsed?: { tool: string; args?: unknown; result?: unknown }[] | null
   pendingConfirmation?: { tool: string; arguments: Record<string, unknown> }
   files?: AssistantFile[] | null
+  conversationId?: string
+  conversationTitle?: string
 }
 
 export async function apiFetch<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {

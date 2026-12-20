@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@clerk/react'
-import { apiFetch, type AssistantFile, type GeneralAnswer } from '../../lib/api'
-import { Icon, type IconName } from '../../components/ui'
+import { apiFetch, type AssistantConversation, type AssistantConversationSummary, type AssistantFile, type GeneralAnswer } from '../../lib/api'
+import { Icon, relativeTime, type IconName } from '../../components/ui'
 import { PageHeader } from '../../components/Shell'
 import { Markdown } from '../../components/Markdown'
 import { useVoiceInput } from '../../lib/voice'
@@ -121,13 +121,18 @@ export function AssistantPage() {
   const [composerCollapsed, setComposerCollapsed] = useState(false)
   const [voiceMode, setVoiceMode] = useState(false)
   const [speaking, setSpeaking] = useState(false)
+  const [conversations, setConversations] = useState<AssistantConversationSummary[]>([])
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const conversationIdRef = useRef<string | null>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastScrollRef = useRef(0)
   const voiceModeRef = useRef(false)
   const voice = useVoiceInput({
-    value: message, onChange: setMessage, onError: setError,
+    value: message, onChange: setMessage,
+    onError: (msg) => { setError(msg); if (voiceModeRef.current) { setVoiceMode(false); voiceModeRef.current = false; setSpeaking(false) } },
     autoSubmit: voiceMode,
     onSubmit: (text) => { void send(text, { fromVoice: true }) },
   })
@@ -135,6 +140,51 @@ export function AssistantPage() {
   useEffect(() => () => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function boot() {
+      try {
+        const token = await getToken()
+        const data = await apiFetch<{ conversations: AssistantConversationSummary[] }>('/api/v1/assistant/conversations', token)
+        if (cancelled) return
+        const list = data.conversations ?? []
+        setConversations(list)
+        if (list.length > 0) await openConversation(list[0].id, token)
+      } catch { /* history is optional */ }
+    }
+    void boot()
+    return () => { cancelled = true }
+  }, [])
+
+  async function refreshConversations() {
+    try {
+      const token = await getToken()
+      const data = await apiFetch<{ conversations: AssistantConversationSummary[] }>('/api/v1/assistant/conversations', token)
+      setConversations(data.conversations ?? [])
+    } catch { /* ignore */ }
+  }
+
+  async function openConversation(id: string, existingToken?: string | null) {
+    if (voiceModeRef.current) stopVoiceMode()
+    try {
+      const token = existingToken ?? await getToken()
+      const data = await apiFetch<{ conversation: AssistantConversation }>(`/api/v1/assistant/conversations/${encodeURIComponent(id)}`, token)
+      const msgs: ChatItem[] = (data.conversation.messages ?? [])
+        .filter((m) => m.role === 'user' || m.role === 'assistant')
+        .map((m) => ({ role: m.role, content: m.content }))
+      setChat(msgs)
+      conversationIdRef.current = data.conversation.id
+      setConversationId(data.conversation.id)
+      setQueue([])
+      setPending(null)
+      setError('')
+      setHistoryOpen(false)
+      requestAnimationFrame(() => { if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load that conversation.')
+    }
+  }
 
   function speakAndResume(text: string, resume: boolean): Promise<void> {
     return new Promise((resolve) => {
@@ -261,10 +311,12 @@ export function AssistantPage() {
         method: 'POST',
         body: JSON.stringify({
           message: item.content, history,
+          conversationId: conversationIdRef.current || undefined,
           attachments: item.attachments.map((a) => ({ name: a.name, mediaType: a.mediaType, dataBase64: a.dataBase64 })),
         }),
       })
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
+      if (data.conversationId) { conversationIdRef.current = data.conversationId; setConversationId(data.conversationId); void refreshConversations() }
       if (data.pendingConfirmation) setPending({ ...data.pendingConfirmation, originalMessage: item.content })
       if (voiceModeRef.current) {
         await speakAndResume(data.answer, !data.pendingConfirmation && queueRef.current.length === 0)
@@ -300,10 +352,11 @@ export function AssistantPage() {
       const token = await getToken()
       const data = await apiFetch<GeneralAnswer>('/api/v1/assistant', token, {
         method: 'POST',
-        body: JSON.stringify({ message: 'Yes, confirm.', history, confirmedAction: { tool: pending.tool, arguments: pending.arguments } }),
+        body: JSON.stringify({ message: 'Yes, confirm.', history, conversationId: conversationIdRef.current || undefined, confirmedAction: { tool: pending.tool, arguments: pending.arguments } }),
       })
       setPending(null)
       setChat((prev) => [...prev, { role: 'assistant', content: data.answer, files: data.files ?? [] }])
+      if (data.conversationId) { conversationIdRef.current = data.conversationId; setConversationId(data.conversationId); void refreshConversations() }
       if (voiceModeRef.current) await speakAndResume(data.answer, queueRef.current.length === 0)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not complete the action.')
@@ -317,6 +370,8 @@ export function AssistantPage() {
     voice.stop()
     setChat([])
     setQueue([])
+    conversationIdRef.current = null
+    setConversationId(null)
     setPending(null)
     setError('')
     setMessage('')
@@ -392,11 +447,11 @@ export function AssistantPage() {
             <button type="button" className="icon-btn assistant-attach-btn" aria-label="Attach files" title="Attach files (max 3, 5 MB each)" disabled={asking || attachments.length >= maxFiles} onClick={() => fileInputRef.current?.click()}>
               <Icon name="paperclip" size={15} />
             </button>
-            <button type="button" className={`icon-btn assistant-mic-btn ${voice.listening ? 'listening' : ''}`} aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={voice.listening} title={voice.supported ? (voice.listening ? 'Stop voice input' : 'Speak instead of typing') : 'Voice input is not supported in this browser'} disabled={asking || !voice.supported || voiceMode} onClick={voice.toggle}>
-              <Icon name={voice.listening ? 'stop' : 'mic'} size={15} />
+            <button type="button" className={`icon-btn assistant-mic-btn ${voiceMode ? 'listening' : ''}`} aria-label={voiceMode ? 'Stop voice conversation' : 'Start voice conversation'} aria-pressed={voiceMode} title={voice.supported ? (voiceMode ? 'Stop voice conversation' : 'Talk to the assistant with your voice') : 'Voice conversation is not supported in this browser'} disabled={!voice.supported || (asking && !voiceMode)} onClick={voiceMode ? stopVoiceMode : startVoiceMode}>
+              <Icon name={voiceMode ? 'stop' : 'mic'} size={15} />
             </button>
-            {(voice.listening || voiceMode) ? (
-              <span className="assistant-listening" role="status"><span className="voice-dot" aria-hidden="true" />{speaking ? 'Speaking…' : asking ? 'Thinking…' : voice.listening ? 'Listening…' : 'Voice mode'}</span>
+            {(voice.listening || speaking || (voiceMode && asking)) ? (
+              <span className="assistant-listening" role="status"><span className="voice-dot" aria-hidden="true" />{speaking ? 'Speaking…' : asking ? 'Thinking…' : 'Listening…'}</span>
             ) : (
               <span className="muted small assistant-hint">Enter to send · Shift+Enter for a new line</span>
             )}
@@ -420,12 +475,32 @@ export function AssistantPage() {
     <div className="assistant-page">
       <PageHeader title="Assistant">
         <div className="assistant-head-actions">
-          <button type="button" className={`btn sm ${voiceMode ? 'voice-mode-on' : ''}`} aria-pressed={voiceMode} disabled={!voice.supported || asking} title={voice.supported ? (voiceMode ? 'Stop voice conversation' : 'Talk to the assistant with your voice') : 'Voice conversation is not supported in this browser'} onClick={voiceMode ? stopVoiceMode : startVoiceMode}>
-            <Icon name={voiceMode ? 'stop' : 'mic'} size={14} /> {voiceMode ? 'Stop voice' : 'Voice mode'}
+          <button type="button" className="btn sm" aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
+            <Icon name="clock" size={14} /> History{conversations.length > 0 ? ` (${conversations.length})` : ''}
           </button>
           {hasChat && <button type="button" className="btn sm" disabled={asking} onClick={newChat}>New chat</button>}
         </div>
       </PageHeader>
+      {historyOpen && (
+        <div className="assistant-history card" aria-label="Previous conversations">
+          <div className="assistant-history-head">
+            <b>Previous conversations</b>
+            <button type="button" className="icon-btn" aria-label="Close history" onClick={() => setHistoryOpen(false)}><Icon name="close" size={14} /></button>
+          </div>
+          {conversations.length === 0 ? (
+            <p className="muted small">No saved conversations yet. Start chatting and it will be saved here.</p>
+          ) : (
+            <div className="assistant-history-list">
+              {conversations.map((c) => (
+                <button type="button" key={c.id} className={`assistant-history-item ${conversationId === c.id ? 'active' : ''}`} onClick={() => void openConversation(c.id)}>
+                  <span>{c.title}</span>
+                  <small>{relativeTime(c.updatedAt)}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className={`assistant-shell ${hasChat ? 'active' : 'welcome'}`}>
         {!hasChat ? (
@@ -504,7 +579,7 @@ export function AssistantPage() {
                   {error && <div className="callout error" role="alert">{error}</div>}
                   <button type="button" className="assistant-composer-collapsed" onClick={expandComposer} aria-label="Expand message composer">
                     <Icon name={voice.listening ? 'mic' : 'assistant'} size={15} />
-                    <span>{speaking ? 'Speaking…' : asking ? (queue.length > 0 ? `Thinking… ${queue.length} queued` : 'Thinking…') : voice.listening ? 'Listening…' : voiceMode ? 'Voice mode' : queue.length > 0 ? `${queue.length} queued` : 'Message Cadelora…'}</span>
+                    <span>{speaking ? 'Speaking…' : asking ? (queue.length > 0 ? `Thinking… ${queue.length} queued` : 'Thinking…') : voice.listening ? 'Listening…' : queue.length > 0 ? `${queue.length} queued` : 'Message Cadelora…'}</span>
                     <Icon name="chevronUp" size={15} />
                   </button>
                 </>
