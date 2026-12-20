@@ -91,3 +91,15 @@ func TestCronDSTSpringForward(t *testing.T) {
 		t.Fatalf("skipped 2:30 should land next day, got %v", next.In(loc))
 	}
 }
+
+func TestLagosDailyNineIsEightUTC(t *testing.T) {
+	after := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	next, err := NextRun(after, "0 9 * * *", "Africa/Lagos")
+	if err != nil {
+		t.Fatalf("next run: %v", err)
+	}
+	want := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+	if !next.Equal(want) {
+		t.Fatalf("daily 09:00 Africa/Lagos = %v, want %v", next, want)
+	}
+}
