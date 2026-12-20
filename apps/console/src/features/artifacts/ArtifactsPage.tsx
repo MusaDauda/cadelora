@@ -4,6 +4,7 @@ import { apiFetch, type Artifact } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', buf)
@@ -45,6 +46,8 @@ export function ArtifactsPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 3000)
 
   useEffect(() => { void load() }, [])
 

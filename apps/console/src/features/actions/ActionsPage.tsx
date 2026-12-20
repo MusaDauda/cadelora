@@ -5,6 +5,7 @@ import { apiFetch, type Action } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, TableSkeleton, relativeTime, shortId } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 type Tab = 'all' | 'pending' | 'resolved'
 
@@ -35,6 +36,8 @@ export function ActionsPage() {
       setLoaded(true)
     }
   }
+
+  useLiveRefresh(load, 2000)
 
   useEffect(() => { void load() }, [])
 

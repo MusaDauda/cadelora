@@ -5,6 +5,7 @@ import { apiFetch, type QueueSummary, type Schedule, type TaskDefinition } from 
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 const cronPresets = [
   { label: 'Every minute', cron: '* * * * *' },
@@ -56,6 +57,8 @@ export function SchedulesPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 2500)
 
   useEffect(() => { void load() }, [])
 

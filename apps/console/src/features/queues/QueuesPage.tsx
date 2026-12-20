@@ -4,6 +4,7 @@ import { apiFetch, type QueueSummary } from '../../lib/api'
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, shortId, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 export function QueuesPage() {
   const { getToken } = useAuth()
@@ -39,6 +40,8 @@ export function QueuesPage() {
       setLoaded(true)
     }
   }
+
+  useLiveRefresh(load, 2000)
 
   useEffect(() => { void load() }, [])
 

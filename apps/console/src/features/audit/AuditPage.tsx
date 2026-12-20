@@ -5,6 +5,7 @@ import { PageHeader } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, TableSkeleton, formatDateTime, relativeTime, shortId } from '../../components/ui'
 import { BrandIcon, brandForAuditAction } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 function actionLabel(action: string) {
   return action.replaceAll('_', ' ').replaceAll('.', ' · ')

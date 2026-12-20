@@ -4,6 +4,7 @@ import { apiFetch, type QueueSummary, type WorkerSummary, type WorkerToken } fro
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 export function WorkersPage() {
   const { getToken } = useAuth()
@@ -49,6 +50,8 @@ export function WorkersPage() {
       setLoaded(true)
     }
   }
+
+  useLiveRefresh(load, 2000)
 
   useEffect(() => { void load() }, [isAdmin])
 

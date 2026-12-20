@@ -5,6 +5,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 const eventOptions = [
   { id: 'run.succeeded', label: 'Run succeeded' },
@@ -65,6 +66,8 @@ export function NotificationsPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 2500)
 
   useEffect(() => { void load() }, [canOperate])
 

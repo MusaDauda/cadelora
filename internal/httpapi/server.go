@@ -348,6 +348,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/batches/{id}", s.getBatch)
 	s.mux.HandleFunc("POST /api/v1/batches/{id}/cancel", s.cancelBatch)
 	s.mux.HandleFunc("GET /api/v1/sandboxes", s.listSandboxes)
+	s.mux.HandleFunc("GET /api/v1/sandboxes/history", s.listSandboxHistory)
 	s.mux.HandleFunc("POST /api/v1/sandboxes", s.createSandbox)
 	s.mux.HandleFunc("GET /api/v1/sandboxes/{id}", s.getSandbox)
 	s.mux.HandleFunc("POST /api/v1/sandboxes/{id}/pause", s.pauseSandbox)

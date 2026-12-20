@@ -5,6 +5,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, TableSkeleton, formatDateTime, formatUsd, relativeTime, shortId, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 function minutes(seconds: number) { return Math.round(seconds / 60) }
 function capLabel(mode: string) { return mode === 'hard_cap' ? 'Stops at limit' : mode === 'soft_cap' ? 'Billed overage' : mode.replaceAll('_', ' ') }
@@ -83,6 +84,8 @@ export function UsageBillingPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 5000)
 
   useEffect(() => { void load() }, [])
 

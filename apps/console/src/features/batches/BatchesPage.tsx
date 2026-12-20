@@ -5,6 +5,7 @@ import { apiFetch, type Batch, type Job, type QueueSummary, type TaskDefinition 
 import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, useConfirm, useToast } from '../../components/ui'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 export function BatchesPage() {
   const { getToken } = useAuth()
@@ -52,6 +53,8 @@ export function BatchesPage() {
       setLoaded(true)
     }
   }
+
+  useLiveRefresh(load, 2000)
 
   useEffect(() => { void load() }, [])
 

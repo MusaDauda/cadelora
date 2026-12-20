@@ -7,6 +7,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MusaDauda/cadelora/internal/auth"
 	"github.com/MusaDauda/cadelora/internal/sandbox"
@@ -15,6 +16,16 @@ import (
 )
 
 func sandboxJSON(sb postgres.Sandbox) map[string]any {
+	end := time.Now()
+	if sb.DeletedAt != nil {
+		end = *sb.DeletedAt
+	} else if sb.StoppedAt != nil {
+		end = *sb.StoppedAt
+	}
+	durationSeconds := int64(end.Sub(sb.CreatedAt).Seconds())
+	if durationSeconds < 0 {
+		durationSeconds = 0
+	}
 	return map[string]any{
 		"id":                 sb.ID,
 		"name":               sb.Name,
@@ -28,6 +39,13 @@ func sandboxJSON(sb postgres.Sandbox) map[string]any {
 		"updatedAt":          sb.UpdatedAt,
 		"lastActiveAt":       sb.LastActiveAt,
 		"estimatedHourlyUsd": sandbox.HourlyUSD(sb.VCPUCount, sb.MemSizeMiB),
+		"stoppedAt":          sb.StoppedAt,
+		"deletedAt":          sb.DeletedAt,
+		"deletedBy":          sb.DeletedBy,
+		"meteredVcpuSeconds": sb.MeteredVCPUSeconds,
+		"meteredCostCents":   sb.MeteredCostCents,
+		"durationSeconds":    durationSeconds,
+		"costUsd":            float64(sb.MeteredCostCents) / 100,
 	}
 }
 
@@ -67,6 +85,20 @@ func (s *Server) listSandboxes(w http.ResponseWriter, r *http.Request) {
 		out = append(out, sandboxJSON(sb))
 	}
 	writeJSON(w, 200, map[string]any{"sandboxes": out, "configured": true})
+}
+
+func (s *Server) listSandboxHistory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	rows, err := s.sandboxes.History(r.Context(), p.OrgID)
+	if err != nil {
+		s.writeSandboxError(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, sb := range rows {
+		out = append(out, sandboxJSON(sb))
+	}
+	writeJSON(w, 200, map[string]any{"sandboxes": out})
 }
 
 func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) {

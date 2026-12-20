@@ -11,30 +11,36 @@ import (
 )
 
 type Sandbox struct {
-	ID           string     `json:"id"`
-	OrgID        string     `json:"orgId"`
-	Provider     string     `json:"provider"`
-	ProviderRef  string     `json:"providerRef"`
-	Name         string     `json:"name"`
-	BaseImage    string     `json:"baseImage"`
-	Status       string     `json:"status"`
-	VCPUCount    int        `json:"vcpuCount"`
-	MemSizeMiB   int        `json:"memSizeMiB"`
-	Region       string     `json:"region"`
-	CreatedBy    string     `json:"createdBy"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
-	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
+	ID                 string     `json:"id"`
+	OrgID              string     `json:"orgId"`
+	Provider           string     `json:"provider"`
+	ProviderRef        string     `json:"providerRef"`
+	Name               string     `json:"name"`
+	BaseImage          string     `json:"baseImage"`
+	Status             string     `json:"status"`
+	VCPUCount          int        `json:"vcpuCount"`
+	MemSizeMiB         int        `json:"memSizeMiB"`
+	Region             string     `json:"region"`
+	CreatedBy          string     `json:"createdBy"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
+	LastActiveAt       *time.Time `json:"lastActiveAt,omitempty"`
+	StoppedAt          *time.Time `json:"stoppedAt,omitempty"`
+	DeletedAt          *time.Time `json:"deletedAt,omitempty"`
+	DeletedBy          string     `json:"deletedBy,omitempty"`
+	MeteredVCPUSeconds int64      `json:"meteredVcpuSeconds"`
+	MeteredCostCents   int64      `json:"meteredCostCents"`
 }
 
 const sandboxCols = `sandbox_id::text, org_id::text, provider, provider_ref, name, base_image, status,
-	vcpu_count, mem_size_mib, region, created_by, created_at, updated_at, last_active_at, deleted_at`
+	vcpu_count, mem_size_mib, region, created_by, created_at, updated_at, last_active_at, stopped_at, deleted_at,
+	COALESCE(deleted_by,''), metered_vcpu_seconds, metered_cost_cents`
 
 func scanSandbox(row pgx.Row) (*Sandbox, error) {
 	var s Sandbox
 	err := row.Scan(&s.ID, &s.OrgID, &s.Provider, &s.ProviderRef, &s.Name, &s.BaseImage, &s.Status,
-		&s.VCPUCount, &s.MemSizeMiB, &s.Region, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt, &s.LastActiveAt, &s.DeletedAt)
+		&s.VCPUCount, &s.MemSizeMiB, &s.Region, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt, &s.LastActiveAt, &s.StoppedAt, &s.DeletedAt,
+		&s.DeletedBy, &s.MeteredVCPUSeconds, &s.MeteredCostCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -78,6 +84,26 @@ func (s *Store) CreateSandbox(ctx context.Context, orgID, provider, providerRef,
 
 func (s *Store) ListSandboxes(ctx context.Context, orgID string) ([]Sandbox, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE org_id=$1::uuid AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Sandbox{}
+	for rows.Next() {
+		sb, err := scanSandbox(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sb)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListSandboxHistory(ctx context.Context, orgID string, limit int) ([]Sandbox, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT `+sandboxCols+` FROM cadelora.sandboxes WHERE org_id=$1::uuid ORDER BY COALESCE(deleted_at, stopped_at, updated_at) DESC, created_at DESC LIMIT $2`, orgID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +165,11 @@ func (s *Store) UpdateSandboxStatus(ctx context.Context, orgID, id, status, acto
 	row, err := scanSandbox(tx.QueryRow(ctx, `
 		UPDATE cadelora.sandboxes
 		SET status=$3, updated_at=now(),
-		    last_active_at=CASE WHEN $3='running' THEN now() ELSE last_active_at END
+		    last_active_at=CASE WHEN $3='running' THEN now() ELSE last_active_at END,
+		    stopped_at=CASE
+		      WHEN $3 IN ('stopped','exited','failed') THEN COALESCE(stopped_at, now())
+		      WHEN $3='running' THEN NULL
+		      ELSE stopped_at END
 		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL
 		RETURNING `+sandboxCols, id, orgID, status))
 	if err != nil {
@@ -164,9 +194,10 @@ func (s *Store) DeleteSandbox(ctx context.Context, orgID, id, actorType, actor s
 	defer tx.Rollback(ctx)
 	row, err := scanSandbox(tx.QueryRow(ctx, `
 		UPDATE cadelora.sandboxes
-		SET deleted_at=now(), status='deleted', updated_at=now()
+		SET deleted_at=now(), stopped_at=COALESCE(stopped_at, now()), deleted_by=$3,
+		    status='deleted', updated_at=now()
 		WHERE sandbox_id=$1::uuid AND org_id=$2::uuid AND deleted_at IS NULL
-		RETURNING `+sandboxCols, id, orgID))
+		RETURNING `+sandboxCols, id, orgID, actor))
 	if err != nil {
 		return nil, err
 	}

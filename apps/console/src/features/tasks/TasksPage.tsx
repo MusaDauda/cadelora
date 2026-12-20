@@ -5,6 +5,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForTask } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 type FormState = { id: string; name: string; description: string; method: string; url: string; headers: string; timeout: number; enabled: boolean }
 
@@ -47,6 +48,8 @@ export function TasksPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 5000)
 
   useEffect(() => { void load() }, [])
 

@@ -5,6 +5,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, Modal, TableSkeleton, formatDateTime, handleTabKeys, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForAppName } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 type SettingsTab = 'keys' | 'apps' | 'members' | 'data'
 
@@ -65,6 +66,8 @@ export function SettingsPage() {
       setLoading(false)
     }
   }
+
+  useLiveRefresh(load, 5000)
 
   useEffect(() => { void load() }, [isAdmin])
 

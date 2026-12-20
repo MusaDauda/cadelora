@@ -5,6 +5,7 @@ import { PageHeader, StatusChip } from '../../components/Shell'
 import { CopyButton, EmptyState, ErrorCallout, Icon, Menu, Modal, TableSkeleton, formatUsd, relativeTime, useConfirm, useToast } from '../../components/ui'
 import { BrandIcon, brandForImage } from '../../components/BrandIcon'
 import { useRole } from '../../lib/role'
+import { useLiveRefresh } from '../../lib/live'
 
 type WorkspaceTab = 'terminal' | 'files' | 'ports'
 type HistoryEntry = { command: string; result?: SandboxExecResult; error?: string }
@@ -42,6 +43,7 @@ export function SandboxesPage() {
   const confirm = useConfirm()
   const toast = useToast()
   const [sandboxes, setSandboxes] = useState<Sandbox[]>([])
+  const [sandboxHistory, setSandboxHistory] = useState<Sandbox[]>([])
   const [configured, setConfigured] = useState(true)
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -72,8 +74,12 @@ export function SandboxesPage() {
     setError('')
     try {
       const token = await getToken()
-      const data = await apiFetch<{ sandboxes: Sandbox[]; configured: boolean }>('/api/v1/sandboxes', token)
+      const [data, historyData] = await Promise.all([
+        apiFetch<{ sandboxes: Sandbox[]; configured: boolean }>('/api/v1/sandboxes', token),
+        apiFetch<{ sandboxes: Sandbox[] }>('/api/v1/sandboxes/history', token).catch(() => ({ sandboxes: [] })),
+      ])
       setSandboxes(data.sandboxes ?? [])
+      setSandboxHistory(historyData.sandboxes ?? [])
       setConfigured(data.configured !== false)
       setLoaded(true)
     } catch (e) {
@@ -323,7 +329,7 @@ export function SandboxesPage() {
   async function remove(sb: Sandbox) {
     const ok = await confirm({
       title: `Delete ${sb.name}?`,
-      description: "The sandbox and its files are permanently removed. This can't be undone.",
+      description: "The sandbox and its files are removed from the provider. Its history, duration and cost stay in Sandbox history.",
       confirmLabel: 'Delete sandbox',
       tone: 'danger',
     })
@@ -520,6 +526,33 @@ export function SandboxesPage() {
         </div>
       )}
 
+      {sandboxHistory.some((sb) => sb.deletedAt || ['stopped', 'exited', 'failed'].includes(sb.status)) && (
+        <section className="card" style={{ marginTop: 14 }}>
+          <div className="card pad" style={{ border: 0, borderRadius: 0, paddingBottom: 8 }}>
+            <h2 className="task-heading" style={{ marginBottom: 4 }}>Sandbox history</h2>
+            <p className="muted small" style={{ margin: 0 }}>Previous sandboxes stay here with their duration and metered cost after they are deleted.</p>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Status</th><th>Image</th><th>Created</th><th>Duration</th><th>Cost</th><th>Ended</th></tr></thead>
+              <tbody>
+                {sandboxHistory.filter((sb) => sb.deletedAt || ['stopped', 'exited', 'failed'].includes(sb.status)).map((sb) => (
+                  <tr key={sb.id}>
+                    <td data-label="Name"><span className="cell-strong">{sb.name}</span><span className="cell-sub mono">{sb.id.slice(0, 8)}</span></td>
+                    <td data-label="Status"><StatusChip status={sb.deletedAt ? 'deleted' : sb.status} /></td>
+                    <td data-label="Image"><span className="mono small">{sb.baseImage}</span><span className="cell-sub">{sb.vcpuCount} vCPU · {sb.memSizeMiB >= 1024 ? `${sb.memSizeMiB / 1024} GiB` : `${sb.memSizeMiB} MiB`}</span></td>
+                    <td data-label="Created">{relativeTime(sb.createdAt)}</td>
+                    <td data-label="Duration">{formatDuration(sb.durationSeconds ?? 0)}</td>
+                    <td data-label="Cost">{formatUsd(Math.round((sb.costUsd ?? 0) * 100))}</td>
+                    <td data-label="Ended">{relativeTime(sb.deletedAt || sb.stoppedAt || sb.updatedAt)}{sb.deletedBy ? <span className="cell-sub">by {sb.deletedBy}</span> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -567,6 +600,15 @@ export function SandboxesPage() {
       </Modal>
     </>
   )
+}
+
+function formatDuration(seconds: number) {
+  if (!seconds || seconds < 0) return '—'
+  if (seconds < 60) return `${Math.round(seconds)}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ${Math.round(seconds % 60)}s`
+  const hours = Math.floor(minutes / 60)
+  return `${hours}h ${minutes % 60}m`
 }
 
 function hourlyText(n: number) {
