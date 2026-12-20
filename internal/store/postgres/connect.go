@@ -83,6 +83,7 @@ func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 			cfg.MaxConns = 3
 		}
 	}
+	if direct {
 		tlsCfg := directTLSConfig(host)
 		cfg.ConnConfig.TLSConfig = nil
 		cfg.ConnConfig.DialFunc = directTLSDialer(tlsCfg)
