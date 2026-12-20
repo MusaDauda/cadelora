@@ -24,6 +24,7 @@ var Builtins = []Builtin{
 	{Name: "email.send", Kind: "builtin", Description: "Sends a plain-text email through Resend. Holds the run for review if the provider outcome is uncertain.", PayloadHint: `{"to":"ops@example.com","subject":"Run finished","text":"The nightly import completed."}`},
 	{Name: "ai.generate", Kind: "builtin", Description: "Generates text with Fireworks using FIREWORKS_API_KEY from the environment. Returns the text, model, token usage and finish reason in the run logs.", PayloadHint: `{"prompt":"Summarize this support ticket in one sentence.","system":"You are a concise assistant.","max_tokens":256,"temperature":0.2}`},
 	{Name: "notify", Kind: "builtin", Description: "Posts a message to a Slack or Discord incoming webhook. Holds the run for review if delivery is uncertain.", PayloadHint: `{"channel":"slack","webhook_url":"https://hooks.slack.com/services/…","text":"Run finished"}`},
+	{Name: "ai.embed", Kind: "builtin", Description: "Creates embeddings with Fireworks using FIREWORKS_API_KEY from the environment. Accepts one string or an array of up to 32 strings.", PayloadHint: `{"input":["first document","second document"],"model":"optional-model"}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -200,4 +201,51 @@ func ValidateNotifyPayload(p NotifyPayload) (NotifyPayload, error) {
 		return p, errors.New("webhook_url must be an absolute https URL")
 	}
 	return p, nil
+}
+
+type EmbedPayload struct {
+	Input json.RawMessage `json:"input"`
+	Model string          `json:"model,omitempty"`
+}
+
+type ValidatedEmbed struct {
+	Inputs []string
+	Model  string
+}
+
+func ValidateEmbedPayload(p EmbedPayload) (ValidatedEmbed, error) {
+	var out ValidatedEmbed
+	out.Model = strings.TrimSpace(p.Model)
+	if len(out.Model) > 128 {
+		return out, errors.New("model must be 128 characters or fewer")
+	}
+	raw := strings.TrimSpace(string(p.Input))
+	if raw == "" || raw == "null" {
+		return out, errors.New("input is required")
+	}
+	var single string
+	if err := json.Unmarshal(p.Input, &single); err == nil {
+		out.Inputs = []string{single}
+	} else {
+		var list []string
+		if err := json.Unmarshal(p.Input, &list); err != nil {
+			return out, errors.New("input must be a string or an array of strings")
+		}
+		out.Inputs = list
+	}
+	if len(out.Inputs) == 0 {
+		return out, errors.New("input must contain at least one string")
+	}
+	if len(out.Inputs) > 32 {
+		return out, errors.New("input must contain at most 32 strings")
+	}
+	for i, input := range out.Inputs {
+		if strings.TrimSpace(input) == "" {
+			return out, fmt.Errorf("input[%d] must not be empty", i)
+		}
+		if len(input) > 8000 {
+			return out, fmt.Errorf("input[%d] must be 8000 characters or fewer", i)
+		}
+	}
+	return out, nil
 }

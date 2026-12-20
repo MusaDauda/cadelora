@@ -359,3 +359,62 @@ func notifyHandler(ctx context.Context, job Job) error {
 	}
 	return nil
 }
+
+func aiEmbedHandler(cfg config.Config) HandlerFunc {
+	return func(ctx context.Context, job Job) error {
+		if cfg.FireworksAPIKey == "" {
+			return &TaskError{Class: "ai_not_configured", Err: errors.New("AI embeddings are not configured")}
+		}
+		var payload taskdef.EmbedPayload
+		if len(job.Payload) == 0 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("input is required")}
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		validated, err := taskdef.ValidateEmbedPayload(payload)
+		if err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		model := validated.Model
+		if model == "" {
+			model = cfg.FireworksEmbedModel
+		}
+		if model == "" {
+			model = fireworks.DefaultEmbedModel
+		}
+		var input any = validated.Inputs
+		if len(validated.Inputs) == 1 {
+			input = validated.Inputs[0]
+		}
+		client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
+		resp, err := client.Embed(ctx, model, input)
+		if err != nil {
+			return &TaskError{Class: "ai_failed", Err: err}
+		}
+		if len(resp.Data) != len(validated.Inputs) {
+			return &TaskError{Class: "ai_failed", Err: errors.New("embedding provider returned an unexpected number of vectors")}
+		}
+		embeddings := make([][]float64, len(validated.Inputs))
+		for _, item := range resp.Data {
+			if item.Index < 0 || item.Index >= len(embeddings) || len(item.Embedding) == 0 {
+				return &TaskError{Class: "ai_failed", Err: errors.New("embedding provider returned an invalid vector")}
+			}
+			embeddings[item.Index] = item.Embedding
+		}
+		for _, embedding := range embeddings {
+			if len(embedding) == 0 {
+				return &TaskError{Class: "ai_failed", Err: errors.New("embedding provider returned an invalid vector")}
+			}
+		}
+		result, _ := json.Marshal(map[string]any{
+			"embeddings": embeddings,
+			"model":      resp.Model,
+			"usage":      resp.Usage,
+		})
+		if job.Log != nil {
+			_ = job.Log("info", "result: "+string(result))
+		}
+		return nil
+	}
+}

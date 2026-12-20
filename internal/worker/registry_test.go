@@ -394,3 +394,84 @@ func TestNotifyBuiltinSlackAndDiscord(t *testing.T) {
 		}
 	}
 }
+
+func TestAIEmbedBuiltin(t *testing.T) {
+	var gotAuth, gotPath string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		if _, isString := gotBody["input"].(string); isString {
+			_, _ = w.Write([]byte(`{"model":"embed-model","data":[{"index":0,"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":9,"total_tokens":9}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"embed-model","data":[{"index":0,"embedding":[0.1,0.2]},{"index":1,"embedding":[0.3,0.4]}],"usage":{"prompt_tokens":9,"total_tokens":9}}`))
+	}))
+	defer srv.Close()
+	cfg := config.Config{FireworksAPIKey: "fw_test", FireworksBaseURL: srv.URL, FireworksModel: "auto", FireworksEmbedModel: "default-embed"}
+	var logs []string
+	err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{
+		Task: "ai.embed", JobID: "job-embed", AttemptID: "att-embed",
+		Payload: json.RawMessage(`{"input":["first","second"]}`),
+		Log:     func(level, line string) error { logs = append(logs, line); return nil },
+	})
+	if err != nil {
+		t.Fatalf("ai.embed: %v", err)
+	}
+	if gotAuth != "Bearer fw_test" || gotPath != "/embeddings" {
+		t.Fatalf("auth=%q path=%q", gotAuth, gotPath)
+	}
+	if gotBody["model"] != "default-embed" {
+		t.Fatalf("body = %#v", gotBody)
+	}
+	inputs, _ := gotBody["input"].([]any)
+	if len(inputs) != 2 || inputs[0] != "first" || inputs[1] != "second" {
+		t.Fatalf("inputs = %#v", gotBody["input"])
+	}
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "result: ") {
+		t.Fatalf("logs = %#v", logs)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(logs[0], "result: ")), &result); err != nil {
+		t.Fatalf("result json: %v", err)
+	}
+	embeddings, _ := result["embeddings"].([]any)
+	if len(embeddings) != 2 || result["model"] != "embed-model" {
+		t.Fatalf("result = %#v", result)
+	}
+	usage, _ := result["usage"].(map[string]any)
+	if usage["total_tokens"].(float64) != 9 || usage["prompt_tokens"].(float64) != 9 {
+		t.Fatalf("usage = %#v", usage)
+	}
+
+	// Single string input sends a string and supports model override.
+	single := json.RawMessage(`{"input":"hello","model":"custom-embed"}`)
+	if err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{Task: "ai.embed", Payload: single}); err != nil {
+		t.Fatalf("single embed: %v", err)
+	}
+	if gotBody["model"] != "custom-embed" || gotBody["input"] != "hello" {
+		t.Fatalf("single body = %#v", gotBody)
+	}
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer failSrv.Close()
+	failCfg := config.Config{FireworksAPIKey: "fw_test", FireworksBaseURL: failSrv.URL}
+	if err := NewRegistryWithConfig(failCfg).Dispatch(context.Background(), Job{Task: "ai.embed", Payload: json.RawMessage(`{"input":"hi"}`)}); ErrorClass(err) != "ai_failed" {
+		t.Fatalf("provider error class = %q", ErrorClass(err))
+	}
+	if err := NewRegistryWithConfig(config.Config{}).Dispatch(context.Background(), Job{Task: "ai.embed", Payload: json.RawMessage(`{"input":"hi"}`)}); ErrorClass(err) != "ai_not_configured" {
+		t.Fatalf("unconfigured class = %q", ErrorClass(err))
+	}
+	many := make([]string, 33)
+	for i := range many {
+		many[i] = "x"
+	}
+	manyJSON, _ := json.Marshal(map[string]any{"input": many})
+	for _, bad := range []string{`{}`, `{"input":[]}`, `{"input":[""]}`, `{"input":123}`, string(manyJSON)} {
+		if err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{Task: "ai.embed", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" {
+			t.Fatalf("bad embed %s class = %q", bad, ErrorClass(err))
+		}
+	}
+}

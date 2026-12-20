@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const DefaultEmbedModel = "nomic-ai/nomic-embed-text-v1.5"
+
 type Client struct {
 	BaseURL string
 	APIKey  string
@@ -186,4 +188,54 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*C
 		return &out, nil
 	}
 	return nil, lastErr
+}
+
+type EmbedResponse struct {
+	Model string `json:"model"`
+	Data  []struct {
+		Index     int       `json:"index"`
+		Embedding []float64 `json:"embedding"`
+	} `json:"data"`
+	Usage Usage `json:"usage"`
+}
+
+// Embed calls the Fireworks embeddings endpoint. Input is a string or []string.
+func (c *Client) Embed(ctx context.Context, model string, input any) (*EmbedResponse, error) {
+	if c.APIKey == "" {
+		return nil, fmt.Errorf("FIREWORKS_API_KEY is not configured")
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		model = DefaultEmbedModel
+	}
+	body, err := json.Marshal(map[string]any{"model": model, "input": input})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/embeddings", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if readErr != nil {
+		return nil, readErr
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("fireworks: HTTP %d", resp.StatusCode)
+	}
+	var out EmbedResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("fireworks: decode response: %w", err)
+	}
+	if out.Model == "" {
+		out.Model = model
+	}
+	return &out, nil
 }

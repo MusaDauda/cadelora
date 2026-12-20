@@ -70,6 +70,7 @@ func NewRegistryWithConfig(cfg config.Config) *Registry {
 	r.Register("email.send", emailHandler(cfg))
 	r.Register("ai.generate", aiGenerateHandler(cfg))
 	r.Register("notify", HandlerFunc(notifyHandler))
+	r.Register("ai.embed", aiEmbedHandler(cfg))
 	return r
 }
 
