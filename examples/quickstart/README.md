@@ -19,3 +19,15 @@ npm start
 The demo lists your queues and tasks, admits an `http.request` run to `https://example.com`, waits for a worker to finish it, and prints the result. Set `CADELORA_QUEUE_ID` to pick a queue, or override `CADELORA_TASK` / `CADELORA_PAYLOAD` to run another task.
 
 For a local API use `CADELORA_URL=http://localhost:8090` and make sure `cadelora-worker` is running.
+
+
+## Queue AI work
+
+With the same API key and a worker running with `FIREWORKS_API_KEY` configured:
+
+```bash
+export CADELORA_PROMPT="Write a one-sentence release note for a durable job queue."
+npm run ai
+```
+
+`ai-generate.js` admits an `ai.generate` run, waits for it to finish and prints the result log line (`text`, `model`, `usage`, `finishReason`).

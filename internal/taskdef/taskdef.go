@@ -22,6 +22,7 @@ var Builtins = []Builtin{
 	{Name: "webhook.deliver", Kind: "builtin", Description: "POSTs the payload body to an HTTPS URL. Holds the run for review if delivery is uncertain.", PayloadHint: `{"url":"https://example.com/hook","body":{"event":"ping"}}`},
 	{Name: "http.request", Kind: "builtin", Description: "Calls any HTTPS API with the method, headers and JSON body you pass in the payload.", PayloadHint: `{"url":"https://api.example.com/status","method":"GET","headers":{"Authorization":"Bearer …"}}`},
 	{Name: "email.send", Kind: "builtin", Description: "Sends a plain-text email through Resend. Holds the run for review if the provider outcome is uncertain.", PayloadHint: `{"to":"ops@example.com","subject":"Run finished","text":"The nightly import completed."}`},
+	{Name: "ai.generate", Kind: "builtin", Description: "Generates text with Fireworks using FIREWORKS_API_KEY from the environment. Returns the text, model, token usage and finish reason in the run logs.", PayloadHint: `{"prompt":"Summarize this support ticket in one sentence.","system":"You are a concise assistant.","max_tokens":256,"temperature":0.2}`},
 }
 
 func IsBuiltin(name string) bool {
@@ -129,5 +130,44 @@ func ValidateHTTPRequest(p HTTPRequestPayload) (HTTPRequestPayload, error) {
 	p.Method = cfg.Method
 	p.Headers = cfg.Headers
 	p.TimeoutSeconds = cfg.TimeoutSeconds
+	return p, nil
+}
+
+type GeneratePayload struct {
+	Prompt      string   `json:"prompt"`
+	System      string   `json:"system,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	MaxTokens   int      `json:"max_tokens,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
+}
+
+func ValidateGeneratePayload(p GeneratePayload) (GeneratePayload, error) {
+	p.Prompt = strings.TrimSpace(p.Prompt)
+	p.System = strings.TrimSpace(p.System)
+	p.Model = strings.TrimSpace(p.Model)
+	if p.Prompt == "" {
+		return p, errors.New("prompt is required")
+	}
+	if len(p.Prompt) > 20000 {
+		return p, errors.New("prompt must be 20000 characters or fewer")
+	}
+	if len(p.System) > 4000 {
+		return p, errors.New("system must be 4000 characters or fewer")
+	}
+	if len(p.Model) > 128 {
+		return p, errors.New("model must be 128 characters or fewer")
+	}
+	if p.MaxTokens == 0 {
+		p.MaxTokens = 512
+	}
+	if p.MaxTokens < 1 || p.MaxTokens > 4096 {
+		return p, errors.New("max_tokens must be between 1 and 4096")
+	}
+	if p.Temperature == nil {
+		v := 0.7
+		p.Temperature = &v
+	} else if *p.Temperature < 0 || *p.Temperature > 2 {
+		return p, errors.New("temperature must be between 0 and 2")
+	}
 	return p, nil
 }

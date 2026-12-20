@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/MusaDauda/cadelora/internal/config"
+	"github.com/MusaDauda/cadelora/internal/fireworks"
 	"github.com/MusaDauda/cadelora/internal/netguard"
 	"github.com/MusaDauda/cadelora/internal/taskdef"
 )
@@ -265,6 +266,52 @@ func emailHandler(cfg config.Config) HandlerFunc {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return &TaskError{Class: "email_failed", Err: fmt.Errorf("email provider returned %d", resp.StatusCode)}
+		}
+		return nil
+	}
+}
+
+func aiGenerateHandler(cfg config.Config) HandlerFunc {
+	return func(ctx context.Context, job Job) error {
+		if cfg.FireworksAPIKey == "" {
+			return &TaskError{Class: "ai_not_configured", Err: errors.New("AI generation is not configured")}
+		}
+		var payload taskdef.GeneratePayload
+		if len(job.Payload) == 0 {
+			return &TaskError{Class: "invalid_payload", Err: errors.New("prompt is required")}
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		payload, err := taskdef.ValidateGeneratePayload(payload)
+		if err != nil {
+			return &TaskError{Class: "invalid_payload", Err: err}
+		}
+		messages := make([]fireworks.Message, 0, 2)
+		if payload.System != "" {
+			messages = append(messages, fireworks.Message{Role: "system", Content: payload.System})
+		}
+		messages = append(messages, fireworks.Message{Role: "user", Content: payload.Prompt})
+		client := fireworks.New(cfg.FireworksBaseURL, cfg.FireworksAPIKey, cfg.FireworksModel)
+		resp, err := client.Generate(ctx, fireworks.GenerateRequest{
+			Model: payload.Model, Messages: messages, MaxTokens: payload.MaxTokens, Temperature: *payload.Temperature,
+		})
+		if err != nil {
+			return &TaskError{Class: "ai_failed", Err: err}
+		}
+		choice := resp.Choices[0]
+		result := map[string]any{
+			"text":         choice.Message.Content,
+			"model":        resp.Model,
+			"usage":        resp.Usage,
+			"finishReason": choice.FinishReason,
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			return &TaskError{Class: "ai_failed", Err: err}
+		}
+		if job.Log != nil {
+			_ = job.Log("info", "result: "+string(encoded))
 		}
 		return nil
 	}

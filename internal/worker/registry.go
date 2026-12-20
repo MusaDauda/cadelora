@@ -10,14 +10,15 @@ import (
 )
 
 type Job struct {
-	AttemptID    string          `json:"attemptId"`
-	JobID        string          `json:"jobId"`
-	AttemptNo    int             `json:"attemptNo"`
-	FencingToken int64           `json:"fencingToken"`
-	Task         string          `json:"task"`
-	TaskKind     string          `json:"taskKind,omitempty"`
-	TaskConfig   json.RawMessage `json:"taskConfig,omitempty"`
-	Payload      json.RawMessage `json:"payload"`
+	AttemptID    string                         `json:"attemptId"`
+	JobID        string                         `json:"jobId"`
+	AttemptNo    int                            `json:"attemptNo"`
+	FencingToken int64                          `json:"fencingToken"`
+	Task         string                         `json:"task"`
+	TaskKind     string                         `json:"taskKind,omitempty"`
+	TaskConfig   json.RawMessage                `json:"taskConfig,omitempty"`
+	Payload      json.RawMessage                `json:"payload"`
+	Log          func(level, line string) error `json:"-"`
 }
 
 type Handler interface {
@@ -67,6 +68,7 @@ func NewRegistryWithConfig(cfg config.Config) *Registry {
 	r.Register("webhook.deliver", HandlerFunc(webhookHandler))
 	r.Register("http.request", HandlerFunc(httpRequestHandler))
 	r.Register("email.send", emailHandler(cfg))
+	r.Register("ai.generate", aiGenerateHandler(cfg))
 	return r
 }
 

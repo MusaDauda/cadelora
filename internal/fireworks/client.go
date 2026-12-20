@@ -66,12 +66,73 @@ type ChatRequest struct {
 	Temperature float64   `json:"temperature"`
 }
 
+type Usage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
 type ChatResponse struct {
 	Model   string `json:"model"`
 	Choices []struct {
 		Message      Message `json:"message"`
 		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
+	Usage Usage `json:"usage"`
+}
+
+type GenerateRequest struct {
+	Model       string    `json:"model"`
+	Messages    []Message `json:"messages"`
+	MaxTokens   int       `json:"max_tokens,omitempty"`
+	Temperature float64   `json:"temperature"`
+}
+
+// Generate calls the Fireworks chat completions endpoint with explicit generation options.
+func (c *Client) Generate(ctx context.Context, req GenerateRequest) (*ChatResponse, error) {
+	if c.APIKey == "" {
+		return nil, fmt.Errorf("FIREWORKS_API_KEY is not configured")
+	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		model = c.Model
+	}
+	if model == "" {
+		model = "auto"
+	}
+	body, err := json.Marshal(GenerateRequest{Model: model, Messages: req.Messages, MaxTokens: req.MaxTokens, Temperature: req.Temperature})
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if readErr != nil {
+		return nil, readErr
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("fireworks: HTTP %d", resp.StatusCode)
+	}
+	var out ChatResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("fireworks: decode response: %w", err)
+	}
+	if len(out.Choices) == 0 {
+		return nil, fmt.Errorf("fireworks: empty choices")
+	}
+	if out.Model == "" {
+		out.Model = model
+	}
+	return &out, nil
 }
 
 func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*ChatResponse, error) {

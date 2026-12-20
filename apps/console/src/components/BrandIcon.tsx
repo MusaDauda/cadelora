@@ -1,6 +1,6 @@
 export type BrandName =
   | 'python' | 'node' | 'debian' | 'ubuntu' | 'linux'
-  | 'openai' | 'claude' | 'stripe' | 'email' | 'webhook' | 'http' | 'echo' | 'sleep'
+  | 'openai' | 'claude' | 'ai' | 'stripe' | 'email' | 'webhook' | 'http' | 'echo' | 'sleep'
 
 export function BrandIcon({ name, size = 16, className }: { name: BrandName; size?: number; className?: string }) {
   const common = {
@@ -62,6 +62,13 @@ export function BrandIcon({ name, size = 16, className }: { name: BrandName; siz
             <path d="M12 7.2l4.1 2.4v4.8L12 16.8l-4.1-2.4V9.6z" />
             <path d="M12 3.2v4M16.1 9.6l3.5-2M16.1 14.4l3.5 2M12 20.8v-4M7.9 14.4l-3.5 2M7.9 9.6l-3.5-2" />
           </g>
+        </svg>
+      )
+    case 'ai':
+      return (
+        <svg {...common}>
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" fillOpacity=".8" />
         </svg>
       )
     case 'claude':
@@ -149,6 +156,8 @@ export function brandForTask(task: string, kind?: string): BrandName | null {
     case 'webhook.deliver': return 'webhook'
     case 'http.request': return 'http'
     case 'email.send': return 'email'
+    case 'ai.generate': return 'ai'
+    case 'ai.embed': return 'ai'
     default: return null
   }
 }

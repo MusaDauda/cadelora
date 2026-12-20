@@ -100,7 +100,7 @@ func TestTasksQueuesAndSchedules(t *testing.T) {
 
 	// Built-in + custom tasks.
 	rec, out := call(devSrv, http.MethodGet, "/api/v1/tasks", "", "")
-	if rec.Code != 200 || len(out["tasks"].([]any)) != 5 {
+	if rec.Code != 200 || len(out["tasks"].([]any)) != 6 {
 		t.Fatalf("list tasks = %d %v", rec.Code, out)
 	}
 	for _, bad := range []string{
@@ -124,7 +124,7 @@ func TestTasksQueuesAndSchedules(t *testing.T) {
 		t.Fatalf("duplicate task = %d", rec.Code)
 	}
 	rec, out = call(devSrv, http.MethodGet, "/api/v1/tasks", "", "")
-	if len(out["tasks"].([]any)) != 6 {
+	if len(out["tasks"].([]any)) != 7 {
 		t.Fatalf("tasks after create = %v", out)
 	}
 

@@ -264,3 +264,71 @@ func TestEmailSendBuiltin(t *testing.T) {
 		t.Fatalf("ambiguous class = %v", ErrorClass(err))
 	}
 }
+
+func TestAIGenerateBuiltin(t *testing.T) {
+	var gotAuth, gotPath string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"accounts/fireworks/models/fast","choices":[{"message":{"role":"assistant","content":"A concise summary."},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}`))
+	}))
+	defer srv.Close()
+	cfg := config.Config{FireworksAPIKey: "fw_test", FireworksBaseURL: srv.URL, FireworksModel: "auto"}
+	var logs []string
+	payload := json.RawMessage(`{"prompt":"Summarize this ticket.","system":"Be brief.","max_tokens":128,"temperature":0.2}`)
+	err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{
+		Task: "ai.generate", JobID: "job-ai", AttemptID: "att-ai", Payload: payload,
+		Log: func(level, line string) error { logs = append(logs, level+":"+line); return nil },
+	})
+	if err != nil {
+		t.Fatalf("ai.generate: %v", err)
+	}
+	if gotAuth != "Bearer fw_test" || gotPath != "/chat/completions" {
+		t.Fatalf("auth=%q path=%q", gotAuth, gotPath)
+	}
+	if gotBody["model"] != "auto" || gotBody["max_tokens"].(float64) != 128 || gotBody["temperature"].(float64) != 0.2 {
+		t.Fatalf("request body = %#v", gotBody)
+	}
+	messages, _ := gotBody["messages"].([]any)
+	if len(messages) != 2 || messages[0].(map[string]any)["role"] != "system" || messages[1].(map[string]any)["content"] != "Summarize this ticket." {
+		t.Fatalf("messages = %#v", messages)
+	}
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "info:result: ") {
+		t.Fatalf("logs = %#v", logs)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(logs[0], "info:result: ")), &result); err != nil {
+		t.Fatalf("result json: %v", err)
+	}
+	usage, _ := result["usage"].(map[string]any)
+	if result["text"] != "A concise summary." || result["model"] != "accounts/fireworks/models/fast" || result["finishReason"] != "stop" ||
+		usage["total_tokens"].(float64) != 16 || usage["prompt_tokens"].(float64) != 12 || usage["completion_tokens"].(float64) != 4 {
+		t.Fatalf("result = %#v", result)
+	}
+
+	// Model override is forwarded, and provider errors fail normally for retries.
+	override := json.RawMessage(`{"prompt":"Hi","model":"custom/model","temperature":0}`)
+	if err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{Task: "ai.generate", Payload: override}); err != nil {
+		t.Fatalf("override: %v", err)
+	}
+	if gotBody["model"] != "custom/model" || gotBody["temperature"].(float64) != 0 {
+		t.Fatalf("override body = %#v", gotBody)
+	}
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer failSrv.Close()
+	failCfg := config.Config{FireworksAPIKey: "fw_test", FireworksBaseURL: failSrv.URL, FireworksModel: "auto"}
+	if err := NewRegistryWithConfig(failCfg).Dispatch(context.Background(), Job{Task: "ai.generate", Payload: json.RawMessage(`{"prompt":"Hi"}`)}); ErrorClass(err) != "ai_failed" {
+		t.Fatalf("provider error class = %q", ErrorClass(err))
+	}
+	if err := NewRegistryWithConfig(config.Config{}).Dispatch(context.Background(), Job{Task: "ai.generate", Payload: json.RawMessage(`{"prompt":"Hi"}`)}); ErrorClass(err) != "ai_not_configured" {
+		t.Fatalf("unconfigured class = %q", ErrorClass(err))
+	}
+	for _, bad := range []string{`{}`, `{"prompt":"   "}`, `{"prompt":"x","max_tokens":5000}`, `{"prompt":"x","temperature":3}`} {
+		if err := NewRegistryWithConfig(cfg).Dispatch(context.Background(), Job{Task: "ai.generate", Payload: json.RawMessage(bad)}); ErrorClass(err) != "invalid_payload" {
+			t.Fatalf("bad payload %s class = %q", bad, ErrorClass(err))
+		}
+	}
+}

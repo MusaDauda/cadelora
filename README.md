@@ -17,7 +17,7 @@ It is built with Go, PostgreSQL, React 19, Clerk, Fireworks, and Stripe.
 - Artifacts store files up to 10 MiB with SHA-256 verification, org-scoped downloads, and deletion. Storage is provider-neutral: local filesystem by default or any S3-compatible store (Archil S3, Cloudflare R2, MinIO, AWS S3).
 - Notifications send signed webhook or email alerts when runs succeed, fail permanently, or need an action check, with retries, a delivery log, endpoint editing, test sends, and manual retry for failed or dead deliveries.
 - Audit log records workspace changes such as replays, queue pauses, API keys, billing actions, and notification endpoints. Only owners and admins can view it.
-- Tasks are real: built-in `echo`, `sleep`, `webhook.deliver`, `http.request` (call any HTTPS API with method, headers and JSON body), and `email.send` (plain-text email through Resend), plus custom HTTP tasks (URL, method, headers, timeout) with practical presets for API calls, health checks, Slack/Discord alerts and OpenAI. Runs, schedules and batches only admit known, enabled tasks.
+- Tasks are real: built-in `echo`, `sleep`, `webhook.deliver`, `http.request` (call any HTTPS API with method, headers and JSON body), `email.send` (plain-text email through Resend), and `ai.generate` (Fireworks text generation with the result logged as text, model, token usage and finish reason), plus custom HTTP tasks (URL, method, headers, timeout) with practical presets for API calls, health checks, Slack/Discord alerts and OpenAI. Runs, schedules and batches only admit known, enabled tasks.
 - Workspace worker tokens (`cdlr_worker_…`) let admins connect workers scoped to one workspace and optionally one queue. Workers send heartbeats, appear with live presence (active, idle, draining, stopped, offline), and operators can drain, stop or resume them. Drained or stopped workers stop claiming new runs, and revoked tokens cut access immediately.
 - Operators can create, rename, edit, and delete empty queues, and set a per-queue max attempts that new runs, batch items, and scheduled runs inherit. Schedules can be created, edited, paused, resumed, test-run immediately, deleted, and previewed for their next five run times.
 - Runs can be cancelled while waiting or running (attempts stop and budget reservations release; runs with pending actions must be resolved first) from the run page, REST, or MCP.
@@ -107,7 +107,7 @@ Copy `.env.example` to `.env` and fill in what you use. The main variables:
 ## SDK, quickstart and MCP
 
 - **Node SDK:** `sdk/node` (`@cadelora/sdk`) with `runTask`, `waitForRun`, queues, schedules, batches, usage and sandboxes. Install locally with `npm install ./sdk/node`.
-- **Quickstart demo:** `examples/quickstart` installs the SDK, admits a real `http.request` run to `https://example.com` and waits for the worker result. See `examples/quickstart/README.md`.
+- **Quickstart demo:** `examples/quickstart` installs the SDK, admits a real `http.request` run to `https://example.com` and waits for the worker result; `examples/quickstart/ai-generate.js` queues an `ai.generate` task and prints the model result. See `examples/quickstart/README.md`.
 - **MCP server:** deployed with the API at `<public-origin>/mcp` (same service as the console). OAuth discovery lives at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`; API keys also work as `Authorization: Bearer cdlr_live_...`.
 - **Test MCP:** `CADELORA_API_KEY=cdlr_live_... node scripts/mcp-smoke.mjs https://<public-origin>` checks initialize, tools/list and list_queues.
 - **Connect ChatGPT or Claude:** open Settings → Connected apps → **Copy setup instructions**, or fetch `<public-origin>/llms.txt`. Add `<public-origin>/mcp` as a custom connector and approve OAuth access.
@@ -153,4 +153,4 @@ infra/                 local compose file
 
 The worker has no database credentials. It claims work, heartbeats leases, and reports results through the API with `X-Worker-Token`.
 
-Built-in worker tasks are `echo`, `sleep`, and `webhook.deliver`. Webhooks require HTTPS, reject private, loopback, link-local, and metadata addresses, and do not follow redirects.
+Built-in worker tasks include `echo`, `sleep`, `webhook.deliver`, `http.request`, `email.send`, and `ai.generate`. Webhooks require HTTPS, reject private, loopback, link-local, and metadata addresses, and do not follow redirects. `ai.generate` reads `FIREWORKS_API_KEY` from the environment, never from the run payload, and writes the text, model, token usage and finish reason to the run log as `result: {...}`.

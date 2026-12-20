@@ -159,6 +159,9 @@ func main() {
 		runErr := registry.Dispatch(runCtx, worker.Job{
 			AttemptID: w.AttemptID, JobID: w.JobID, AttemptNo: w.AttemptNo,
 			FencingToken: w.FencingToken, Task: w.Task, TaskKind: w.TaskKind, TaskConfig: w.TaskConfig, Payload: w.Payload,
+			Log: func(level, line string) error {
+				return logAttempt(runCtx, client, cfg, w, level, line)
+			},
 		})
 		close(hbDone)
 		hbWG.Wait()
