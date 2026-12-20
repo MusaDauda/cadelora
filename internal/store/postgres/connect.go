@@ -77,6 +77,12 @@ func OpenPool(ctx context.Context, rawURL string) (*pgxpool.Pool, error) {
 		cfg.MinConns = 1
 	}
 	if direct {
+		// Archil Postgres has a small connection budget shared by API, scheduler and worker.
+		// Keep each process pool small so adding a service cannot exhaust max_connections.
+		if cfg.MaxConns > 3 || cfg.MaxConns == 0 {
+			cfg.MaxConns = 3
+		}
+	}
 		tlsCfg := directTLSConfig(host)
 		cfg.ConnConfig.TLSConfig = nil
 		cfg.ConnConfig.DialFunc = directTLSDialer(tlsCfg)
