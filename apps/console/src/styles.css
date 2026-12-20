@@ -1058,3 +1058,25 @@ tr.clickable { cursor: pointer; }
 .assistant-history-item.active { background: var(--bg-raised); color: var(--ink); font-weight: 600; }
 .assistant-history-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-history-item small { flex: 0 0 auto; color: var(--ink-muted); font-size: 11px; }
+
+/* Assistant full-width workspace and collapsible right conversation panel */
+.assistant-page { max-width: none; width: 100%; }
+.assistant-workspace { flex: 1; min-height: 0; display: flex; gap: 16px; position: relative; }
+.assistant-workspace > .assistant-shell { flex: 1; min-width: 0; }
+.assistant-bubble { max-width: min(86%, 960px); }
+.assistant-history-panel { width: 280px; flex: 0 0 280px; display: none; flex-direction: column; min-height: 0; padding: 10px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow-card); }
+.assistant-history-panel.open { display: flex; }
+.assistant-history-panel .assistant-history-list { flex: 1; max-height: none; overflow-y: auto; }
+.assistant-history-panel .assistant-history-head { padding: 2px 2px 8px; }
+.assistant-history-scrim { display: none; }
+.assistant-history-rail { display: none; }
+@media (max-width: 959px) {
+  .assistant-history-panel { display: flex; position: fixed; top: 0; right: 0; bottom: 0; width: min(320px, 90vw); flex-basis: auto; z-index: 60; border-radius: 0; transform: translateX(100%); transition: transform 180ms ease; padding-top: max(16px, env(safe-area-inset-top)); }
+  .assistant-history-panel.open { transform: none; }
+  .assistant-history-scrim { display: block; position: fixed; inset: 0; z-index: 55; border: 0; padding: 0; background: rgba(0, 0, 0, .5); cursor: pointer; }
+}
+@media (min-width: 960px) {
+  .assistant-history-rail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 44px; flex: 0 0 44px; align-self: stretch; border: 1px solid var(--hairline); border-radius: 12px; background: var(--bg-card); color: var(--ink-muted); cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .assistant-history-rail:hover { color: var(--ink); border-color: var(--border-strong); }
+  .assistant-history-rail span { writing-mode: vertical-rl; transform: rotate(180deg); }
+}

@@ -123,7 +123,7 @@ export function AssistantPage() {
   const [speaking, setSpeaking] = useState(false)
   const [conversations, setConversations] = useState<AssistantConversationSummary[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 960))
   const conversationIdRef = useRef<string | null>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -179,7 +179,7 @@ export function AssistantPage() {
       setQueue([])
       setPending(null)
       setError('')
-      setHistoryOpen(false)
+      if (typeof window !== 'undefined' && window.innerWidth < 960) setHistoryOpen(false)
       requestAnimationFrame(() => { if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that conversation.')
@@ -481,27 +481,9 @@ export function AssistantPage() {
           {hasChat && <button type="button" className="btn sm" disabled={asking} onClick={newChat}>New chat</button>}
         </div>
       </PageHeader>
-      {historyOpen && (
-        <div className="assistant-history card" aria-label="Previous conversations">
-          <div className="assistant-history-head">
-            <b>Previous conversations</b>
-            <button type="button" className="icon-btn" aria-label="Close history" onClick={() => setHistoryOpen(false)}><Icon name="close" size={14} /></button>
-          </div>
-          {conversations.length === 0 ? (
-            <p className="muted small">No saved conversations yet. Start chatting and it will be saved here.</p>
-          ) : (
-            <div className="assistant-history-list">
-              {conversations.map((c) => (
-                <button type="button" key={c.id} className={`assistant-history-item ${conversationId === c.id ? 'active' : ''}`} onClick={() => void openConversation(c.id)}>
-                  <span>{c.title}</span>
-                  <small>{relativeTime(c.updatedAt)}</small>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
+      <div className="assistant-workspace">
+        {historyOpen && <button type="button" className="assistant-history-scrim" aria-label="Close conversation history" onClick={() => setHistoryOpen(false)} />}
       <div className={`assistant-shell ${hasChat ? 'active' : 'welcome'}`}>
         {!hasChat ? (
           <div className="assistant-empty">
@@ -587,6 +569,31 @@ export function AssistantPage() {
             </div>
           </>
         )}
+      </div>
+
+      <aside className={`assistant-history-panel ${historyOpen ? 'open' : ''}`} aria-label="Conversation history">
+        <div className="assistant-history-head">
+          <b>Conversations</b>
+          <button type="button" className="icon-btn" aria-label="Collapse conversation history" onClick={() => setHistoryOpen(false)}><Icon name="chevronRight" size={15} /></button>
+        </div>
+        {conversations.length === 0 ? (
+          <p className="muted small">No saved conversations yet. Start chatting and it will be saved here.</p>
+        ) : (
+          <div className="assistant-history-list">
+            {conversations.map((c) => (
+              <button type="button" key={c.id} className={`assistant-history-item ${conversationId === c.id ? 'active' : ''}`} onClick={() => void openConversation(c.id)}>
+                <span>{c.title}</span>
+                <small>{relativeTime(c.updatedAt)}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </aside>
+      {!historyOpen && (
+        <button type="button" className="assistant-history-rail" aria-label="Open conversation history" onClick={() => setHistoryOpen(true)}>
+          <Icon name="clock" size={15} /><span>History</span>
+        </button>
+      )}
       </div>
     </div>
   )
