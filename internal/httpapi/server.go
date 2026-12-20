@@ -1300,7 +1300,12 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"summary": summary, "events": events})
+	daily, err := s.store.DailyWorkerUsage(r.Context(), p.OrgID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"summary": summary, "events": events, "dailyWorkerUsage": daily})
 }
 
 func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {

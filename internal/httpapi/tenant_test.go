@@ -670,6 +670,12 @@ func TestNewRunRoutesAreTenantScoped(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"plan":"team"`) {
 		t.Fatalf("usage after webhook = %d %s", rec.Code, rec.Body.String())
 	}
+	var usage struct {
+		Days []postgres.WorkerUsageDay `json:"dailyWorkerUsage"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &usage); err != nil || len(usage.Days) != 14 {
+		t.Fatalf("usage chart = %+v, err=%v", usage, err)
+	}
 	// A second checkout is rejected while a subscription is active.
 	rec = httptest.NewRecorder()
 	adminSrv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout", strings.NewReader(`{"plan":"pro"}`)))

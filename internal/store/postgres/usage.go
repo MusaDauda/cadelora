@@ -76,6 +76,33 @@ func (s *Store) GetUsageSummary(ctx context.Context, orgID string) (*UsageSummar
 	return &u, nil
 }
 
+type WorkerUsageDay struct {
+	Date    string `json:"date"`
+	Seconds int64  `json:"seconds"`
+}
+
+// DailyWorkerUsage covers the last 14 UTC dates, including today and idle days.
+func (s *Store) DailyWorkerUsage(ctx context.Context, orgID string) ([]WorkerUsageDay, error) {
+	rows, err := s.Pool.Query(ctx, `
+  WITH window_end AS (SELECT (now() AT TIME ZONE 'UTC')::date AS today),
+  totals AS (
+   SELECT (created_at AT TIME ZONE 'UTC')::date AS day, sum(billable_seconds) AS seconds
+   FROM cadelora.usage_events, window_end
+   WHERE org_id = $1::uuid AND metric_code = 'worker_seconds'
+     AND created_at >= ((today - 13)::timestamp AT TIME ZONE 'UTC')
+     AND created_at <= now()
+   GROUP BY 1
+  )
+  SELECT to_char(today - n, 'YYYY-MM-DD'), COALESCE(seconds, 0)::bigint
+  FROM window_end CROSS JOIN generate_series(13, 0, -1) AS n
+  LEFT JOIN totals ON day = today - n
+  ORDER BY n DESC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[WorkerUsageDay])
+}
+
 func (s *Store) ListUsageEvents(ctx context.Context, orgID string, limit int) ([]UsageEvent, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50

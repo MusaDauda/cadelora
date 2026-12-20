@@ -65,3 +65,42 @@ func TestListMembers(t *testing.T) {
 		t.Fatalf("members = %+v", members)
 	}
 }
+
+func TestDailyWorkerUsage(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	org, _ := seedOrgAndQueue(t, s)
+	other, _ := seedOrgAndQueue(t, s)
+	var today time.Time
+	if err := s.Pool.QueryRow(ctx, "SELECT (now() AT TIME ZONE 'UTC')::date").Scan(&today); err != nil {
+		t.Fatal(err)
+	}
+	start := today.AddDate(0, 0, -13)
+	_, err := s.Pool.Exec(ctx, `
+  INSERT INTO cadelora.usage_events (org_id, billed_reason, metric_code, billable_seconds, created_at)
+  SELECT $1::uuid, 'completed', 'worker_seconds', 2, now() FROM generate_series(1,51)
+  UNION ALL VALUES
+    ($1::uuid, 'completed', 'worker_seconds', 7, $3::timestamptz),
+    ($1::uuid, 'completed', 'worker_seconds', 9, $3::timestamptz - interval '1 second'),
+    ($1::uuid, 'sandbox', 'sandbox_seconds', 11, now()),
+    ($2::uuid, 'completed', 'worker_seconds', 13, now())`, org, other, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days, err := s.DailyWorkerUsage(ctx, org)
+	if err != nil || len(days) != 14 {
+		t.Fatalf("days=%+v err=%v", days, err)
+	}
+	for i, day := range days {
+		want := WorkerUsageDay{Date: start.AddDate(0, 0, i).Format(time.DateOnly)}
+		if i == 0 {
+			want.Seconds = 7
+		}
+		if i == 13 {
+			want.Seconds = 102
+		}
+		if day != want {
+			t.Errorf("day %d = %+v, want %+v", i, day, want)
+		}
+	}
+}

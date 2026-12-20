@@ -642,7 +642,7 @@ paths:
       summary: Get workspace usage summary
       responses:
         "200":
-          description: Usage summary and recent events
+          description: Usage summary, up to 50 recent events this month and dailyWorkerUsage (14 UTC dates through today, oldest first, with date YYYY-MM-DD and seconds for workers only).
   /api/v1/audit:
     get:
       summary: Read audit log (admin)
