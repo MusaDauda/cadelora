@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import './landing.css'
+import { AssistantWalkthrough, ConsoleWalkthrough, usePrefersReducedMotion } from './LandingVisuals'
 
 const GITHUB = 'https://github.com/MusaDauda/cadelora'
 
@@ -118,6 +119,14 @@ export function LandingPage() {
   const menuCloseRef = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [status, setStatus] = useState<'loading' | 'operational' | 'unavailable'>('loading')
+  const reducedMotion = usePrefersReducedMotion()
+  const [ledgerCycle, setLedgerCycle] = useState(0)
+
+  useEffect(() => {
+    if (reducedMotion) return
+    const id = window.setInterval(() => setLedgerCycle(value => value + 1), 9000)
+    return () => window.clearInterval(id)
+  }, [reducedMotion])
 
   useEffect(() => {
     const root = rootRef.current
@@ -279,18 +288,18 @@ export function LandingPage() {
               </div>
               <div className="lp-ledger-sub lp-mono">webhook.deliver · queue default · 2 attempts</div>
               {ledgerRows.map(([time, event, detail], index) => (
-                <div key={event} className="lp-ledger-row" style={{ animationDelay: `${index * 90}ms` }}>
+                <div key={`${ledgerCycle}-${event}`} className="lp-ledger-row" style={{ animationDelay: `${index * 90}ms` }}>
                   <span className="lp-mono lp-t">{time}</span>
                   <span className="lp-mono lp-ev">{event}</span>
                   <span className="lp-detail">{detail}</span>
                 </div>
               ))}
-              <div className="lp-ledger-row lp-held" style={{ animationDelay: `${ledgerRows.length * 90}ms` }}>
+              <div key={`${ledgerCycle}-held`} className="lp-ledger-row lp-held" style={{ animationDelay: `${ledgerRows.length * 90}ms` }}>
                 <span className="lp-mono lp-t">09:41:05</span>
                 <span className="lp-mono lp-ev">HELD</span>
                 <span className="lp-detail">
                   webhook outcome unknown · action pending
-                  <span className="lp-ledger-actions">
+                  <span className="lp-ledger-actions" aria-hidden="true">
                     <span className="lp-mini-btn">Confirm applied</span>
                     <span className="lp-mini-btn">Mark absent</span>
                   </span>
@@ -308,13 +317,13 @@ export function LandingPage() {
         <section className="lp-exhibit" data-reveal>
           <div className="lp-wrap">
             <div className="lp-exhibit-head">
-              <span className="lp-mono">EXHIBIT A · ACTUAL CONSOLE</span>
-              <span className="lp-mono">Runs + command palette</span>
+              <span className="lp-mono">EXHIBIT A · CONSOLE IN MOTION</span>
+              <span className="lp-mono">Runs · palette · held action</span>
             </div>
             <div className="lp-exhibit-shot">
-              <img src="/landing/console-runs.webp" alt="Cadelora console showing the Runs page with the command palette open" width={1440} height={900} fetchPriority="high" />
+              <ConsoleWalkthrough />
             </div>
-            <p className="lp-caption lp-mono">Cadelora console, captured from Runs with the command palette open.</p>
+            <p className="lp-caption lp-mono">Animated walkthrough of the Cadelora console: search, inspect a run, confirm a held side effect.</p>
           </div>
         </section>
 
@@ -350,12 +359,17 @@ export function LandingPage() {
             <div className="lp-arch-grid" data-reveal>
               {architecture.map((col, index) => (
                 <Fragment key={col.label}>
-                  <div className="lp-arch-col">
+                  <div className="lp-arch-col" style={{ animationDelay: `${index * 1.1}s` }}>
                     <span className="lp-mono lp-arch-label">{col.label}</span>
                     {col.strong && <div className="lp-arch-node lp-strong">{col.strong}</div>}
                     {col.nodes.map(node => <div className="lp-arch-node" key={node}>{node}</div>)}
                   </div>
-                  {index < architecture.length - 1 && <span className="lp-arch-arrow" aria-hidden="true">→</span>}
+                  {index < architecture.length - 1 && (
+                    <span className="lp-arch-arrow" aria-hidden="true">
+                      <span className="lp-arch-line" />
+                      <span className="lp-arch-packet" style={{ animationDelay: `${index * .42}s` }} />
+                    </span>
+                  )}
                 </Fragment>
               ))}
             </div>
@@ -378,8 +392,8 @@ export function LandingPage() {
             </div>
             <div className="lp-spec-table" data-reveal>
               <div className="lp-spec-head lp-mono"><span>TASK</span><span>WHAT IT DOES</span><span>OUTPUT</span></div>
-              {tasks.map(([name, does, output]) => (
-                <div className="lp-spec-line" key={name}>
+              {tasks.map(([name, does, output], index) => (
+                <div className="lp-spec-line" key={name} style={{ animationDelay: `${index * 1.4}s` }}>
                   <code>{name}</code>
                   <span>{does}</span>
                   <span className="lp-mono">{output}</span>
@@ -405,7 +419,7 @@ export function LandingPage() {
             </div>
             <div className="lp-terminal-block" data-reveal>
               <div className="lp-terminal-head lp-mono"><span>POST /mcp</span><span>JSON-RPC</span></div>
-              <pre>{mcpExample}</pre>
+              <pre>{mcpExample}<span className="lp-term-cursor" aria-hidden="true" /></pre>
               <div className="lp-tool-line lp-mono">
                 <span>OAuth 2.1 + PKCE</span><span>rotating refresh tokens</span><span>scoped tool visibility</span>
               </div>
@@ -423,7 +437,7 @@ export function LandingPage() {
             </div>
             <div className="lp-terminal-block" data-reveal>
               <div className="lp-terminal-head lp-mono"><span>sandbox.run</span><span>live preview</span></div>
-              <pre>{sandboxExample}</pre>
+              <pre>{sandboxExample}<span className="lp-term-cursor" aria-hidden="true" /></pre>
               <div className="lp-tool-line lp-mono">
                 <span>max 3 active</span><span>1–4 vCPU</span><span>256 MiB–8 GiB</span><span>audited</span>
               </div>
@@ -448,9 +462,9 @@ export function LandingPage() {
             </div>
             <div className="lp-assistant-exhibit" data-reveal>
               <div className="lp-assistant-shot">
-                <img src="/landing/console-assistant.webp" alt="Cadelora Assistant console showing a prompt and suggested actions" width={1440} height={900} loading="lazy" />
+                <AssistantWalkthrough />
               </div>
-              <p className="lp-caption lp-mono">Actual console · Assistant reads attempts, logs, events and actions.</p>
+              <p className="lp-caption lp-mono">Animated console · Assistant reads attempts, logs, events and actions.</p>
             </div>
           </div>
         </section>
