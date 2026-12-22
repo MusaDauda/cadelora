@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { Show, SignIn } from '@clerk/react'
+import { Show, SignIn, useAuth } from '@clerk/react'
 import { Shell } from './components/Shell'
 import { RouteFallback } from './components/ui'
 
@@ -21,15 +21,22 @@ const AuditPage = lazy(() => import('./features/audit/AuditPage').then(m => ({ d
 const SharePage = lazy(() => import('./features/share/SharePage').then(m => ({ default: m.SharePage })))
 const OAuthConsentPage = lazy(() => import('./features/oauth/OAuthConsentPage').then(m => ({ default: m.OAuthConsentPage })))
 const AssistantPage = lazy(() => import('./features/assistant/AssistantPage').then(m => ({ default: m.AssistantPage })))
+const LandingPage = lazy(() => import('./features/landing/LandingPage').then(m => ({ default: m.LandingPage })))
 
 export default function App() {
   const location = useLocation()
+  const { isLoaded, isSignedIn } = useAuth()
   if (location.pathname.startsWith('/share/')) {
     return <Suspense fallback={<RouteFallback />}><Routes><Route path="/share/:token" element={<SharePage />} /></Routes></Suspense>
   }
+  if (location.pathname === '/' && (!isLoaded || !isSignedIn)) {
+    return <Suspense fallback={<RouteFallback />}><LandingPage /></Suspense>
+  }
   return (
     <>
-      <Show when="signed-out"><div className="auth-screen"><div className="auth-brand"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div></Show>
+      <Show when="signed-out">
+        <div className="auth-screen"><div className="auth-brand"><img className="brand-mark" src="/favicon.svg" alt="" /><span className="brand-word">Cadelora</span></div><SignIn fallbackRedirectUrl={location.pathname === '/oauth/authorize' ? location.pathname + location.search : undefined} /></div>
+      </Show>
       <Show when="signed-in">
         <Routes>
           <Route path="/oauth/authorize" element={<Suspense fallback={<RouteFallback />}><OAuthConsentPage /></Suspense>} />
