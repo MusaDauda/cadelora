@@ -22,6 +22,8 @@ const SharePage = lazy(() => import('./features/share/SharePage').then(m => ({ d
 const OAuthConsentPage = lazy(() => import('./features/oauth/OAuthConsentPage').then(m => ({ default: m.OAuthConsentPage })))
 const AssistantPage = lazy(() => import('./features/assistant/AssistantPage').then(m => ({ default: m.AssistantPage })))
 const LandingPage = lazy(() => import('./features/landing/LandingPage').then(m => ({ default: m.LandingPage })))
+const PricingPage = lazy(() => import('./features/landing/PricingPage').then(m => ({ default: m.PricingPage })))
+const DocsPage = lazy(() => import('./features/landing/DocsPage').then(m => ({ default: m.DocsPage })))
 
 export default function App() {
   const location = useLocation()
@@ -29,7 +31,18 @@ export default function App() {
   if (location.pathname.startsWith('/share/')) {
     return <Suspense fallback={<RouteFallback />}><Routes><Route path="/share/:token" element={<SharePage />} /></Routes></Suspense>
   }
-  if (location.pathname === '/' && (!isLoaded || !isSignedIn)) {
+  const path = location.pathname.replace(/\/+$/, '') || '/'
+  if (path === '/pricing' || path === '/docs') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/docs" element={<DocsPage />} />
+        </Routes>
+      </Suspense>
+    )
+  }
+  if (path === '/' && (!isLoaded || !isSignedIn)) {
     return <Suspense fallback={<RouteFallback />}><LandingPage /></Suspense>
   }
   return (

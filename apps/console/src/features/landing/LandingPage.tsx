@@ -1,16 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import './landing.css'
 import { AssistantWalkthrough, ConsoleWalkthrough, usePrefersReducedMotion } from './LandingVisuals'
-
-const GITHUB = 'https://github.com/MusaDauda/cadelora'
-
-const navLinks = [
-  { href: '#record', label: 'The record' },
-  { href: '#tasks', label: 'Tasks' },
-  { href: '#mcp', label: 'MCP' },
-  { href: '/llms.txt', label: 'Docs', external: true },
-]
+import { Arrow, PublicFooter, PublicHeader, useHashScroll, useScrollReveal } from './PublicChrome'
 
 const ledgerRows = [
   ['09:41:02', 'ADMITTED', 'queue default · task snapshot saved'],
@@ -66,61 +58,45 @@ const allTasks = ['echo', 'sleep', 'webhook.deliver', 'http.request', 'email.sen
 
 const mcpExample = `Authorization: Bearer cdlr_at_...
 
-{"jsonrpc":"2.0","method":"tools/list"}
+{"jsonrpc":"2.0","id":1,"method":"tools/list"}
 
 → 56 tools
   list_runs · get_run · run_task · cancel_run
-  sandbox.run · file.transform · notify
   create_schedule · create_batch · list_actions
+  list_sandboxes · run_in_sandbox · list_tasks
 
-{"jsonrpc":"2.0","method":"tools/call",
+{"jsonrpc":"2.0","id":2,"method":"tools/call",
  "params":{"name":"run_task","arguments":{
    "queue_id":"…","task":"ai.generate",
    "payload":{"prompt":"Write a release note."}}}}
 
 → {"run":{"id":"7f3a9c","status":"ready"}}`
 
-const sandboxExample = `$ cadelora run sandbox.run
+const sandboxExample = `POST /api/v1/jobs · sandbox.run
   image: node:24-bookworm
   command: node -e "serve()"
   preview: https://8000-…archil.app
   exit: 0 · 41s
 
-$ cadelora sandboxes history
+GET /api/v1/sandboxes/history
   test2f2a4e3c  node:24-bookworm  512 MiB
   duration: 41s   cost: $0.01   deleted by user_3NP…`
 
-function Mark() {
-  return (
-    <svg className="lp-logo-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M30 2H15a14 14 0 0 0 0 28h8l5-7H15a7 7 0 1 1 0-14h10z" fill="#F65626" />
-      <path d="M14 11.5v9l8-4.5z" fill="#F65626" />
-    </svg>
-  )
-}
-
-function Brand({ onClick }: { onClick?: () => void }) {
-  return (
-    <Link className="lp-brand" to="/" onClick={onClick} aria-label="Cadelora home">
-      <Mark />
-      <span>Cadelora</span>
-    </Link>
-  )
-}
-
-function Arrow() {
-  return <span className="lp-arrow" aria-hidden="true">→</span>
-}
-
 export function LandingPage() {
+  const location = useLocation()
   const rootRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const menuButtonRef = useRef<HTMLButtonElement>(null)
-  const menuCloseRef = useRef<HTMLButtonElement>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [status, setStatus] = useState<'loading' | 'operational' | 'unavailable'>('loading')
   const reducedMotion = usePrefersReducedMotion()
   const [ledgerCycle, setLedgerCycle] = useState(0)
+  useScrollReveal(rootRef)
+
+  useEffect(() => {
+    if (!location.hash) return
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [location.hash])
+  useHashScroll()
 
   useEffect(() => {
     if (reducedMotion) return
@@ -128,144 +104,9 @@ export function LandingPage() {
     return () => window.clearInterval(id)
   }, [reducedMotion])
 
-  useEffect(() => {
-    const root = rootRef.current
-    if (!root) return
-    const elements = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'))
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduce || !('IntersectionObserver' in window)) {
-      elements.forEach(el => el.classList.add('is-visible'))
-      return
-    }
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return
-        entry.target.classList.add('is-visible')
-        observer.unobserve(entry.target)
-      })
-    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' })
-    elements.forEach(el => observer.observe(el))
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    let alive = true
-    fetch('/api/v1/status', { headers: { Accept: 'application/json' } })
-      .then(res => res.ok ? res.json() : Promise.reject(new Error('status')))
-      .then(data => {
-        if (!alive) return
-        setStatus(data?.status === 'operational' ? 'operational' : 'unavailable')
-      })
-      .catch(() => { if (alive) setStatus('unavailable') })
-    return () => { alive = false }
-  }, [])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    menuCloseRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false)
-        menuButtonRef.current?.focus()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const menu = menuRef.current
-      if (!menu) return
-      const focusables = Array.from(menu.querySelectorAll<HTMLElement>('a[href], button'))
-      if (!focusables.length) return
-      const first = focusables[0]
-      const last = focusables[focusables.length - 1]
-      const active = document.activeElement
-      if (event.shiftKey) {
-        if (active === first || !menu.contains(active)) {
-          event.preventDefault()
-          last.focus()
-        }
-      } else if (active === last || !menu.contains(active)) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [menuOpen])
-
-  const closeMenu = () => {
-    setMenuOpen(false)
-    window.requestAnimationFrame(() => menuButtonRef.current?.focus())
-  }
-
-  const statusText = status === 'operational' ? 'All systems operational' : status === 'unavailable' ? 'Status unavailable' : 'Checking status'
-
   return (
     <div className="lp" ref={rootRef}>
-      <header className="lp-nav">
-        <div className="lp-wrap lp-nav-in">
-          <Brand />
-          <nav className="lp-nav-links" aria-label="Primary">
-            {navLinks.map(link => (
-              <a
-                key={link.href}
-                href={link.href}
-                target={link.external ? '_blank' : undefined}
-                rel={link.external ? 'noreferrer' : undefined}
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
-          <div className="lp-nav-right">
-            <Link className="lp-btn lp-btn-ink lp-btn-sm lp-nav-cta" to="/runs">Sign in</Link>
-            <button
-              ref={menuButtonRef}
-              className="lp-menu-btn"
-              type="button"
-              aria-label="Open menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuOpen ? 'landing-menu' : undefined}
-              onClick={() => setMenuOpen(true)}
-            >
-              <i /><i />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {menuOpen && (
-        <div ref={menuRef} className="lp-menu" id="landing-menu" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="lp-wrap lp-menu-top">
-            <Brand onClick={closeMenu} />
-            <button ref={menuCloseRef} className="lp-menu-btn lp-menu-btn-close" type="button" aria-label="Close menu" onClick={closeMenu}>
-              <i /><i />
-            </button>
-          </div>
-          <div className="lp-wrap lp-menu-body">
-            <p className="lp-kicker">Menu</p>
-            {navLinks.map(link => (
-              <a
-                key={link.href}
-                className="lp-menu-link"
-                href={link.href}
-                target={link.external ? '_blank' : undefined}
-                rel={link.external ? 'noreferrer' : undefined}
-                onClick={closeMenu}
-              >
-                {link.label}
-              </a>
-            ))}
-            <div className="lp-menu-actions">
-              <Link className="lp-btn lp-btn-accent" to="/runs" onClick={closeMenu}>Sign in <Arrow /></Link>
-            </div>
-            <p className="lp-menu-note lp-mono">REST · MCP · Node SDK · OpenAPI 3.1</p>
-          </div>
-        </div>
-      )}
+      <PublicHeader page="home" />
 
       <main>
         <section className="lp-hero">
@@ -276,7 +117,7 @@ export function LandingPage() {
               <p className="lp-lede">Cadelora records every attempt, fences stale workers and holds uncertain side effects until someone confirms what happened.</p>
               <div className="lp-actions">
                 <Link className="lp-btn lp-btn-accent" to="/runs">Start a run <Arrow /></Link>
-                <a className="lp-btn lp-btn-ghost" href="/llms.txt" target="_blank" rel="noreferrer">Read the docs</a>
+                <Link className="lp-btn lp-btn-ghost" to="/docs">Read the docs</Link>
               </div>
               <p className="lp-meta lp-mono">Open source · REST · MCP · Node SDK · OpenAPI 3.1</p>
             </div>
@@ -400,7 +241,7 @@ export function LandingPage() {
                 </div>
               ))}
               <div className="lp-spec-more">
-                <a className="lp-link" href="/llms.txt" target="_blank" rel="noreferrer">See all 10 tasks <Arrow /></a>
+                <Link className="lp-link" to="/docs#tasks">See all 10 tasks <Arrow /></Link>
               </div>
             </div>
           </div>
@@ -415,7 +256,7 @@ export function LandingPage() {
               <div className="lp-scope-pills lp-mono">
                 <span>mcp:read</span><span>mcp:write</span><span>mcp:operator</span><span>mcp:admin</span>
               </div>
-              <a className="lp-link" href="/llms.txt" target="_blank" rel="noreferrer">Read the MCP docs <Arrow /></a>
+              <Link className="lp-link" to="/docs#mcp">Read the MCP docs <Arrow /></Link>
             </div>
             <div className="lp-terminal-block" data-reveal>
               <div className="lp-terminal-head lp-mono"><span>POST /mcp</span><span>JSON-RPC</span></div>
@@ -456,7 +297,7 @@ export function LandingPage() {
               </div>
               <div className="lp-closing-actions">
                 <Link className="lp-btn lp-btn-accent" to="/runs">Queue your first job <Arrow /></Link>
-                <a className="lp-btn lp-btn-ghost" href="/llms.txt" target="_blank" rel="noreferrer">Read the docs</a>
+                <Link className="lp-btn lp-btn-ghost" to="/docs">Read the docs</Link>
               </div>
               <p className="lp-meta lp-mono">56 MCP tools · OAuth 2.1 · REST · Node SDK</p>
             </div>
@@ -470,44 +311,7 @@ export function LandingPage() {
         </section>
       </main>
 
-      <footer className="lp-footer" id="status">
-        <div className="lp-wrap lp-footer-grid">
-          <div className="lp-footer-brand">
-            <Brand />
-            <p>Durable job orchestration for background work and AI agents.</p>
-            <a className={`lp-status lp-status-${status}`} href="/api/v1/status" target="_blank" rel="noreferrer" aria-live="polite">
-              <i aria-hidden="true" />{statusText}
-            </a>
-          </div>
-          <div className="lp-footer-col">
-            <b>Product</b>
-            <Link to="/runs">Runs</Link>
-            <Link to="/tasks">Tasks</Link>
-            <Link to="/sandboxes">Sandboxes</Link>
-            <Link to="/assistant">Assistant</Link>
-          </div>
-          <div className="lp-footer-col">
-            <b>Developers</b>
-            <a href="/llms.txt" target="_blank" rel="noreferrer">Docs</a>
-            <a href="#mcp">MCP</a>
-            <a href="/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI</a>
-            <a href={`${GITHUB}/tree/main/sdk/node`} target="_blank" rel="noreferrer">Node SDK</a>
-          </div>
-          <div className="lp-footer-col">
-            <b>Company</b>
-            <a href={GITHUB} target="_blank" rel="noreferrer">GitHub</a>
-            <a href={`${GITHUB}#readme`} target="_blank" rel="noreferrer">README</a>
-            <a href="/api/v1/status" target="_blank" rel="noreferrer">Status</a>
-          </div>
-        </div>
-        <div className="lp-wrap lp-footer-bottom">
-          <span>© 2026 Cadelora</span>
-          <span>
-            <a href="/llms.txt" target="_blank" rel="noreferrer">Docs</a>
-            <a href={GITHUB} target="_blank" rel="noreferrer">GitHub</a>
-          </span>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   )
 }
